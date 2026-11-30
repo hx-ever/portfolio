@@ -19,6 +19,7 @@ type Feedback = { kind: "validation" | "error" | "success"; text: string };
 
 const PAGE_SIZE = 3;
 const MESSAGE_LIMIT = 180;
+const LIVE_REFRESH_INTERVAL = 20_000;
 const LOAD_ERROR = "Couldn’t load notes. Please try again.";
 const POST_ERROR = "Couldn’t post your note. Please try again.";
 const DATE_FORMAT = new Intl.DateTimeFormat("en", {
@@ -42,6 +43,15 @@ function withSavedNote(saved: Note, marks: Note[]) {
   return [saved, ...marks.filter(({ id }) => id !== saved.id)].slice(0, PAGE_SIZE);
 }
 
+function samePage(previous: NotePage, next: NotePage) {
+  return previous.nextCursor === next.nextCursor && previous.marks.length === next.marks.length &&
+    previous.marks.every((note, index) => {
+      const nextNote = next.marks[index];
+      return note.id === nextNote.id && note.message === nextNote.message &&
+        note.signature === nextNote.signature && note.createdAt === nextNote.createdAt;
+    });
+}
+
 function clearSharedNote() {
   const url = new URL(window.location.href);
   if (url.searchParams.has("trace")) {
@@ -53,11 +63,15 @@ function clearSharedNote() {
 export default function Guestbook() {
   const panel = useRef<HTMLDivElement>(null);
   const notesRegion = useRef<HTMLDivElement>(null);
+  const messageField = useRef<HTMLDivElement>(null);
+  const refreshController = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const submission = useRef<{ message: string; id: string } | null>(null);
 
   const [request, setRequest] = useState<PageRequest | null>(null);
   const [result, setResult] = useState<PageResult | null>(null);
+  const [visibleRequest, setVisibleRequest] = useState<PageRequest | null>(null);
+  const [savedNoteId, setSavedNoteId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -122,8 +136,76 @@ export default function Guestbook() {
   const marks = currentPage?.page.marks ?? (request?.saved
     ? withSavedNote(request.saved, previousPage?.query === null ? previousPage.page.marks : [])
     : previousPage?.page.marks ?? []);
+  const latestRequest = currentPage?.query === null ? currentPage.request : null;
+  const isLiveVisible = latestRequest !== null && visibleRequest === latestRequest;
+
+  useEffect(() => {
+    const field = messageField.current;
+    const region = notesRegion.current;
+    if (!latestRequest || !field || !region || !("IntersectionObserver" in window)) return;
+
+    const activeRequest = latestRequest;
+    let intersects = false;
+    let interval: number | undefined;
+    const isVisible = () => intersects && document.visibilityState === "visible";
+    const hasFocus = () => document.activeElement !== region && region.contains(document.activeElement);
+    const abortRefresh = () => refreshController.current?.abort();
+
+    async function refresh() {
+      if (refreshController.current || !isVisible() || hasFocus()) return;
+      const controller = new AbortController();
+      refreshController.current = controller;
+      const timeout = window.setTimeout(() => controller.abort(), LIVE_REFRESH_INTERVAL);
+      try {
+        const page = await getNotes(null, controller.signal);
+        if (controller.signal.aborted || !isVisible() || hasFocus()) return;
+        setResult((previous) => {
+          if (previous?.request !== activeRequest || !("page" in previous) || samePage(previous.page, page)) {
+            return previous;
+          }
+          return { ...previous, page };
+        });
+      } catch {
+        // Keep the displayed page when a background read fails.
+      } finally {
+        window.clearTimeout(timeout);
+        if (refreshController.current === controller) refreshController.current = null;
+      }
+    }
+
+    function syncVisibility() {
+      const visible = isVisible();
+      setVisibleRequest(visible ? activeRequest : null);
+      if (visible && !submitting) {
+        interval ??= window.setInterval(() => void refresh(), LIVE_REFRESH_INTERVAL);
+      } else {
+        window.clearInterval(interval);
+        interval = undefined;
+        abortRefresh();
+      }
+    }
+
+    const threshold = 0.01;
+    const observer = new IntersectionObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      intersects = entry.isIntersecting && entry.intersectionRatio >= threshold;
+      syncVisibility();
+    }, { threshold });
+    observer.observe(field);
+    document.addEventListener("visibilitychange", syncVisibility);
+    region.addEventListener("focusin", abortRefresh);
+    return () => {
+      observer.disconnect();
+      observer.takeRecords();
+      document.removeEventListener("visibilitychange", syncVisibility);
+      region.removeEventListener("focusin", abortRefresh);
+      window.clearInterval(interval);
+      abortRefresh();
+    };
+  }, [latestRequest, submitting]);
 
   function navigate(query: NoteQuery) {
+    refreshController.current?.abort();
     clearSharedNote();
     notesRegion.current?.focus({ preventScroll: true });
     setRequest({ query });
@@ -143,6 +225,7 @@ export default function Guestbook() {
       return;
     }
 
+    refreshController.current?.abort();
     setSubmitting(true);
     setFeedback(null);
     const controller = new AbortController();
@@ -164,6 +247,7 @@ export default function Guestbook() {
       if (!response.ok) throw new Error(POST_ERROR);
       const { mark }: { mark: Note } = await response.json();
       submission.current = null;
+      setSavedNoteId(mark.id);
       setDraft("");
       setFeedback({ kind: "success", text: "Note posted." });
       clearSharedNote();
@@ -212,33 +296,46 @@ export default function Guestbook() {
         </form>
 
         <div ref={notesRegion} className={styles.notes} role="region" aria-label="Guestbook notes" tabIndex={-1}>
-          <div aria-busy={loading}>
+          <div ref={messageField} className={styles.messageField}>
             {marks.length > 0 && (
-              <ul className={styles.list} role="list">
+              <ul
+                className={styles.list}
+                role="list"
+                aria-busy={loading}
+                data-stream={query === null}
+                data-live={isLiveVisible}
+              >
                 {marks.map(({ id, message, signature, createdAt }) => (
-                  <li key={id} data-highlighted={id === highlightedId}>
-                    <p className={styles.message}>{message}</p>
-                    <div className={styles.byline}>
-                      {signature && <span>{signature}</span>}
-                      <a
-                        href={`/?trace=${encodeURIComponent(id)}#leave-a-trace`}
-                        aria-label={`Permalink to note from ${DATE_FORMAT.format(new Date(createdAt))}`}
-                        aria-current={id === highlightedId ? "true" : undefined}
-                      >
-                        <time dateTime={createdAt}>{DATE_FORMAT.format(new Date(createdAt))}</time>
-                      </a>
+                  <li
+                    key={id}
+                    className={styles.bubbleLane}
+                    data-highlighted={id === highlightedId}
+                    data-own={id === savedNoteId}
+                  >
+                    <div className={styles.bubble}>
+                      <p className={styles.message}>{message}</p>
+                      <div className={styles.byline}>
+                        {signature && <span>{signature}</span>}
+                        <a
+                          href={`/?trace=${encodeURIComponent(id)}#leave-a-trace`}
+                          aria-label={`Permalink to note from ${DATE_FORMAT.format(new Date(createdAt))}`}
+                          aria-current={id === highlightedId ? "true" : undefined}
+                        >
+                          <time dateTime={createdAt}>{DATE_FORMAT.format(new Date(createdAt))}</time>
+                        </a>
+                      </div>
                     </div>
                   </li>
                 ))}
               </ul>
             )}
-          </div>
 
-          <p className={styles.status} role="status">
-            {readError || (loading ? "Loading notes…" : currentPage && marks.length === 0
-              ? "Thanks for stopping by. Want to leave a few words?"
-              : "")}
-          </p>
+            <p className={styles.status} role="status">
+              {readError || (loading ? "Loading notes…" : currentPage && marks.length === 0
+                ? "Thanks for stopping by. Want to leave a few words?"
+                : "")}
+            </p>
+          </div>
 
           {(nextCursor || query || readError) && (
             <div className={styles.paging}>

@@ -20,6 +20,11 @@ export async function GET(request: Request) {
   const date = searchParams.get("date");
   const cursor = searchParams.get("before");
   const trace = searchParams.get("trace");
+  const limits = searchParams.getAll("limit");
+  if (limits.length > 1 || (limits.length === 1 && !/^(?:[1-9]|1[0-2])$/.test(limits[0]))) {
+    return error("Use a single integer limit from 1 to 12.", 400);
+  }
+  const limit = limits.length ? Number(limits[0]) : undefined;
 
   if (trace !== null && (date !== null || cursor !== null)) {
     return error("Use trace without date or before.", 400);
@@ -44,7 +49,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const page = await readTraces({ dateEnd, before, trace });
+    const page = await readTraces({ dateEnd, before, trace, limit });
     return page === null ? error("Trace not found.", 404) : json(page);
   } catch {
     return error("Trace storage is temporarily unavailable.", 503);

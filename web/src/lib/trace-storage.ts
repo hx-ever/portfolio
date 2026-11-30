@@ -18,7 +18,6 @@ type WriteResult =
 
 const namespace = "leave-a-trace:v1";
 const keys = [`${namespace}:order`, `${namespace}:records`];
-const pageSize = 12;
 
 function getTraceRedis() {
   const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
@@ -80,20 +79,21 @@ function toMark([id, order, content]: StoredTrace): TraceMark {
   return { id, ...content, createdAt: new Date(Math.floor(Number(order) / 1000)).toISOString() };
 }
 
-export async function readTraces({ dateEnd, before, trace }: {
+export async function readTraces({ dateEnd, before, trace, limit = 12 }: {
   dateEnd: number | null;
   before: number | null;
   trace: string | null;
+  limit?: number;
 }) {
   const upper = Math.min(dateEnd ?? Infinity, before ?? Infinity);
   const rows = await getTraceRedis().eval<string[], StoredTrace[] | null>(
-    readScript, keys, [upper === Infinity ? "+inf" : `(${upper}`, trace ?? "", String(pageSize + 1)],
+    readScript, keys, [upper === Infinity ? "+inf" : `(${upper}`, trace ?? "", String(limit + 1)],
   );
   if (rows === null) return null;
 
   return {
-    marks: rows.slice(0, pageSize).map(toMark),
-    nextCursor: rows.length > pageSize ? String(rows[pageSize - 1][1]) : null,
+    marks: rows.slice(0, limit).map(toMark),
+    nextCursor: rows.length > limit ? String(rows[limit - 1][1]) : null,
   };
 }
 

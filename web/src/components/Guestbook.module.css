@@ -7,10 +7,7 @@
 .panel {
   width: min(100%, 640px);
   margin-inline: auto;
-  padding: clamp(18px, 4vw, 30px);
-  border: 1px solid var(--hairline);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--bg), var(--fg) 4%);
+  padding: calc(clamp(18px, 4vw, 30px) + 1px);
 }
 
 .panel h2 {
@@ -87,81 +84,111 @@
 }
 
 .messageField {
-  padding: clamp(12px, 3vw, 20px);
-  border: 1px solid var(--hairline);
-  border-radius: 14px;
-  background: var(--bg);
+  padding-block: 12px;
 }
 
 .list {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
+  padding: 0;
   list-style: none;
+}
+
+.list[data-packed="true"] {
+  display: block;
+  height: var(--scene-height);
 }
 
 .bubbleLane {
   align-self: flex-start;
-  width: fit-content;
-  max-width: min(94%, 25rem);
+  width: max-content;
+  /* Reserve room on both sides for the tail and its furthest drift. */
+  max-width: min(23rem, calc(100% - 44px));
 }
 
-.bubbleLane:is(:nth-child(even), [data-own="true"]) {
+.bubbleLane[data-side="right"] {
   align-self: flex-end;
 }
 
-.bubbleLane:nth-child(3n) {
-  margin-inline-start: 4%;
+.list[data-packed="true"] > .bubbleLane {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translate3d(var(--bubble-x), var(--bubble-y), 0);
 }
 
 .bubble {
-  padding: 10px 14px;
-  border: 1px solid var(--hairline);
-  border-radius: 16px 16px 16px 5px;
-  background: color-mix(in srgb, var(--bg), var(--fg) 8%);
+  --fill: color-mix(in srgb, var(--bg), var(--fg) 10%);
+  --gleam: color-mix(in srgb, var(--fill), var(--fg) 4%);
+  position: relative;
+  padding: 12px clamp(14px, 3vw, 19px) 11px;
+  border-radius: 23px 23px 23px 14px;
+  background: radial-gradient(90% 2.4rem at 25% 0, var(--gleam), transparent) var(--fill);
 }
 
-.bubbleLane:is(:nth-child(even), [data-own="true"]) .bubble {
-  border-radius: 16px 16px 5px 16px;
+.bubble::after {
+  content: "";
+  position: absolute;
+  left: -7px;
+  bottom: 2px;
+  width: 19px;
+  height: 12px;
+  background: var(--fill);
+  clip-path: path("M 7 0 C 7 5 4.8 9 0 11.6 C 6 12.2 12.5 10.5 19 6 L 19 0 Z");
+  pointer-events: none;
+}
+
+.bubbleLane[data-side="right"] .bubble {
+  border-radius: 23px 23px 14px 23px;
+}
+
+.bubbleLane[data-side="right"] .bubble::after {
+  right: -7px;
+  left: auto;
+  transform: scaleX(-1);
 }
 
 .bubbleLane:is([data-own="true"], [data-highlighted="true"]) .bubble {
-  border-color: rgba(var(--signature-rgb), 0.48);
-  background: color-mix(in srgb, var(--bg), var(--signature) 14%);
+  --fill: color-mix(in srgb, var(--bg), var(--signature) 18%);
+  --gleam: color-mix(in srgb, var(--fill), var(--signature) 8%);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .list[data-stream="true"] .bubbleLane {
+  .list[data-stream="true"] .bubble {
     animation: arrive 340ms var(--ease-glide);
   }
 
-  .list[data-live="true"] .bubble {
-    animation: drift 6s ease-in-out infinite alternate;
+  .list:where([data-packed="true"][data-stream="true"][data-live="true"]) .bubbleMotion {
+    animation: drift var(--drift-duration) var(--ease-settle) var(--drift-delay) infinite;
   }
 
-  .bubbleLane:nth-child(even) .bubble {
-    animation-delay: -6s;
-  }
-
-  .messageField:is(:hover, :focus-within) .list .bubble {
+  .notes:is(:hover, :focus-within) .list .bubbleMotion {
     animation-play-state: paused;
   }
 }
 
 @keyframes arrive {
-  from {
-    opacity: 0.4;
-    transform: translateY(-8px);
-  }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @keyframes drift {
-  from { transform: translate(-3px, 4px); }
-  to { transform: translate(4px, -4px); }
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  25% {
+    transform: translate3d(clamp(-14px, var(--drift-x1), 14px), clamp(-9px, var(--drift-y1), 9px), 0);
+  }
+  50% {
+    transform: translate3d(clamp(-14px, var(--drift-x2), 14px), clamp(-9px, var(--drift-y2), 9px), 0);
+  }
+  75% {
+    transform: translate3d(clamp(-14px, var(--drift-x3), 14px), clamp(-9px, var(--drift-y3), 9px), 0);
+  }
 }
 
 .message {
-  line-height: 1.45;
+  line-height: 1.5;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -177,8 +204,9 @@
   overflow-wrap: anywhere;
 }
 
-.byline a {
-  white-space: nowrap;
+.byline > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .byline a:hover,

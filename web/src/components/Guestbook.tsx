@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import styles from "./Guestbook.module.css";
+import { bubbleSide, packGuestbook, type GuestbookLayout } from "./guestbookLayout";
 
 type Note = {
   id: string;
@@ -64,6 +65,9 @@ export default function Guestbook() {
   const panel = useRef<HTMLDivElement>(null);
   const notesRegion = useRef<HTMLDivElement>(null);
   const messageField = useRef<HTMLDivElement>(null);
+  const formRow = useRef<HTMLDivElement>(null);
+  const noteList = useRef<HTMLUListElement>(null);
+  const noteLayout = useRef<GuestbookLayout>(null);
   const refreshController = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const submission = useRef<{ message: string; id: string } | null>(null);
@@ -133,11 +137,75 @@ export default function Guestbook() {
   const readError = current && "error" in current ? current.error : "";
   const loading = request !== null && current === null;
   const nextCursor = currentPage?.page.nextCursor;
-  const marks = currentPage?.page.marks ?? (request?.saved
-    ? withSavedNote(request.saved, previousPage?.query === null ? previousPage.page.marks : [])
-    : previousPage?.page.marks ?? []);
+  const saved = request?.saved;
+  const marks = useMemo(() => currentPage?.page.marks ?? (saved
+    ? withSavedNote(saved, previousPage?.query === null ? previousPage.page.marks : [])
+    : previousPage?.page.marks ?? []), [currentPage, previousPage, saved]);
   const latestRequest = currentPage?.query === null ? currentPage.request : null;
   const isLiveVisible = latestRequest !== null && visibleRequest === latestRequest;
+
+  useLayoutEffect(() => {
+    const list = noteList.current;
+    const row = formRow.current;
+    if (!list || !row) {
+      noteLayout.current = null;
+      return;
+    }
+
+    const lanes = Array.from(list.children) as HTMLLIElement[];
+    let lastWidth: number | undefined;
+    let lastSizes: { width: number; height: number }[] = [];
+
+    const measure = () => {
+      // Layout dimensions ignore transforms. Round toward extra clearance on fractional pixels.
+      const width = list.clientWidth - 1;
+      const sizes = lanes.map((lane, index) => {
+        const width = lane.offsetWidth;
+        const height = lane.offsetHeight;
+        return { id: marks[index].id, width: width ? width + 1 : 0, height: height ? height + 1 : 0 };
+      });
+      if (width === lastWidth && sizes.every((size, index) => (
+        size.width === lastSizes[index].width && size.height === lastSizes[index].height
+      ))) return;
+      lastWidth = width;
+      lastSizes = sizes;
+
+      const layout = packGuestbook(width, sizes, noteLayout.current ?? undefined);
+      if (!layout) {
+        list.dataset.packed = "false";
+        list.style.removeProperty("--scene-height");
+        return;
+      }
+
+      lanes.forEach((lane, index) => {
+        const bubble = layout.bubbles.get(marks[index].id)!;
+        lane.style.setProperty("--bubble-x", `${bubble.x}px`);
+        lane.style.setProperty("--bubble-y", `${bubble.y}px`);
+        lane.style.setProperty("--drift-duration", `${bubble.duration}s`);
+        lane.style.setProperty("--drift-delay", `${bubble.delay}s`);
+        bubble.waypoints.forEach(({ x, y }, waypoint) => {
+          lane.style.setProperty(`--drift-x${waypoint + 1}`, `${x}px`);
+          lane.style.setProperty(`--drift-y${waypoint + 1}`, `${y}px`);
+        });
+      });
+      list.style.setProperty("--scene-height", `${layout.height}px`);
+      list.dataset.packed = "true";
+      noteLayout.current = layout;
+    };
+
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    // The form row tracks the panel width without observing changes to the scene's own height.
+    observer?.observe(row);
+    lanes.forEach((lane) => observer?.observe(lane, { box: "border-box" }));
+    window.addEventListener("resize", measure);
+    if (!observer) document.fonts?.addEventListener("loadingdone", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+      if (!observer) document.fonts?.removeEventListener("loadingdone", measure);
+    };
+  }, [marks]);
 
   useEffect(() => {
     const field = messageField.current;
@@ -265,7 +333,7 @@ export default function Guestbook() {
       <div ref={panel} className={styles.panel} onFocus={engage}>
         <h2 id="guestbook-title">Guestbook</h2>
         <form onSubmit={postNote}>
-          <div className={styles.formRow}>
+          <div ref={formRow} className={styles.formRow}>
             <input
               ref={input}
               className={styles.input}
@@ -299,11 +367,13 @@ export default function Guestbook() {
           <div ref={messageField} className={styles.messageField}>
             {marks.length > 0 && (
               <ul
+                ref={noteList}
                 className={styles.list}
                 role="list"
                 aria-busy={loading}
                 data-stream={query === null}
                 data-live={isLiveVisible}
+                data-packed={false}
               >
                 {marks.map(({ id, message, signature, createdAt }) => (
                   <li
@@ -311,18 +381,21 @@ export default function Guestbook() {
                     className={styles.bubbleLane}
                     data-highlighted={id === highlightedId}
                     data-own={id === savedNoteId}
+                    data-side={bubbleSide(id)}
                   >
-                    <div className={styles.bubble}>
-                      <p className={styles.message}>{message}</p>
-                      <div className={styles.byline}>
-                        {signature && <span>{signature}</span>}
-                        <a
-                          href={`/?trace=${encodeURIComponent(id)}#leave-a-trace`}
-                          aria-label={`Permalink to note from ${DATE_FORMAT.format(new Date(createdAt))}`}
-                          aria-current={id === highlightedId ? "true" : undefined}
-                        >
-                          <time dateTime={createdAt}>{DATE_FORMAT.format(new Date(createdAt))}</time>
-                        </a>
+                    <div className={styles.bubbleMotion}>
+                      <div className={styles.bubble}>
+                        <p className={styles.message}>{message}</p>
+                        <div className={styles.byline}>
+                          {signature && <span>{signature}</span>}
+                          <a
+                            href={`/?trace=${encodeURIComponent(id)}#leave-a-trace`}
+                            aria-label={`Permalink to note from ${DATE_FORMAT.format(new Date(createdAt))}`}
+                            aria-current={id === highlightedId ? "true" : undefined}
+                          >
+                            <time dateTime={createdAt}>{DATE_FORMAT.format(new Date(createdAt))}</time>
+                          </a>
+                        </div>
                       </div>
                     </div>
                   </li>

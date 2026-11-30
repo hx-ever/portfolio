@@ -83,21 +83,54 @@
   color: transparent;
 }
 
-.scrollCue {
+.viewWork {
   position: absolute;
   z-index: var(--z-overlay);
   bottom: 26px;
   left: 50%;
   transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
   font-family: var(--font-mono), monospace;
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  color: var(--dim);
-  transition: opacity 0.5s ease;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--fg);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  text-decoration: none;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.2s ease;
 }
 
-.scrollCue.hidden {
-  opacity: 0;
+.viewWork:hover {
+  background: rgba(var(--signature-rgb), 0.14);
+  border-color: var(--signature);
+  color: #ffffff;
+  transform: translateX(-50%) translateY(-2px);
+}
+
+.viewWork:focus-visible {
+  outline: 2px solid var(--signature);
+  outline-offset: 2px;
+}
+
+.viewWork .arrow {
+  transition: transform 0.2s ease;
+}
+
+.viewWork:hover .arrow {
+  transform: translateX(3px);
 }
 
 @media (max-width: 860px) {

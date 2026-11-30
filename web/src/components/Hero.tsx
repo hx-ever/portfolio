@@ -2,37 +2,46 @@
 
 import { useEffect, useState } from "react";
 import { preload } from "react-dom";
+import Link from "next/link";
 import { MASCOT_MODEL_URL } from "@/m7/config";
 import HeroChat from "./HeroChat";
 import ModelCanvas from "./three/ModelCanvas";
+import canvasStyles from "./three/ModelCanvas.module.css";
 import styles from "./Hero.module.css";
 
 const loadHeroCharacter = () => import("./three/HeroCharacter");
 
 export default function Hero() {
-  preload(MASCOT_MODEL_URL, { as: "fetch", crossOrigin: "anonymous", fetchPriority: "low" });
-  const [scrolledOnce, setScrolledOnce] = useState(false);
+  const [canMountModel, setCanMountModel] = useState(false);
 
   useEffect(() => {
-    const onScroll = () => {
-      if (window.scrollY > 40) setScrolledOnce(true);
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    // Give the landing content a paint before fetching hxever and loading Three.js.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        preload(MASCOT_MODEL_URL, { as: "fetch", crossOrigin: "anonymous", fetchPriority: "low" });
+        setCanMountModel(true);
+      });
+    });
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   return (
     <section id="top" className={styles.hero}>
       <div className={styles.glow} aria-hidden="true" />
       {/* Full-width character layer: sits above the background and text so the
-          walk-in path is never clipped by a container edge or covered. */}
+          walk-in path is never clipped by a container edge or covered.
+          Maintains hero layout while Three.js and the model load. */}
       <div className={styles.characterLayer} aria-hidden="true">
-        <ModelCanvas
-          loadModel={loadHeroCharacter}
-          modelProps={{}}
-          cameraPosition={[0, 0.15, 4.6]}
-          fov={30}
-        />
+        {canMountModel ? (
+          <ModelCanvas
+            loadModel={loadHeroCharacter}
+            modelProps={{}}
+            cameraPosition={[0, 0.15, 4.6]}
+            fov={30}
+          />
+        ) : (
+          <div className={canvasStyles.loading} data-visible="true" />
+        )}
       </div>
 
       <div className={styles.content}>
@@ -49,9 +58,9 @@ export default function Hero() {
         </div>
       </div>
       <HeroChat />
-      <div className={`${styles.scrollCue} ${scrolledOnce ? styles.hidden : ""}`}>
-        SCROLL ↓
-      </div>
+      <Link href="/designs" prefetch={false} className={styles.viewWork}>
+        View work <span aria-hidden="true" className={styles.arrow}>→</span>
+      </Link>
     </section>
   );
 }

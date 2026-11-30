@@ -13,7 +13,6 @@ const THICK_DISPLACE = 4.5;
 export default function Nav() {
   const pathname = usePathname();
   const [scrolled, setScrolled] = useState(false);
-  const [pastHero, setPastHero] = useState(false);
 
   const navRef = useRef<HTMLElement | null>(null);
   const displaceRef = useRef<SVGFEDisplacementMapElement | null>(null);
@@ -28,7 +27,6 @@ export default function Nav() {
     hoverCapable.current = hasHover();
     const onScroll = () => {
       setScrolled(window.scrollY > 40);
-      setPastHero(window.scrollY > window.innerHeight * 0.6);
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -70,8 +68,6 @@ export default function Nav() {
     setPill((p) => ({ ...p, visible: false, snap: false }));
     if (displaceRef.current) displaceRef.current.scale.baseVal = REST_DISPLACE;
   };
-
-  const onHome = pathname === "/";
 
   return (
     <nav
@@ -121,10 +117,11 @@ export default function Nav() {
           aria-hidden="true"
         />
         <Link
-          href="/#auraeyez"
+          href="/designs"
+          prefetch={pathname === "/" ? false : undefined}
           onMouseEnter={onLinkEnter}
-          className={onHome && pastHero ? styles.active : undefined}
-          aria-current={onHome && pastHero ? "location" : undefined}
+          aria-current={pathname === "/designs" ? "page" : undefined}
+          className={pathname === "/designs" ? styles.active : undefined}
         >
           Designs
         </Link>

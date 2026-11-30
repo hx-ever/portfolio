@@ -1,17 +1,15 @@
 import Hero from "@/components/Hero";
-import Showcase from "@/components/Showcase";
-import DotRail from "@/components/DotRail";
+import LegacyAnchorRedirect from "@/components/LegacyAnchorRedirect";
 import { SHOWCASES } from "@/lib/sections";
+
+const PROJECT_IDS = SHOWCASES.map(({ id }) => id);
 
 export default function Home() {
   return (
     <>
-      <DotRail />
+      <LegacyAnchorRedirect projectIds={PROJECT_IDS} />
       <main id="main-content" tabIndex={-1}>
         <Hero />
-        {SHOWCASES.map((section) => (
-          <Showcase key={section.id} section={section} />
-        ))}
       </main>
     </>
   );

@@ -178,7 +178,7 @@
 @media (max-width: 860px) {
   .launcher {
     right: 50%;
-    bottom: 56px;
+    bottom: 82px;
     transform: translateX(50%);
   }
 

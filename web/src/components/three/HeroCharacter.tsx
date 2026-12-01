@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import SceneLights from "./SceneLights";
 import { SIGNATURE } from "@/lib/palette";
+import { hasHover, prefersReducedMotion } from "@/lib/reducedMotion";
+import { useSectionPointer } from "@/lib/useSectionPointer";
 import { MASCOT_MODEL_URL } from "@/m7/config";
 import type { SceneRect } from "../guestbookLayout";
 import { fitHeroFrame } from "./heroFraming";
@@ -53,7 +55,23 @@ export default function HeroCharacter({ stageRef, onPlacementChange, onUnavailab
   const mixer = useMemo(() => new THREE.AnimationMixer(scene), [scene]);
   const ready = useRef(false);
 
-  const obstacles = useRef<{ copy: Element | null; dock: Element | null; nav: Element | null }>(null);
+  const [pointerEnabled, setPointerEnabled] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setPointerEnabled(!prefersReducedMotion() && hasHover());
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  const pointer = useSectionPointer(stageRef, pointerEnabled);
+
+  const obstacles = useRef<{
+    copy: Element | null;
+    dock: Element | null;
+    nav: Element | null;
+    controls: Element | null;
+    cta: Element | null;
+  }>(null);
   const needsMeasure = useRef(true);
   const lastSize = useRef<object>(null);
   const framing = useRef<ReturnType<typeof fitHeroFrame>>(null);
@@ -63,11 +81,13 @@ export default function HeroCharacter({ stageRef, onPlacementChange, onUnavailab
     const copy = stage.querySelector("[data-hero-copy]");
     const dock = stage.querySelector("[data-hero-dock]");
     const nav = document.querySelector('nav[aria-label="Primary"]');
-    obstacles.current = { copy, dock, nav };
+    const controls = stage.querySelector("[data-landing-controls]");
+    const cta = stage.querySelector("[data-landing-cta]");
+    obstacles.current = { copy, dock, nav, controls, cta };
     needsMeasure.current = true;
     const markDirty = () => { needsMeasure.current = true; };
     const observer = new ResizeObserver(markDirty);
-    for (const element of [stage, copy, dock, nav]) {
+    for (const element of [stage, copy, dock, nav, controls, cta]) {
       if (element) observer.observe(element);
     }
     const mutationObserver = new MutationObserver(markDirty);
@@ -169,7 +189,8 @@ export default function HeroCharacter({ stageRef, onPlacementChange, onUnavailab
   useFrame((state, delta) => {
     const g = root.current;
     if (!g || !ready.current) return;
-    mixer.update(Math.min(delta, 0.05)); // guard against a large first-frame stall
+    const dt = Math.min(delta, 0.05); // guard against a large first-frame stall
+    mixer.update(dt);
 
     const stage = stageRef.current;
     const measured = obstacles.current;
@@ -178,7 +199,16 @@ export default function HeroCharacter({ stageRef, onPlacementChange, onUnavailab
     if (resized) {
       needsMeasure.current = false;
       lastSize.current = state.size;
-      framing.current = fitHeroFrame(state.camera, stage, state.size, measured.copy, measured.dock, measured.nav);
+      framing.current = fitHeroFrame(
+        state.camera,
+        stage,
+        state.size,
+        measured.copy,
+        measured.dock,
+        measured.nav,
+        measured.controls,
+        measured.cta,
+      );
     }
     const frame = framing.current;
     if (!frame) {
@@ -193,6 +223,16 @@ export default function HeroCharacter({ stageRef, onPlacementChange, onUnavailab
     g.scale.setScalar(frame.scale);
     g.position.copy(frame.position);
     g.visible = true;
+
+    // Gentle damped look-toward-cursor rotation for a tactile, alive presence.
+    const activePointer = pointerEnabled && pointer.current.inside;
+    const targetRotY = activePointer ? pointer.current.x * 0.28 : 0;
+    const targetRotX = activePointer ? pointer.current.y * 0.11 : 0;
+    const targetRotZ = activePointer ? -pointer.current.x * 0.028 : 0;
+    const dampLambda = activePointer ? 5.2 : 3.2;
+    g.rotation.y = THREE.MathUtils.damp(g.rotation.y, targetRotY, dampLambda, dt);
+    g.rotation.x = THREE.MathUtils.damp(g.rotation.x, targetRotX, dampLambda, dt);
+    g.rotation.z = THREE.MathUtils.damp(g.rotation.z, targetRotZ, dampLambda, dt);
 
     // Ease the raised arms in the authored clip toward the relaxed A-pose.
     const t = state.clock.elapsedTime;
@@ -231,7 +271,3 @@ export default function HeroCharacter({ stageRef, onPlacementChange, onUnavailab
     </>
   );
 }
-
-// This module loads near the viewport. Parse the prefetched asset while the
-// canvas initializes so a fast connection does not wait on a second stage.
-useGLTF.preload(MASCOT_MODEL_URL, false, false);

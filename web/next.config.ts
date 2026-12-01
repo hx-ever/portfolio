@@ -44,6 +44,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  turbopack: { root: __dirname },
   // Don't advertise the framework.
   poweredByHeader: false,
 

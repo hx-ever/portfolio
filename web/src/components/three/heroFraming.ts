@@ -53,6 +53,8 @@ export function fitHeroFrame(
   copy: Element | null,
   dock: Element | null,
   nav: Element | null,
+  controls?: Element | null,
+  cta?: Element | null,
 ) {
   const stageBox = stage.getBoundingClientRect();
   if (!size.width || !size.height) return null;
@@ -61,28 +63,59 @@ export function fitHeroFrame(
   // cannot mix the new projection with the previous canvas DOM dimensions.
   const viewport: SceneRect = { x: 0, y: 0, width: size.width, height: size.height };
   const stacked = getComputedStyle(stage).getPropertyValue("--hero-stacked").trim() === "1";
+  const openStage = copy === null;
   const compactLong = stage.dataset.guestbookCompactLong === "true" && stageBox.width <= 520 && stageBox.height > stageBox.width;
   const copyBox = copy?.getBoundingClientRect();
-  const navBottom = (nav?.getBoundingClientRect().bottom ?? stageBox.top) - stageBox.top;
-  // The composer rises above the on-screen keyboard. Keep hxever framed
-  // against the usual dock position so typing does not shrink the model.
-  const keyboardInset = dock ? Number.parseFloat(getComputedStyle(dock).getPropertyValue("--keyboard-inset")) || 0 : 0;
+  const resolvedControls = controls ?? stage.querySelector("[data-landing-controls]");
+  const resolvedCta = cta ?? stage.querySelector("[data-landing-cta]");
+  const controlsBox = resolvedControls?.getBoundingClientRect();
+  const controlsBottom =
+    controlsBox && controlsBox.width > 0 && controlsBox.height > 0
+      ? controlsBox.bottom - stageBox.top
+      : 0;
+  const navBox = nav?.getBoundingClientRect();
+  const navBottom =
+    !openStage && navBox && navBox.width > 0 && navBox.height > 0
+      ? navBox.bottom - stageBox.top
+      : 0;
+  // In the landing mask the composer remains an obstacle above the keyboard.
+  const keyboardInset = !openStage && dock ? Number.parseFloat(getComputedStyle(dock).getPropertyValue("--keyboard-inset")) || 0 : 0;
   const dockTop = (dock?.getBoundingClientRect().top ?? stageBox.bottom - 90) - stageBox.top + keyboardInset;
-  const top = Math.max(
-    navBottom + SAFE_BOUNDS.navMarginPx,
-    stacked && copyBox ? copyBox.bottom - stageBox.top + 10 : 0,
-  );
-  const bottom = Math.min(dockTop - 8, stageBox.height - SAFE_BOUNDS.bottomMarginPx);
+  const ctaBox = resolvedCta?.getBoundingClientRect();
+  const ctaTop =
+    ctaBox && ctaBox.width > 0 && ctaBox.height > 0
+      ? ctaBox.top - stageBox.top
+      : stageBox.height;
+  const top = openStage
+    ? Math.max(controlsBottom > 0 ? controlsBottom + 12 : 44, SAFE_BOUNDS.navMarginPx + 16)
+    : Math.max(
+        navBottom + SAFE_BOUNDS.navMarginPx,
+        stacked && copyBox ? copyBox.bottom - stageBox.top + 10 : 0,
+      );
+  const bottom = Math.min(dockTop - 8, ctaTop - 8, stageBox.height - SAFE_BOUNDS.bottomMarginPx);
+  const sideInset = Math.round(stageBox.width * 0.22);
   const left = compactLong
     ? Math.round(stageBox.width * 0.62)
-    : stacked ? 12 : Math.max(stageBox.width * 0.51, (copyBox?.right ?? stageBox.left) - stageBox.left + 16);
-  const right = stageBox.width - (compactLong ? 8 : stacked ? 12 : Math.min(72, stageBox.width * 0.06));
+    : stacked
+      ? 12
+      : openStage
+        ? sideInset
+        : Math.max(stageBox.width * 0.51, (copyBox?.right ?? stageBox.left) - stageBox.left + 16);
+  const right = compactLong
+    ? stageBox.width - 8
+    : stacked
+      ? stageBox.width - 12
+      : openStage
+        ? stageBox.width - sideInset
+        : stageBox.width - Math.min(72, stageBox.width * 0.06);
   if (bottom - top < 2 * PADDING || right - left < 2 * PADDING) return null;
 
   camera.updateMatrixWorld();
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
-  const centerY = (top + bottom) / 2;
+  const centerY = openStage && !stacked
+    ? top + (bottom - top) * 0.485
+    : (top + bottom) / 2;
   const worldAt = (x: number, y: number) => {
     ndc.set(2 * (x - viewport.x) / viewport.width - 1, 1 - 2 * (y - viewport.y) / viewport.height);
     raycaster.setFromCamera(ndc, camera);

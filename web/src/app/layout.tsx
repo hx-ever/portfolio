@@ -5,6 +5,7 @@ import { Analytics } from "@vercel/analytics/next";
 import Nav from "@/components/Nav";
 import ScrollProgress from "@/components/ScrollProgress";
 import AnalyticsTracker from "@/components/AnalyticsTracker";
+import { LandingMaskProvider } from "@/components/LandingMaskContext";
 import EasterEggs from "@/easter-eggs/EasterEggs";
 import "./globals.css";
 
@@ -31,7 +32,7 @@ const DESCRIPTION =
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: "Design and experience",
+  title: TITLE,
   description: DESCRIPTION,
   alternates: { canonical: "/" },
   openGraph: {
@@ -99,11 +100,13 @@ export default function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(PERSON_JSONLD) }}
         />
-        <ScrollProgress />
-        <Nav />
-        <AnalyticsTracker />
-        <EasterEggs />
-        {children}
+        <LandingMaskProvider>
+          <ScrollProgress />
+          <Nav />
+          <AnalyticsTracker />
+          <EasterEggs />
+          {children}
+        </LandingMaskProvider>
         <SpeedInsights />
         <Analytics />
       </body>

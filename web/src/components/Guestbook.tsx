@@ -2,7 +2,7 @@
 
 import {
   useCallback, useEffect, useLayoutEffect, useRef, useState,
-  type FormEvent, type RefObject,
+  type CSSProperties, type FormEvent, type RefObject,
 } from "react";
 import {
   packGuestbookScene, sceneHorizontalOverhead,
@@ -16,6 +16,9 @@ type GuestbookProps = {
   stageRef: RefObject<HTMLElement | null>;
   characterBounds: SceneRect | null;
   characterSettled: boolean;
+  revealed?: boolean;
+  onInputTick?: () => void;
+  onNotePosted?: () => void;
 };
 
 const NOTE_LIMIT = 12;
@@ -47,6 +50,7 @@ function fallbackBounds(
   top: number,
   bottom: number,
   compactLong: boolean,
+  hasCopy: boolean,
 ): SceneRect {
   const stacked = width <= 860 || height <= 530;
   const room = Math.max(0, bottom - top);
@@ -55,12 +59,19 @@ function fallbackBounds(
     const span = Math.max(40, width - 8 - left);
     return { x: left, y: top, width: span, height: room };
   }
-  const center = width * (stacked ? 0.5 : 0.73);
-  const span = Math.min(width * (stacked ? 0.46 : 0.41), room * 0.55);
+  const center = width * (stacked || !hasCopy ? 0.5 : 0.73);
+  const span = Math.min(width * (stacked ? 0.46 : hasCopy ? 0.41 : 0.28), room * 0.55);
   return { x: center - span / 2, y: top, width: span, height: room };
 }
 
-export default function Guestbook({ stageRef, characterBounds, characterSettled }: GuestbookProps) {
+export default function Guestbook({
+  stageRef,
+  characterBounds,
+  characterSettled,
+  revealed = true,
+  onInputTick,
+  onNotePosted,
+}: GuestbookProps) {
   const overlay = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -69,7 +80,6 @@ export default function Guestbook({ stageRef, characterBounds, characterSettled 
   const posting = useRef<AbortController | null>(null);
   const submission = useRef<{ id: string; message: string } | null>(null);
   const [marks, setMarks] = useState<Note[]>([]);
-  const [introTimeout, setIntroTimeout] = useState(false);
   const [liveError, setLiveError] = useState(false);
   const [savedId, setSavedId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -139,16 +149,9 @@ export default function Guestbook({ stageRef, characterBounds, characterSettled 
     };
   }, [stageRef, refresh]);
 
-  const hasPlacement = characterBounds !== null;
-  const notesReady = hasPlacement ? characterSettled : introTimeout;
+  const notesReady = revealed && characterSettled;
   // Keep the wider phone layout when a short note follows a long one.
   const needsWideNotes = marks.slice(0, 3).some(({ message }) => isLongNote(message));
-  useEffect(() => {
-    if (characterSettled && hasPlacement) return;
-    const timer = window.setTimeout(() => setIntroTimeout(true), 8000);
-    return () => window.clearTimeout(timer);
-  }, [characterSettled, hasPlacement]);
-
   useLayoutEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
@@ -204,21 +207,36 @@ export default function Guestbook({ stageRef, characterBounds, characterSettled 
     const field = list.current;
     if (!stage || !field || !notesReady) return;
     const lanes = Array.from(field.children) as HTMLLIElement[];
-    const elements = Array.from(stage.querySelectorAll<HTMLElement>("[data-guestbook-obstacle]"));
+    const obstacleSet = new Set(
+      stage.querySelectorAll<HTMLElement>(
+        "[data-guestbook-obstacle], [data-landing-cta], [data-landing-controls]",
+      ),
+    );
     const nav = document.querySelector<HTMLElement>('nav[aria-label="Primary"]');
     const copy = stage.querySelector<HTMLElement>("[data-hero-copy]");
     const dock = stage.querySelector<HTMLElement>("[data-hero-dock]");
-    if (nav) elements.push(nav);
+    const controls = stage.querySelector<HTMLElement>("[data-landing-controls]");
+    const cta = stage.querySelector<HTMLElement>("[data-landing-cta]");
+    if (nav && !controls) obstacleSet.add(nav);
     const status = overlay.current?.querySelector<HTMLElement>('[role="status"]');
-    if (status) elements.push(status);
+    if (status) obstacleSet.add(status);
+    const elements = Array.from(obstacleSet);
     function measure() {
       if (!stage || !field) return;
       const { width, height, left, top } = stage.getBoundingClientRect();
       const stacked = width <= 860 || height <= 530;
       const compactLong = needsWideNotes && width <= 520 && height > width;
-      const ceiling = (stacked ? copy : nav)?.getBoundingClientRect().bottom ?? top;
-      const floor = dock?.getBoundingClientRect().top ?? top + height;
-      const anchor = characterBounds ?? fallbackBounds(width, height, ceiling - top, floor - top, compactLong);
+      const ceilingTarget = stacked ? (copy ?? controls) : (copy ? nav : controls);
+      const ceilingRect = ceilingTarget?.getBoundingClientRect();
+      const ceiling =
+        ceilingRect && ceilingRect.width > 0 && ceilingRect.height > 0
+          ? ceilingRect.bottom
+          : top + (copy ? 0 : 56);
+      const dockTop = dock?.getBoundingClientRect().top ?? top + height;
+      const ctaRect = cta?.getBoundingClientRect();
+      const ctaTop = ctaRect && ctaRect.width > 0 && ctaRect.height > 0 ? ctaRect.top : top + height;
+      const floor = Math.min(dockTop, ctaTop);
+      const anchor = characterBounds ?? fallbackBounds(width, height, ceiling - top, floor - top, compactLong, Boolean(copy));
       // In portrait, constrain bubble width to the available side clearance
       // beside the resting figure without collapsing bubbles outside portrait.
       const sideRoom = Math.max(anchor.x, width - anchor.x - anchor.width);
@@ -304,6 +322,7 @@ export default function Guestbook({ stageRef, characterBounds, characterSettled 
       submission.current = null;
       setDraft("");
       setFeedback({ kind: "success", text: "Note posted." });
+      onNotePosted?.();
       if (window.matchMedia("(pointer: coarse)").matches || overlay.current?.dataset.typing === "true") {
         input.current?.blur();
       }
@@ -326,15 +345,18 @@ export default function Guestbook({ stageRef, characterBounds, characterSettled 
       className={styles.overlay}
       role="region"
       aria-label="Guestbook"
+      inert={!revealed || undefined}
+      data-revealed={revealed}
       data-ready={notesReady}
       data-compact-long={needsWideNotes}
     >
       {marks.length > 0 && (
         <ul ref={list} className={styles.list} aria-label="Recent notes">
-          {marks.map((note) => (
+          {marks.map((note, index) => (
             <li
               key={note.id}
               className={styles.lane}
+              style={{ "--bubble-index": Math.min(index, 8) } as CSSProperties}
               data-own={savedId === note.id}
               data-long-token={/[!-~]{48}/.test(note.message)}
             >
@@ -353,7 +375,12 @@ export default function Guestbook({ stageRef, characterBounds, characterSettled 
           data-success={feedback?.kind === "success"}
         >
           {feedback?.text ?? (liveError ? (
-            <button type="button" className={styles.retry} onClick={refresh}>
+            <button
+              type="button"
+              className={styles.retry}
+              tabIndex={revealed ? undefined : -1}
+              onClick={refresh}
+            >
               Couldn’t load notes. Retry
             </button>
           ) : null)}
@@ -372,6 +399,7 @@ export default function Guestbook({ stageRef, characterBounds, characterSettled 
             type="text"
             enterKeyHint="send"
             autoComplete="off"
+            tabIndex={revealed ? undefined : -1}
             aria-describedby={feedback ? "guestbook-feedback" : undefined}
             aria-invalid={feedback?.kind === "validation"}
             placeholder="Leave a note…"
@@ -380,12 +408,14 @@ export default function Guestbook({ stageRef, characterBounds, characterSettled 
             onChange={(event) => {
               setDraft(event.target.value);
               if (feedback) setFeedback(null);
+              onInputTick?.();
             }}
           />
           <button
             className={styles.send}
             type="submit"
             disabled={submitting}
+            tabIndex={revealed ? undefined : -1}
             aria-busy={submitting}
             data-ready={hasText && !submitting}
             aria-label={submitting ? "Posting guestbook note" : "Post guestbook note"}

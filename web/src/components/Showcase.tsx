@@ -22,13 +22,20 @@ const MODELS: Record<string, ModelLoader<ModelProps>> = {
   arx: () => import("./three/EchoModel"),
 };
 
-export default function Showcase({ section }: { section: ShowcaseSection }) {
+export default function Showcase({
+  section,
+  enabled = true,
+}: {
+  section: ShowcaseSection;
+  enabled?: boolean;
+}) {
   const { ref, progress } = useSectionProgress<HTMLElement>();
   const pointer = useSectionPointer(ref, section.id === "auraeyez");
 
   return (
     <section
       id={section.id}
+      tabIndex={-1}
       ref={ref}
       className={styles.section}
       data-layout={section.layout}
@@ -51,6 +58,7 @@ export default function Showcase({ section }: { section: ShowcaseSection }) {
               the entry happens at the section's top edge, never mid-stage —
               EchoModel compensates the composition for the extra headroom */}
           <ModelCanvas
+            enabled={enabled}
             loadModel={MODELS[section.id]}
             modelProps={{ progress, pointer }}
             cameraPosition={[0, 0, 4]}

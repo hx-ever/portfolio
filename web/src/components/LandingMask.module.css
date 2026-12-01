@@ -1,0 +1,486 @@
+.mask {
+  --hero-stacked: 0;
+  --guestbook-dock-offset: 0px;
+  --mask-glow-x: 50%;
+  --mask-glow-y: 48%;
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-landing-mask, 200);
+  overflow: clip;
+  isolation: isolate;
+  background: #060607;
+  overscroll-behavior: contain;
+  transform: translate3d(0, 0, 0) scale(1);
+  border-radius: 0;
+  opacity: 1;
+  will-change: transform, opacity;
+  transition:
+    transform 760ms var(--ease-glide),
+    border-radius 520ms var(--ease-glide),
+    opacity 620ms var(--ease-settle);
+}
+
+.mask[data-dropping="true"] {
+  transform: translate3d(0, -104%, 0) scale(0.985);
+  border-bottom-left-radius: 32px;
+  border-bottom-right-radius: 32px;
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+.mask[data-dropping="true"] .stageShell,
+.mask[data-dropping="true"] .controls,
+.mask[data-dropping="true"] .ctaAnchor {
+  opacity: 0;
+  transition: opacity 280ms var(--ease-settle);
+}
+
+/* Deep obsidian ambient copper lighting — shifts from focused intro glow to stage aura */
+.glow {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(640px 440px at var(--mask-glow-x) var(--mask-glow-y), rgba(var(--signature-rgb), 0.14), transparent 68%),
+    radial-gradient(560px 460px at 8% 96%, rgba(var(--signature-rgb), 0.09), transparent 64%),
+    radial-gradient(520px 420px at 94% 10%, rgba(var(--signature-rgb), 0.06), transparent 62%);
+  opacity: 0.72;
+  transform: scale(0.94);
+  transition:
+    opacity 900ms var(--ease-glide),
+    transform 900ms var(--ease-glide);
+}
+
+.mask[data-stage="true"] .glow {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Subtle architectural vignette for Apple keynote depth */
+.vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 82% 76% at 50% 48%, transparent 48%, rgba(0, 0, 0, 0.52) 100%);
+}
+
+/* Step 1: Zoomed-in camera-tracking typewriter viewport */
+.typeViewport {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 1;
+  filter: blur(0px);
+  transform: scale(1);
+  transition:
+    opacity 480ms var(--ease-glide),
+    filter 480ms var(--ease-glide),
+    transform 520ms var(--ease-glide);
+}
+
+.typeViewport[data-dissolving="true"] {
+  opacity: 0;
+  filter: blur(12px);
+  transform: scale(0.92);
+}
+
+/* The first server-rendered frame shows the caret at the tracking origin. */
+.typeViewport:not(:has(.cameraRig[style]))::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 49%;
+  width: 3px;
+  height: 0.86em;
+  font-size: clamp(54px, 7.6vw, 108px);
+  background: var(--signature);
+  border-radius: 2px;
+  transform: translate(-50%, -50%);
+}
+
+.cameraRig {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+  opacity: 0;
+}
+
+.typeBlock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 24px 36px;
+}
+
+.line0,
+.line1 {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.06em;
+  font-family: var(--font-display), sans-serif;
+  font-weight: 800;
+  font-size: clamp(54px, 7.6vw, 108px);
+  line-height: 1.04;
+  letter-spacing: -0.032em;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.dot {
+  color: var(--signature);
+  text-shadow: 0 0 28px rgba(var(--signature-rgb), 0.35);
+}
+
+.line2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 1.32em;
+  margin-top: clamp(16px, 2.4vw, 34px);
+  font-family: var(--font-body), "Instrument Sans", sans-serif;
+  font-size: clamp(24px, 2.9vw, 38px);
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  white-space: nowrap;
+}
+
+.taglineBar {
+  width: clamp(34px, 4vw, 54px);
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #c98a4e, #ebc488);
+  flex-shrink: 0;
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+  transition:
+    transform 380ms var(--ease-glide),
+    opacity 260ms ease;
+}
+
+.line2[data-started="true"] .taglineBar {
+  transform: scaleX(1);
+  opacity: 1;
+}
+
+.taglineText {
+  background: linear-gradient(93deg, #c98a4e 0%, var(--signature) 45%, #ebc488 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.taglineGroup {
+  display: inline-flex;
+  align-items: center;
+}
+
+.caret {
+  display: inline-block;
+  width: 3px;
+  height: 0.86em;
+  margin-left: 4px;
+  border-radius: 2px;
+  background: var(--signature);
+  box-shadow: 0 0 18px rgba(var(--signature-rgb), 0.65);
+  flex-shrink: 0;
+  transition: opacity 280ms ease;
+}
+
+.caret[data-blinking="true"] {
+  animation: caretPulse 820ms ease-in-out infinite;
+}
+
+.caret[data-done="true"] {
+  opacity: 0;
+  animation: none;
+}
+
+@keyframes caretPulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* Step 2: Interactive stage (hxever + Comment Wall) */
+.stageShell {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.characterLayer {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-overlay);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 780ms var(--ease-glide);
+}
+
+.characterLayer[data-revealed="true"] {
+  opacity: 1;
+}
+
+.characterLayer * {
+  pointer-events: none !important;
+}
+
+.characterLayer canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Discreet top-right control cluster (Skip intro + Sound toggle) */
+.controls {
+  position: absolute;
+  top: max(22px, env(safe-area-inset-top));
+  right: max(5%, calc((100% - 1280px) / 2), env(safe-area-inset-right));
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.controlBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  font-family: var(--font-mono), monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: rgba(18, 18, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition:
+    color 180ms var(--ease-settle),
+    border-color 180ms var(--ease-settle),
+    background-color 180ms var(--ease-settle),
+    transform 180ms var(--ease-spring);
+}
+
+.controlBtn:hover {
+  color: var(--fg);
+  border-color: rgba(var(--signature-rgb), 0.45);
+  background: rgba(28, 24, 22, 0.84);
+  transform: translateY(-1px);
+}
+
+.controlBtn:active {
+  transform: translateY(0);
+}
+
+.controlBtn:focus-visible {
+  outline: 2px solid var(--signature);
+  outline-offset: 2px;
+}
+
+.controlBtn[data-sound-on="true"] {
+  color: color-mix(in srgb, var(--signature) 82%, var(--fg));
+  border-color: rgba(var(--signature-rgb), 0.34);
+}
+
+.controlIcon {
+  display: block;
+  flex-shrink: 0;
+}
+
+/* Step 3: "View work →" CTA anchor (static box so framing & guestbook never jump) */
+.ctaAnchor {
+  --cta-gap: clamp(12px, 2.5svh, 32px);
+  position: absolute;
+  left: max(5%, calc((100% - 1280px) / 2), env(safe-area-inset-left));
+  bottom: max(var(--cta-gap), env(safe-area-inset-bottom));
+  z-index: 5;
+  pointer-events: none;
+  transition: opacity 220ms var(--ease-settle);
+}
+
+.viewWork {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 0 24px;
+  border-radius: 9999px;
+  font-family: var(--font-mono), monospace;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--fg);
+  background: linear-gradient(180deg, rgba(28, 25, 23, 0.86) 0%, rgba(16, 15, 17, 0.92) 100%);
+  border: 1px solid rgba(var(--signature-rgb), 0.38);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.46),
+    inset 0 1px 0 rgba(var(--signature-rgb), 0.22);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  opacity: 0;
+  transform: translateY(14px) scale(0.97);
+  pointer-events: none;
+  transition:
+    opacity 540ms var(--ease-glide),
+    transform 540ms var(--ease-glide),
+    background 200ms var(--ease-settle),
+    border-color 200ms var(--ease-settle),
+    box-shadow 200ms var(--ease-settle),
+    color 200ms var(--ease-settle);
+}
+
+.viewWork[data-visible="true"] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.viewWork[data-visible="true"]:hover {
+  background: linear-gradient(180deg, rgba(var(--signature-rgb), 0.24) 0%, rgba(var(--signature-rgb), 0.12) 100%);
+  border-color: var(--signature);
+  color: #ffffff;
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.52),
+    0 0 0 1px rgba(var(--signature-rgb), 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transform: translateY(-2px);
+}
+
+.viewWork[data-visible="true"]:active {
+  transform: translateY(0);
+}
+
+.viewWork:focus-visible {
+  outline: 2px solid var(--signature);
+  outline-offset: 3px;
+}
+
+.arrow {
+  display: inline-block;
+  color: var(--signature);
+  transition: transform 200ms var(--ease-spring);
+}
+
+.viewWork:hover .arrow {
+  transform: translateX(4px);
+}
+
+/* Mobile & compact screens */
+@media (max-width: 860px), (max-height: 530px) {
+  .mask {
+    --hero-stacked: 1;
+  }
+
+  .controls {
+    top: max(14px, env(safe-area-inset-top));
+    right: max(14px, env(safe-area-inset-right));
+  }
+
+  .line0,
+  .line1,
+  .typeViewport:not(:has(.cameraRig[style]))::before {
+    font-size: clamp(44px, 12.6vw, 68px);
+  }
+
+  .line2 {
+    gap: 14px;
+    margin-top: 14px;
+    font-size: clamp(20px, 5.2vw, 30px);
+  }
+
+  .taglineBar {
+    width: 30px;
+    height: 3.5px;
+  }
+}
+
+/* Compact viewports (matching Guestbook's 860px centered dock): stack CTA cleanly below dock */
+@media (max-width: 860px) {
+  .mask {
+    --guestbook-dock-offset: 60px;
+  }
+
+  .ctaAnchor {
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  .viewWork {
+    min-height: 46px;
+    padding: 0 22px;
+    font-size: 12px;
+  }
+
+  .mask:has([data-typing="true"]) .ctaAnchor {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+/* Landscape mobile: share the bottom row cleanly (CTA left, Guestbook dock right) */
+@media (orientation: landscape) and (max-height: 550px) {
+  .mask {
+    --guestbook-dock-offset: 0px;
+  }
+
+  .ctaAnchor {
+    left: max(12px, env(safe-area-inset-left));
+    transform: none;
+    bottom: max(6px, env(safe-area-inset-bottom));
+  }
+
+  .viewWork {
+    min-height: 46px;
+    padding: 0 18px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 440px) {
+  .controlLabel {
+    display: none;
+  }
+
+  .controlBtn {
+    padding: 0 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mask {
+    transition: opacity 180ms ease;
+  }
+
+  .mask[data-dropping="true"] {
+    transform: none;
+    border-radius: 0;
+    opacity: 0;
+  }
+
+  .typeViewport {
+    display: none;
+  }
+
+  .viewWork {
+    transform: none;
+  }
+}

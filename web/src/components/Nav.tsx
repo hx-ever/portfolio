@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { hasHover, prefersReducedMotion } from "@/lib/reducedMotion";
+import { useLandingMask } from "./LandingMaskContext";
 import styles from "./Nav.module.css";
 
 const REST_DISPLACE = 3;
@@ -12,6 +13,8 @@ const THICK_DISPLACE = 4.5;
 
 export default function Nav() {
   const pathname = usePathname();
+  const { status, isVisible } = useLandingMask();
+  const designsActive = pathname === "/" || pathname === "/designs";
   const [scrolled, setScrolled] = useState(false);
 
   const navRef = useRef<HTMLElement | null>(null);
@@ -73,8 +76,9 @@ export default function Nav() {
     <nav
       ref={navRef}
       aria-label="Primary"
-      className={`${styles.nav} ${scrolled ? styles.scrolled : ""}`}
+      className={`${styles.nav} ${scrolled ? styles.scrolled : ""} ${status === "active" ? styles.masked : ""}`}
       data-thick={pill.visible}
+      inert={isVisible || undefined}
       onMouseMove={onNavMouseMove}
     >
       {/* Backdrop refraction: subtle noise-driven displacement layered into
@@ -117,11 +121,10 @@ export default function Nav() {
           aria-hidden="true"
         />
         <Link
-          href="/designs"
-          prefetch={pathname === "/" ? false : undefined}
+          href="/"
           onMouseEnter={onLinkEnter}
-          aria-current={pathname === "/designs" ? "page" : undefined}
-          className={pathname === "/designs" ? styles.active : undefined}
+          aria-current={designsActive ? "page" : undefined}
+          className={designsActive ? styles.active : undefined}
         >
           Designs
         </Link>

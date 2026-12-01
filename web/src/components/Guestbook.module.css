@@ -21,6 +21,25 @@
   transform: translate3d(var(--bubble-x, 0px), var(--bubble-y, 0px), 0);
 }
 
+.overlay[data-revealed="false"] {
+  pointer-events: none;
+}
+
+.overlay[data-revealed="false"] .list {
+  opacity: 0;
+}
+
+.overlay[data-revealed="false"] .form,
+.overlay[data-revealed="false"] .feedback {
+  opacity: 0;
+  transform: translateY(14px);
+  pointer-events: none;
+}
+
+.overlay[data-revealed="false"] .retry {
+  pointer-events: none;
+}
+
 .overlay[data-ready="true"]:not([data-typing="true"]) .lane[data-placed="true"] {
   visibility: visible;
 }
@@ -50,16 +69,18 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .overlay[data-ready="true"] .lane[data-placed="true"] .bubble {
-    animation: reveal 260ms var(--ease-glide) both;
+    animation: reveal 420ms var(--ease-glide) calc(var(--bubble-index, 0) * 42ms) both;
   }
 }
 
 @keyframes reveal {
   from {
     opacity: 0;
+    transform: translateY(8px) scale(0.97);
   }
   to {
     opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -67,7 +88,10 @@
   --dock-gap: clamp(12px, 2.5svh, 32px);
   position: absolute;
   right: max(5%, calc((100% - 1280px) / 2), env(safe-area-inset-right));
-  bottom: calc(var(--keyboard-inset, 0px) + max(var(--dock-gap), env(safe-area-inset-bottom)));
+  bottom: calc(
+    max(var(--keyboard-inset, 0px), var(--guestbook-dock-offset, 0px)) +
+    max(var(--dock-gap), env(safe-area-inset-bottom))
+  );
   width: min(32%, 340px);
   scroll-margin-block-end: var(--dock-gap);
 }
@@ -85,6 +109,8 @@
     inset 0 1px 0 color-mix(in srgb, var(--signature) 11%, transparent);
   pointer-events: auto;
   transition:
+    opacity 540ms var(--ease-glide),
+    transform 540ms var(--ease-glide),
     border-color 180ms var(--ease-settle),
     box-shadow 180ms var(--ease-settle);
 }
@@ -216,6 +242,9 @@
   color: var(--muted);
   font-size: 0.8125rem;
   line-height: 1.4;
+  transition:
+    opacity 540ms var(--ease-glide),
+    transform 540ms var(--ease-glide);
 }
 
 .feedback:empty {

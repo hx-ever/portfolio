@@ -13,13 +13,13 @@
 
   /* Site-wide stacking scale. Every cross-component z-index MUST come from
      this ladder (component-internal stacking may use small local values,
-     which stay trapped in their own stacking context). Nothing outranks
-     the nav. */
+     which stay trapped in their own stacking context). */
   --z-content: 1; /* in-section content above ambient/decorative layers */
   --z-model: 2; /* 3D model layers that may pass over section content */
   --z-overlay: 3; /* section-local floating cues (scroll hint, tooltips) */
   --z-rail: 90; /* fixed section dot rail */
-  --z-nav: 100; /* fixed liquid-glass nav — always on top of page chrome */
+  --z-nav: 100; /* fixed liquid-glass nav */
+  --z-landing-mask: 200;
 
   /* Motion tokens — the site's full easing vocabulary. New animations pick
      from these three (plus plain `ease` for simple fades) rather than
@@ -40,7 +40,7 @@ html {
   color-scheme: dark;
   scrollbar-gutter: stable;
   scroll-snap-type: y proximity;
-  /* anchor navigation (nav "Designs", dot rail) glides instead of jumping */
+  /* Project anchors glide between showcases. */
   scroll-behavior: smooth;
 }
 
@@ -51,6 +51,10 @@ body {
 }
 
 html:has(dialog[open]) {
+  overflow: hidden;
+}
+
+html:has([data-landing-mask]) {
   overflow: hidden;
 }
 
@@ -91,6 +95,18 @@ summary:focus-visible,
   border-radius: 4px;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* Skip link: first focusable element on the page, off-screen until focused,
    so keyboard users can jump straight past the fixed nav to the content. */
 .skip-link {
@@ -111,6 +127,11 @@ summary:focus-visible,
 .skip-link:focus-visible {
   transform: translateY(0);
   outline-offset: 2px;
+}
+
+/* The primary nav is inert throughout the landing mask. */
+.skip-link:has(~ nav[inert]) {
+  visibility: hidden;
 }
 
 /* The skip target is a landmark, not a control — receiving programmatic

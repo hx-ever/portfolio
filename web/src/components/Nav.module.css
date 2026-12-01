@@ -24,7 +24,16 @@
   box-shadow:
     0 12px 40px rgba(0, 0, 0, 0.35),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  transition: box-shadow 400ms ease;
+  transition:
+    box-shadow 400ms ease,
+    opacity 420ms var(--ease-glide),
+    transform 420ms var(--ease-glide);
+}
+
+.nav.masked {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(-10px);
 }
 
 .nav.scrolled {

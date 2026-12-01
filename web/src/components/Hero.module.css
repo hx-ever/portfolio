@@ -1,8 +1,15 @@
+:global(html):has(.hero) {
+  scrollbar-gutter: auto;
+}
+
 .hero {
+  --hero-stacked: 0;
+  --hero-glow-x: 76%;
   position: relative;
   height: 100vh;
-  height: 100svh;
-  overflow: hidden;
+  height: 100dvh;
+  overflow: clip;
+  isolation: isolate;
   background: #060607;
   scroll-snap-align: start;
 }
@@ -12,44 +19,59 @@
   inset: 0;
   z-index: 0;
   background:
-    radial-gradient(760px 540px at 76% 40%, color-mix(in oklab, var(--signature) 18%, transparent), transparent 66%),
+    radial-gradient(760px 540px at var(--hero-glow-x) 44%, color-mix(in oklab, var(--signature) 18%, transparent), transparent 66%),
     radial-gradient(620px 500px at 4% 98%, rgba(var(--signature-rgb), 0.12), transparent 62%);
 }
 
-/* Full-viewport-width character layer, above the text so no part of the
-   character is ever clipped or covered while he's on screen. pointer-events
-   are off so the empty canvas never blocks selecting the headline. */
 .characterLayer {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: var(--z-model);
+  /* Keep raised hands visible while notes repack after a resize or pose change. */
+  z-index: var(--z-overlay);
   pointer-events: none;
 }
 
+.characterLayer * {
+  /* Fiber's wrapper sets pointer-events inline. */
+  pointer-events: none !important;
+}
+
+.characterLayer canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
 .content {
-  position: relative;
+  position: absolute;
+  inset: 0;
   z-index: var(--z-content);
-  height: 100%;
   display: grid;
   grid-template-columns: 1fr 1fr;
   align-items: center;
-  padding: 0 clamp(24px, 8vw, 120px);
-  gap: 40px;
+  padding-block: max(94px, calc(env(safe-area-inset-top) + 90px))
+    max(94px, calc(env(safe-area-inset-bottom) + 90px));
+  padding-inline: max(clamp(24px, 8vw, 120px), env(safe-area-inset-left))
+    max(clamp(24px, 8vw, 120px), env(safe-area-inset-right));
+  gap: 32px;
   max-width: 1440px;
   margin: 0 auto;
+  pointer-events: none;
+}
+
+.copy {
+  width: fit-content;
+  max-width: 100%;
+  pointer-events: auto;
 }
 
 .headline {
   margin: 0;
   font-family: var(--font-display), sans-serif;
   font-weight: 800;
-  font-size: clamp(40px, 6vw, 80px);
+  font-size: clamp(46px, 5.6vw, 80px);
   line-height: 1.03;
   letter-spacing: -0.03em;
   color: var(--fg);
-  text-wrap: balance;
 }
 
 .dot {
@@ -57,7 +79,7 @@
 }
 
 .tagline {
-  margin: 28px 0 0;
+  margin: clamp(12px, 3dvh, 28px) 0 0;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -84,15 +106,11 @@
 }
 
 .viewWork {
-  position: absolute;
-  z-index: var(--z-overlay);
-  bottom: 26px;
-  left: 50%;
-  transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-height: 44px;
+  margin-top: clamp(14px, 3dvh, 32px);
   padding: 0 20px;
   border-radius: 999px;
   font-family: var(--font-mono), monospace;
@@ -117,7 +135,7 @@
   background: rgba(var(--signature-rgb), 0.14);
   border-color: var(--signature);
   color: #ffffff;
-  transform: translateX(-50%) translateY(-2px);
+  transform: translateY(-2px);
 }
 
 .viewWork:focus-visible {
@@ -133,10 +151,64 @@
   transform: translateX(3px);
 }
 
-@media (max-width: 860px) {
+@media (max-width: 860px), (max-height: 530px) {
+  .hero {
+    --hero-stacked: 1;
+    --hero-glow-x: 50%;
+  }
+
   .content {
     grid-template-columns: 1fr;
     align-items: start;
-    padding-top: 100px;
+    justify-items: center;
+    padding-inline: max(18px, calc(env(safe-area-inset-left) + 12px))
+      max(18px, calc(env(safe-area-inset-right) + 12px));
+    padding-bottom: 0;
+  }
+
+  .copy {
+    text-align: center;
+  }
+
+  .headline {
+    font-size: clamp(34px, min(10.7vw, 6.5dvh), 62px);
+  }
+
+  .tagline {
+    justify-content: center;
+    gap: 9px;
+    margin-top: clamp(8px, 1.5dvh, 14px);
+  }
+
+  .taglineBar {
+    width: 23px;
+  }
+
+  .viewWork {
+    margin-top: clamp(10px, 1.8dvh, 16px);
+  }
+}
+
+@media (min-width: 560px) and (max-height: 530px) {
+  .copy {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: center;
+    column-gap: clamp(16px, 4vw, 48px);
+    text-align: left;
+  }
+
+  .headline br {
+    display: none;
+  }
+
+  .tagline {
+    justify-content: flex-start;
+    grid-column: 1;
+  }
+
+  .viewWork {
+    grid-area: 1 / 2 / span 2;
+    margin: 0;
   }
 }

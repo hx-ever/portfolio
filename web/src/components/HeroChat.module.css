@@ -1,8 +1,4 @@
 .launcher {
-  position: absolute;
-  right: clamp(28px, 15vw, 220px);
-  bottom: clamp(60px, 10vh, 110px);
-  z-index: var(--z-overlay);
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -15,6 +11,19 @@
   font-size: 14px;
   font-weight: 650;
   transition: background 170ms ease, border-color 170ms ease;
+}
+
+.launcher:not(.docked) {
+  position: absolute;
+  right: clamp(28px, 15vw, 220px);
+  bottom: clamp(60px, 10vh, 110px);
+  z-index: var(--z-overlay);
+}
+
+.docked {
+  flex: none;
+  justify-content: center;
+  white-space: nowrap;
 }
 
 .launcher:hover {
@@ -176,7 +185,7 @@
 }
 
 @media (max-width: 860px) {
-  .launcher {
+  .launcher:not(.docked) {
     right: 50%;
     bottom: 82px;
     transform: translateX(50%);

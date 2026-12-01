@@ -16,7 +16,7 @@ const GREETING: Message = {
 };
 const MAX_MESSAGE_LENGTH = 400;
 
-export default function HeroChat() {
+export default function HeroChat({ docked = false }: { docked?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -113,7 +113,7 @@ export default function HeroChat() {
     <>
       <button
         ref={launcher}
-        className={styles.launcher}
+        className={docked ? `${styles.launcher} ${styles.docked}` : styles.launcher}
         type="button"
         aria-haspopup="dialog"
         onClick={() => {

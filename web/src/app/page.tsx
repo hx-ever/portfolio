@@ -1,4 +1,3 @@
-import Guestbook from "@/components/Guestbook";
 import Hero from "@/components/Hero";
 import LegacyAnchorRedirect from "@/components/LegacyAnchorRedirect";
 import { SHOWCASES } from "@/lib/sections";
@@ -11,7 +10,6 @@ export default function Home() {
       <LegacyAnchorRedirect projectIds={PROJECT_IDS} />
       <main id="main-content" tabIndex={-1}>
         <Hero />
-        <Guestbook />
       </main>
     </>
   );

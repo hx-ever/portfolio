@@ -1,439 +1,446 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback, useEffect, useLayoutEffect, useRef, useState,
+  type FormEvent, type ReactNode, type RefObject,
+} from "react";
+import {
+  bubbleSide, packGuestbookScene, sceneDriftLimit, sceneHorizontalOverhead,
+  type GuestbookLayout, type SceneRect,
+} from "./guestbookLayout";
 import styles from "./Guestbook.module.css";
-import { bubbleSide, packGuestbook, type GuestbookLayout } from "./guestbookLayout";
 
-type Note = {
-  id: string;
-  message: string;
-  signature: string | null;
-  createdAt: string;
-};
+type Note = { id: string; message: string; signature: string | null; createdAt: string };
 type NotePage = { marks: Note[]; nextCursor: string | null };
-type NoteQuery = { before: string } | { trace: string } | null;
-type PageRequest = { query: NoteQuery; saved?: Note };
-type PageResult =
-  | { request: PageRequest; query: NoteQuery; page: NotePage }
-  | { request: PageRequest; error: string };
+type Query = { before: string } | { trace: string } | null;
+type ArchiveView = { note: Note } | { query: Query };
 type Feedback = { kind: "validation" | "error" | "success"; text: string };
+type GuestbookProps = {
+  stageRef: RefObject<HTMLElement | null>;
+  characterBounds: SceneRect | null;
+  characterSettled: boolean;
+  composerCompanion: ReactNode;
+};
 
-const PAGE_SIZE = 3;
-const MESSAGE_LIMIT = 180;
-const LIVE_REFRESH_INTERVAL = 20_000;
+const LIVE_LIMIT = 3;
+const ARCHIVE_LIMIT = 12;
+const LIVE_INTERVAL = 20_000;
 const LOAD_ERROR = "Couldn’t load notes. Please try again.";
-const POST_ERROR = "Couldn’t post your note. Please try again.";
+const UNAVAILABLE = "This note is unavailable.";
 const DATE_FORMAT = new Intl.DateTimeFormat("en", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "UTC",
+  day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
 });
 
-async function getNotes(query: NoteQuery, signal: AbortSignal): Promise<NotePage> {
-  const params = new URLSearchParams({ limit: String(PAGE_SIZE), ...query });
+async function getNotes(query: Query, limit: number, signal: AbortSignal): Promise<NotePage> {
+  const params = new URLSearchParams({ limit: String(limit), ...query });
   const response = await fetch(`/api/traces?${params}`, { signal });
-  if (response.status === 404 && query && "trace" in query) {
-    throw new Error("This note is unavailable.");
-  }
+  if (response.status === 404 && query && "trace" in query) throw new Error(UNAVAILABLE);
   if (!response.ok) throw new Error(LOAD_ERROR);
   return response.json();
 }
 
-function withSavedNote(saved: Note, marks: Note[]) {
-  return [saved, ...marks.filter(({ id }) => id !== saved.id)].slice(0, PAGE_SIZE);
-}
-
-function samePage(previous: NotePage, next: NotePage) {
-  return previous.nextCursor === next.nextCursor && previous.marks.length === next.marks.length &&
-    previous.marks.every((note, index) => {
-      const nextNote = next.marks[index];
-      return note.id === nextNote.id && note.message === nextNote.message &&
-        note.signature === nextNote.signature && note.createdAt === nextNote.createdAt;
-    });
-}
-
-function clearSharedNote() {
+function setSharedNote(id: string | null) {
   const url = new URL(window.location.href);
-  if (url.searchParams.has("trace")) {
+  if (id !== null) {
+    url.searchParams.set("trace", id);
+    url.hash = "leave-a-trace";
+  } else {
     url.searchParams.delete("trace");
-    window.history.replaceState(null, "", url);
   }
+  window.history.replaceState(window.history.state, "", url);
 }
 
-export default function Guestbook() {
-  const panel = useRef<HTMLDivElement>(null);
-  const notesRegion = useRef<HTMLDivElement>(null);
-  const messageField = useRef<HTMLDivElement>(null);
-  const formRow = useRef<HTMLDivElement>(null);
-  const noteList = useRef<HTMLUListElement>(null);
-  const noteLayout = useRef<GuestbookLayout>(null);
-  const refreshController = useRef<AbortController | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const submission = useRef<{ message: string; id: string } | null>(null);
+function Archive({ view, navigate, dismiss }: {
+  view: ArchiveView;
+  navigate: (view: ArchiveView) => void;
+  dismiss: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const scrollArea = useRef<HTMLDivElement>(null);
+  const [result, setResult] = useState<{ view: ArchiveView; page?: NotePage; error?: string } | null>(null);
 
-  const [request, setRequest] = useState<PageRequest | null>(null);
-  const [result, setResult] = useState<PageResult | null>(null);
-  const [visibleRequest, setVisibleRequest] = useState<PageRequest | null>(null);
-  const [savedNoteId, setSavedNoteId] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (dialog.current && !dialog.current.open) dialog.current.showModal();
+    heading.current?.focus({ preventScroll: true });
+    if (scrollArea.current) scrollArea.current.scrollTop = 0;
+  }, [view]);
+
+  useEffect(() => {
+    if (!("query" in view)) return;
+    const { query } = view;
+    const trace = query && "trace" in query ? query.trace : null;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort("timeout"), LIVE_INTERVAL);
+    async function read() {
+      try {
+        const page = await getNotes(query, trace === null ? ARCHIVE_LIMIT : 1, controller.signal);
+        if (controller.signal.aborted) return;
+        if (trace !== null && page.marks[0]?.id !== trace) throw new Error(UNAVAILABLE);
+        setResult({ view, page });
+      } catch (error) {
+        if (!controller.signal.aborted || controller.signal.reason === "timeout") {
+          setResult({ view, error: error instanceof Error && error.message === UNAVAILABLE ? UNAVAILABLE : LOAD_ERROR });
+        }
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+    void read();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timeout);
+    };
+  }, [view]);
+
+  const current = result?.view === view ? result : null;
+  const marks = "note" in view ? [view.note] : current?.page?.marks;
+  const detail = "note" in view || Boolean(view.query && "trace" in view.query);
+  const cursor = detail ? null : current?.page?.nextCursor;
+  function close() {
+    dialog.current?.close();
+    dismiss();
+  }
+  return (
+    <dialog ref={dialog} className={styles.drawer} aria-labelledby="guestbook-archive-title"
+      onCancel={(event) => { event.preventDefault(); close(); }}>
+      <header className={styles.drawerHeader}>
+        <h2 ref={heading} tabIndex={-1} id="guestbook-archive-title">{detail ? "Guestbook note" : "All notes"}</h2>
+        <button type="button" onClick={close}>Close</button>
+      </header>
+      <div ref={scrollArea} className={styles.scrollArea} tabIndex={0} role="region" aria-label="Guestbook entries">
+        {marks?.map((note) => (
+          <article key={note.id} className={styles.entry}>
+            <p>{note.message}</p>
+            <div className={styles.byline}>
+              {note.signature && <span>{note.signature}</span>}
+              <a href={`/?trace=${encodeURIComponent(note.id)}#leave-a-trace`}
+                aria-label={`Permalink to note from ${DATE_FORMAT.format(new Date(note.createdAt))}`}
+                onClick={(event) => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  setSharedNote(note.id);
+                  navigate({ note });
+                }}>
+                <time dateTime={note.createdAt}>{DATE_FORMAT.format(new Date(note.createdAt))}</time>
+              </a>
+            </div>
+          </article>
+        ))}
+        <p role="status">{current?.error ?? (!marks ? "Loading notes…" : !marks.length ? "No notes yet." : "")}</p>
+      </div>
+      {(cursor || current?.error || detail || ("query" in view && view.query)) && (
+        <footer className={styles.paging}>
+          {current?.error && <button type="button" onClick={() => navigate({ ...view })}>Retry</button>}
+          {cursor && <button type="button" onClick={() => navigate({ query: { before: cursor } })}>Older notes →</button>}
+          {(detail || ("query" in view && view.query)) && (
+            <button type="button" onClick={() => { setSharedNote(null); navigate({ query: null }); }}>
+              {detail ? "All notes" : "Back to latest"}
+            </button>
+          )}
+        </footer>
+      )}
+    </dialog>
+  );
+}
+
+// Keep the resting figure's space clear even when WebGL never supplies bounds.
+function fallbackBounds(width: number, height: number, top: number, bottom: number): SceneRect {
+  const stacked = width <= 860 || height <= 530;
+  const center = width * (stacked ? 0.5 : 0.73);
+  const room = Math.max(0, bottom - top);
+  const span = Math.min(width * (stacked ? 0.46 : 0.41), room * 0.55);
+  return { x: center - span / 2, y: top, width: span, height: room };
+}
+
+export default function Guestbook({ stageRef, characterBounds, characterSettled, composerCompanion }: GuestbookProps) {
+  const overlay = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const allNotes = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const previousLayout = useRef<GuestbookLayout | undefined>(undefined);
+  const liveRead = useRef<AbortController | null>(null);
+  const posting = useRef<AbortController | null>(null);
+  const submission = useRef<{ id: string; message: string } | null>(null);
+  const [marks, setMarks] = useState<Note[]>([]);
+  const [archive, setArchive] = useState<ArchiveView | null>(null);
+  const [introTimeout, setIntroTimeout] = useState(false);
+  const [liveError, setLiveError] = useState(false);
+  const [savedId, setSavedId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
 
-  const engage = useCallback(() => {
-    const trace = new URLSearchParams(window.location.search).get("trace");
-    setRequest((current) => current ?? { query: trace === null ? null : { trace } });
+  const refresh = useCallback(async () => {
+    if (liveRead.current || posting.current || list.current?.contains(document.activeElement)) return;
+    const controller = new AbortController();
+    liveRead.current = controller;
+    const timeout = window.setTimeout(() => controller.abort("timeout"), LIVE_INTERVAL);
+    try {
+      const { marks: latest } = await getNotes(null, LIVE_LIMIT, controller.signal);
+      if (!controller.signal.aborted && !list.current?.contains(document.activeElement)) {
+        setMarks((current) => current.length === latest.length && current.every((note, i) => note.id === latest[i].id)
+          ? current : latest);
+        setLiveError(false);
+      }
+    } catch {
+      if (!controller.signal.aborted || controller.signal.reason === "timeout") setLiveError(true);
+    } finally {
+      window.clearTimeout(timeout);
+      if (liveRead.current === controller) liveRead.current = null;
+    }
   }, []);
 
   useEffect(() => {
-    const element = panel.current;
-    if (!element) return;
-    if (new URLSearchParams(window.location.search).has("trace") || !("IntersectionObserver" in window)) {
-      const frame = window.requestAnimationFrame(engage);
-      return () => window.cancelAnimationFrame(frame);
+    const stage = stageRef.current;
+    if (!stage) return;
+    let painted = false;
+    let intersects = stage.getBoundingClientRect().bottom > 0 && stage.getBoundingClientRect().top < window.innerHeight;
+    let interval: number | undefined;
+    function sync() {
+      const active = painted && intersects && document.visibilityState === "visible";
+      if (overlay.current) overlay.current.dataset.active = String(active);
+      if (active && interval === undefined) {
+        void refresh();
+        interval = window.setInterval(refresh, LIVE_INTERVAL);
+      } else if (!active) {
+        window.clearInterval(interval);
+        interval = undefined;
+        liveRead.current?.abort();
+        liveRead.current = null;
+      }
     }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      observer.disconnect();
-      engage();
-    }, { rootMargin: "40px" });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [engage]);
+    function openShared() {
+      const trace = new URLSearchParams(window.location.search).get("trace");
+      if (trace !== null) {
+        opener.current = allNotes.current;
+        setArchive({ query: { trace } });
+      }
+    }
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        painted = true;
+        openShared();
+        sync();
+      });
+    });
+    const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(([entry]) => {
+      intersects = entry.isIntersecting;
+      sync();
+    });
+    observer?.observe(stage);
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("popstate", openShared);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("popstate", openShared);
+      window.clearInterval(interval);
+      liveRead.current?.abort();
+      liveRead.current = null;
+      posting.current?.abort();
+    };
+  }, [stageRef, refresh]);
+
+  const hasPlacement = characterBounds !== null;
+  const previewsReady = hasPlacement ? characterSettled : introTimeout;
+  useEffect(() => {
+    if (characterSettled && hasPlacement) return;
+    const timer = window.setTimeout(() => setIntroTimeout(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, [characterSettled, hasPlacement]);
 
   useEffect(() => {
-    if (!request) return;
-    const controller = new AbortController();
-
-    async function load(current: PageRequest) {
-      let { query } = current;
-      const { saved } = current;
-      try {
-        let page = await getNotes(query, controller.signal);
-        // An idempotent retry may return a note that has aged out of the latest page.
-        if (saved && !page.marks.some(({ id }) => id === saved.id)) {
-          query = { trace: saved.id };
-          page = await getNotes(query, controller.signal);
-        }
-        if (saved) page = { ...page, marks: withSavedNote(saved, page.marks) };
-        if (!controller.signal.aborted) setResult({ request: current, query, page });
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          const notFound = error instanceof Error && error.message === "This note is unavailable.";
-          setResult({ request: current, error: notFound ? error.message : LOAD_ERROR });
-        }
-      }
+    const stage = stageRef.current;
+    const layer = overlay.current;
+    const field = input.current;
+    if (!stage || !layer || !field) return;
+    const viewport = window.visualViewport;
+    function sync() {
+      if (!stage || !layer) return;
+      const focused = document.activeElement === field;
+      // Keep the dock under a tapping finger while focus moves to Post and
+      // the keyboard is still animating out.
+      const editing = focused || layer.dataset.typing === "true";
+      const inset = editing && viewport && viewport.scale === 1
+        ? Math.max(0, stage.getBoundingClientRect().bottom - (viewport.offsetTop + viewport.height)) : 0;
+      layer.style.setProperty("--keyboard-inset", `${inset}px`);
+      layer.dataset.typing = String(inset > 40 || (focused && window.matchMedia("(pointer: coarse)").matches));
     }
-
-    void load(request);
-    return () => controller.abort();
-  }, [request]);
-
-  const current = result?.request === request ? result : null;
-  const currentPage = current && "page" in current ? current : null;
-  const previousPage = result && "page" in result ? result : null;
-  const query = currentPage ? currentPage.query : request?.query;
-  const highlightedId = query && "trace" in query ? query.trace : null;
-  const readError = current && "error" in current ? current.error : "";
-  const loading = request !== null && current === null;
-  const nextCursor = currentPage?.page.nextCursor;
-  const saved = request?.saved;
-  const marks = useMemo(() => currentPage?.page.marks ?? (saved
-    ? withSavedNote(saved, previousPage?.query === null ? previousPage.page.marks : [])
-    : previousPage?.page.marks ?? []), [currentPage, previousPage, saved]);
-  const latestRequest = currentPage?.query === null ? currentPage.request : null;
-  const isLiveVisible = latestRequest !== null && visibleRequest === latestRequest;
+    field.addEventListener("focus", sync);
+    field.addEventListener("blur", sync);
+    viewport?.addEventListener("resize", sync);
+    viewport?.addEventListener("scroll", sync);
+    window.addEventListener("scroll", sync, { passive: true });
+    return () => {
+      field.removeEventListener("focus", sync);
+      field.removeEventListener("blur", sync);
+      viewport?.removeEventListener("resize", sync);
+      viewport?.removeEventListener("scroll", sync);
+      window.removeEventListener("scroll", sync);
+    };
+  }, [stageRef]);
 
   useLayoutEffect(() => {
-    const list = noteList.current;
-    const row = formRow.current;
-    if (!list || !row) {
-      noteLayout.current = null;
-      return;
-    }
-
-    const lanes = Array.from(list.children) as HTMLLIElement[];
-    let lastWidth: number | undefined;
-    let lastSizes: { width: number; height: number }[] = [];
-
-    const measure = () => {
-      // Layout dimensions ignore transforms. Round toward extra clearance on fractional pixels.
-      const width = list.clientWidth - 1;
-      const sizes = lanes.map((lane, index) => {
-        const width = lane.offsetWidth;
-        const height = lane.offsetHeight;
-        return { id: marks[index].id, width: width ? width + 1 : 0, height: height ? height + 1 : 0 };
+    const stage = stageRef.current;
+    const field = list.current;
+    if (!stage || !field || !marks.length || !previewsReady) return;
+    const lanes = Array.from(field.children) as HTMLLIElement[];
+    const elements = Array.from(stage.querySelectorAll<HTMLElement>("[data-guestbook-obstacle]"));
+    const nav = document.querySelector<HTMLElement>('nav[aria-label="Primary"]');
+    const copy = stage.querySelector<HTMLElement>("[data-hero-copy]");
+    const dock = stage.querySelector<HTMLElement>("[data-hero-dock]");
+    if (nav) elements.push(nav);
+    const status = overlay.current?.querySelector<HTMLElement>('[role="status"]');
+    if (status) elements.push(status);
+    function measure() {
+      if (!stage || !field) return;
+      const { width, height, left, top } = stage.getBoundingClientRect();
+      const stacked = width <= 860 || height <= 530;
+      const ceiling = (stacked ? copy : nav)?.getBoundingClientRect().bottom ?? top;
+      const floor = dock?.getBoundingClientRect().top ?? top + height;
+      const anchor = characterBounds ?? fallbackBounds(width, height, ceiling - top, floor - top);
+      const drift = sceneDriftLimit(width);
+      field.style.setProperty("--drift-limit-x", `${drift.x}px`);
+      field.style.setProperty("--drift-limit-y", `${drift.y}px`);
+      // A narrow phone can still fit a two-line preview beside the resting
+      // figure. Leave horizontal room for its tail, drift, focus ring and gap.
+      const sideRoom = Math.max(anchor.x, width - anchor.x - anchor.width);
+      const previewRoom = Math.max(44, Math.floor(sideRoom - sceneHorizontalOverhead(width) - 1));
+      field.style.setProperty("--preview-room", `${previewRoom}px`);
+      const obstacles = elements.map((element) => {
+        const rect = element.getBoundingClientRect();
+        return { x: rect.left - left, y: rect.top - top, width: rect.width, height: rect.height };
+      }).filter((rect) => rect.width > 0 && rect.height > 0);
+      const notes = lanes.map((lane, index) => {
+        const rect = lane.getBoundingClientRect();
+        return { id: marks[index].id, width: Math.ceil(rect.width), height: Math.ceil(rect.height) };
       });
-      if (width === lastWidth && sizes.every((size, index) => (
-        size.width === lastSizes[index].width && size.height === lastSizes[index].height
-      ))) return;
-      lastWidth = width;
-      lastSizes = sizes;
-
-      const layout = packGuestbook(width, sizes, noteLayout.current ?? undefined);
-      if (!layout) {
-        list.dataset.packed = "false";
-        list.style.removeProperty("--scene-height");
-        return;
-      }
-
+      const maxNotes = width > 860 && height > 500 ? 3 : height < 680 ? 1 : 2;
+      const layout = packGuestbookScene({
+        width, height, notes, obstacles: [...obstacles, anchor], anchor, maxNotes, previous: previousLayout.current,
+      });
       lanes.forEach((lane, index) => {
-        const bubble = layout.bubbles.get(marks[index].id)!;
+        const bubble = layout.bubbles.get(notes[index].id);
+        lane.dataset.placed = String(Boolean(bubble));
+        if (!bubble) return;
         lane.style.setProperty("--bubble-x", `${bubble.x}px`);
         lane.style.setProperty("--bubble-y", `${bubble.y}px`);
         lane.style.setProperty("--drift-duration", `${bubble.duration}s`);
         lane.style.setProperty("--drift-delay", `${bubble.delay}s`);
-        bubble.waypoints.forEach(({ x, y }, waypoint) => {
-          lane.style.setProperty(`--drift-x${waypoint + 1}`, `${x}px`);
-          lane.style.setProperty(`--drift-y${waypoint + 1}`, `${y}px`);
+        bubble.waypoints.forEach(({ x, y }, i) => {
+          lane.style.setProperty(`--drift-x${i + 1}`, `${x}px`);
+          lane.style.setProperty(`--drift-y${i + 1}`, `${y}px`);
         });
       });
-      list.style.setProperty("--scene-height", `${layout.height}px`);
-      list.dataset.packed = "true";
-      noteLayout.current = layout;
-    };
-
+      previousLayout.current = layout;
+    }
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    // The form row tracks the panel width without observing changes to the scene's own height.
-    observer?.observe(row);
-    lanes.forEach((lane) => observer?.observe(lane, { box: "border-box" }));
+    [stage, ...elements, ...lanes].forEach((element) => observer?.observe(element));
     window.addEventListener("resize", measure);
-    if (!observer) document.fonts?.addEventListener("loadingdone", measure);
+    window.addEventListener("scroll", measure, { passive: true });
+    window.visualViewport?.addEventListener("resize", measure);
+    document.fonts?.addEventListener("loadingdone", measure);
     return () => {
       observer?.disconnect();
       window.removeEventListener("resize", measure);
-      if (!observer) document.fonts?.removeEventListener("loadingdone", measure);
+      window.removeEventListener("scroll", measure);
+      window.visualViewport?.removeEventListener("resize", measure);
+      document.fonts?.removeEventListener("loadingdone", measure);
     };
-  }, [marks]);
-
-  useEffect(() => {
-    const field = messageField.current;
-    const region = notesRegion.current;
-    if (!latestRequest || !field || !region || !("IntersectionObserver" in window)) return;
-
-    const activeRequest = latestRequest;
-    let intersects = false;
-    let interval: number | undefined;
-    const isVisible = () => intersects && document.visibilityState === "visible";
-    const hasFocus = () => document.activeElement !== region && region.contains(document.activeElement);
-    const abortRefresh = () => refreshController.current?.abort();
-
-    async function refresh() {
-      if (refreshController.current || !isVisible() || hasFocus()) return;
-      const controller = new AbortController();
-      refreshController.current = controller;
-      const timeout = window.setTimeout(() => controller.abort(), LIVE_REFRESH_INTERVAL);
-      try {
-        const page = await getNotes(null, controller.signal);
-        if (controller.signal.aborted || !isVisible() || hasFocus()) return;
-        setResult((previous) => {
-          if (previous?.request !== activeRequest || !("page" in previous) || samePage(previous.page, page)) {
-            return previous;
-          }
-          return { ...previous, page };
-        });
-      } catch {
-        // Keep the displayed page when a background read fails.
-      } finally {
-        window.clearTimeout(timeout);
-        if (refreshController.current === controller) refreshController.current = null;
-      }
-    }
-
-    function syncVisibility() {
-      const visible = isVisible();
-      setVisibleRequest(visible ? activeRequest : null);
-      if (visible && !submitting) {
-        interval ??= window.setInterval(() => void refresh(), LIVE_REFRESH_INTERVAL);
-      } else {
-        window.clearInterval(interval);
-        interval = undefined;
-        abortRefresh();
-      }
-    }
-
-    const threshold = 0.01;
-    const observer = new IntersectionObserver((entries) => {
-      const entry = entries[entries.length - 1];
-      intersects = entry.isIntersecting && entry.intersectionRatio >= threshold;
-      syncVisibility();
-    }, { threshold });
-    observer.observe(field);
-    document.addEventListener("visibilitychange", syncVisibility);
-    region.addEventListener("focusin", abortRefresh);
-    return () => {
-      observer.disconnect();
-      observer.takeRecords();
-      document.removeEventListener("visibilitychange", syncVisibility);
-      region.removeEventListener("focusin", abortRefresh);
-      window.clearInterval(interval);
-      abortRefresh();
-    };
-  }, [latestRequest, submitting]);
-
-  function navigate(query: NoteQuery) {
-    refreshController.current?.abort();
-    clearSharedNote();
-    notesRegion.current?.focus({ preventScroll: true });
-    setRequest({ query });
-  }
+  }, [stageRef, marks, characterBounds, previewsReady]);
 
   async function postNote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) return;
-
+    if (posting.current) return;
     const message = draft.trim();
-    if (!message || [...message].length > MESSAGE_LIMIT) {
-      setFeedback({
-        kind: "validation",
-        text: message ? "Keep your note to 180 characters." : "Write a note before posting.",
-      });
+    if (!message || [...message].length > 180) {
+      setFeedback({ kind: "validation", text: message ? "Keep your note to 180 characters." : "Write a note before posting." });
       input.current?.focus();
       return;
     }
-
-    refreshController.current?.abort();
+    liveRead.current?.abort();
+    const controller = new AbortController();
+    posting.current = controller;
+    const timeout = window.setTimeout(() => controller.abort("timeout"), LIVE_INTERVAL);
     setSubmitting(true);
     setFeedback(null);
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 20000);
     try {
-      if (submission.current?.message !== message) {
-        submission.current = { message, id: window.crypto.randomUUID() };
-      }
+      if (submission.current?.message !== message) submission.current = { id: crypto.randomUUID(), message };
       const response = await fetch("/api/traces", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
         body: JSON.stringify({ message, shape: "round", submissionId: submission.current.id }),
-        signal: controller.signal,
       });
       if (response.status === 429) {
         setFeedback({ kind: "error", text: "Too many notes. Try again shortly." });
         return;
       }
-      if (!response.ok) throw new Error(POST_ERROR);
+      if (!response.ok) throw new Error();
       const { mark }: { mark: Note } = await response.json();
+      setMarks((current) => [mark, ...current.filter((note) => note.id !== mark.id)].slice(0, LIVE_LIMIT));
+      setSavedId(mark.id);
+      setLiveError(false);
       submission.current = null;
-      setSavedNoteId(mark.id);
       setDraft("");
       setFeedback({ kind: "success", text: "Note posted." });
-      clearSharedNote();
-      setRequest({ query: null, saved: mark });
     } catch {
-      setFeedback({ kind: "error", text: POST_ERROR });
+      if (!controller.signal.aborted || controller.signal.reason === "timeout") {
+        setFeedback({ kind: "error", text: "Couldn’t post your note. Please try again." });
+      }
     } finally {
       window.clearTimeout(timeout);
+      posting.current = null;
       setSubmitting(false);
     }
   }
 
+  function openArchive(view: ArchiveView, trigger: HTMLElement) {
+    opener.current = trigger;
+    setArchive(view);
+  }
+
   return (
-    <section id="leave-a-trace" className={styles.section} aria-labelledby="guestbook-title">
-      <div ref={panel} className={styles.panel} onFocus={engage}>
-        <h2 id="guestbook-title">Guestbook</h2>
-        <form onSubmit={postNote}>
-          <div ref={formRow} className={styles.formRow}>
-            <input
-              ref={input}
-              className={styles.input}
-              type="text"
-              aria-label="Guestbook note"
-              aria-describedby={feedback?.kind === "validation" ? "guestbook-feedback" : undefined}
-              aria-invalid={feedback?.kind === "validation"}
-              placeholder="Leave a note…"
-              value={draft}
-              readOnly={submitting}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                setFeedback(null);
-              }}
-            />
-            <button className={styles.postButton} type="submit" aria-disabled={submitting}>
-              {submitting ? "Posting…" : "Post"}
-            </button>
-          </div>
-          <p
-            id="guestbook-feedback"
-            className={styles.feedback}
-            data-error={feedback !== null && feedback.kind !== "success"}
-            role="status"
-          >
-            {submitting ? "Posting your note…" : feedback?.text}
-          </p>
-        </form>
-
-        <div ref={notesRegion} className={styles.notes} role="region" aria-label="Guestbook notes" tabIndex={-1}>
-          <div ref={messageField} className={styles.messageField}>
-            {marks.length > 0 && (
-              <ul
-                ref={noteList}
-                className={styles.list}
-                role="list"
-                aria-busy={loading}
-                data-stream={query === null}
-                data-live={isLiveVisible}
-                data-packed={false}
-              >
-                {marks.map(({ id, message, signature, createdAt }) => (
-                  <li
-                    key={id}
-                    className={styles.bubbleLane}
-                    data-highlighted={id === highlightedId}
-                    data-own={id === savedNoteId}
-                    data-side={bubbleSide(id)}
-                  >
-                    <div className={styles.bubbleMotion}>
-                      <div className={styles.bubble}>
-                        <p className={styles.message}>{message}</p>
-                        <div className={styles.byline}>
-                          {signature && <span>{signature}</span>}
-                          <a
-                            href={`/?trace=${encodeURIComponent(id)}#leave-a-trace`}
-                            aria-label={`Permalink to note from ${DATE_FORMAT.format(new Date(createdAt))}`}
-                            aria-current={id === highlightedId ? "true" : undefined}
-                          >
-                            <time dateTime={createdAt}>{DATE_FORMAT.format(new Date(createdAt))}</time>
-                          </a>
-                        </div>
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <p className={styles.status} role="status">
-              {readError || (loading ? "Loading notes…" : currentPage && marks.length === 0
-                ? "Thanks for stopping by. Want to leave a few words?"
-                : "")}
-            </p>
-          </div>
-
-          {(nextCursor || query || readError) && (
-            <div className={styles.paging}>
-              {readError && request && (
-                <button type="button" onClick={() => {
-                  notesRegion.current?.focus({ preventScroll: true });
-                  setRequest({ ...request });
-                }}>
-                  Retry loading notes
-                </button>
-              )}
-              {nextCursor && (
-                <button type="button" onClick={() => navigate({ before: nextCursor })}>
-                  Read older notes
-                </button>
-              )}
-              {query && !loading && (
-                <button type="button" onClick={() => navigate(null)}>
-                  Back to latest
-                </button>
-              )}
+    <div ref={overlay} className={styles.overlay} role="region" aria-label="Guestbook"
+      data-ready={previewsReady} data-reading={archive !== null}>
+      <ul ref={list} className={styles.list} aria-label="Recent notes">
+        {marks.map((note) => (
+          <li key={note.id} className={styles.lane} data-side={bubbleSide(note.id)} data-own={savedId === note.id}>
+            <div className={styles.bubbleMotion}>
+              <button type="button" className={styles.bubble} aria-haspopup="dialog"
+                onClick={(event) => openArchive({ note }, event.currentTarget)}>
+                <span className={styles.preview}>{note.message}</span>
+              </button>
             </div>
-          )}
+          </li>
+        ))}
+      </ul>
+      <div id="leave-a-trace" className={styles.dock} data-guestbook-obstacle data-hero-dock>
+        <form className={styles.form} onSubmit={postNote}>
+          <input ref={input} className={styles.input} aria-label="Guestbook note" type="text" enterKeyHint="send"
+            aria-describedby={feedback ? "guestbook-feedback" : undefined} aria-invalid={feedback?.kind === "validation"}
+            placeholder="Leave a note…" value={draft} readOnly={submitting}
+            onChange={(event) => { setDraft(event.target.value); setFeedback(null); }} />
+          <button className={styles.post} type="submit" aria-disabled={submitting}>{submitting ? "Posting…" : "Post"}</button>
+        </form>
+        <div className={styles.actions}>
+          <button ref={allNotes} className={styles.allNotes} type="button" aria-haspopup="dialog"
+            onClick={(event) => openArchive({ query: null }, event.currentTarget)}>All notes</button>
+          {composerCompanion}
+        </div>
+        <div className={styles.feedback} id="guestbook-feedback" role="status" data-error={feedback?.kind === "error" || feedback?.kind === "validation"}>
+          {feedback?.text ?? (liveError ? <button type="button" onClick={refresh}>Couldn’t load notes. Retry</button> : null)}
         </div>
       </div>
-    </section>
+      {archive && <Archive view={archive} navigate={setArchive} dismiss={() => {
+        setArchive(null);
+        setSharedNote(null);
+        const trigger = opener.current;
+        (trigger?.isConnected && trigger.getClientRects().length && getComputedStyle(trigger).visibility === "visible"
+          ? trigger : allNotes.current)?.focus({ preventScroll: true });
+      }} />}
+    </div>
   );
 }

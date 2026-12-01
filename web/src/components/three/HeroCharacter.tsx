@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
@@ -8,18 +8,14 @@ import SceneLights from "./SceneLights";
 import { SIGNATURE } from "@/lib/palette";
 import { isKonamiInProgress } from "@/easter-eggs/konami";
 import { useDanceTriggers } from "@/easter-eggs/useDanceTriggers";
-import { MASCOT_MODEL_URL, M7StateMachine, safeStageY, useBoredom } from "@/m7";
+import { CROSSFADE_S, MASCOT_MODEL_URL, M7StateMachine, useBoredom } from "@/m7";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
+import type { SceneRect } from "../guestbookLayout";
+import { fitHeroFrame, POSE_SILHOUETTE, projectMascotBounds } from "./heroFraming";
 
 const ACCENT = SIGNATURE; // signature copper rim light — the hero is chrome
 const TARGET_HEIGHT = 2.15; // world units the base model is scaled to fill
 const WALK_SPEED_LOCAL = 0.72; // root units/sec from the "Walk (RM)" clip
-const FACING_WALK = Math.PI / 2; // side profile, walking toward +X (screen right)
-
-// Presentation scale per layout. Desktop/tablet is 15% smaller than the base
-// so the head clears the fixed nav; mobile keeps its own (smaller) size.
-const DESKTOP_SCALE = 0.85;
-const MOBILE_SCALE = 0.66;
 const INTRO_KEY = "hx_intro_played"; // sessionStorage: walk-in plays once/session
 
 // The jacket is baked into a shared palette-atlas texture (one mesh, one
@@ -45,8 +41,13 @@ const REST_ARMS: Record<string, [number, number, number, number]> = {
  *  machine's job — see src/m7/). */
 type Phase = "walk" | "settle" | "idle";
 
-const restingX = (viewportWidth: number, isMobile: boolean) =>
-  isMobile ? 0 : Math.min(viewportWidth * 0.22, 1.7);
+export type CharacterPlacement = { bounds: SceneRect; settled: boolean };
+
+type HeroCharacterProps = {
+  stageRef: RefObject<HTMLElement | null>;
+  onPlacementChange?: (placement: CharacterPlacement) => void;
+  onUnavailable?: () => void;
+};
 
 // Cached once from the bind pose. useGLTF shares the scene across mounts, and
 // on remount (route navigation back) its skeleton is left in a posed state, so
@@ -71,7 +72,7 @@ function markIntroPlayed() {
 
 /**
  * The hero mascot: the rigged m_7 GLB. On the first landing of a session it
- * walks in from off-screen left in side profile using the real "Walk" cycle,
+ * walks in from the edge of the stage in side profile using the real "Walk" cycle,
  * arrives at its resting spot, turns to face the camera, and crossfades into
  * "Idle". On any later mount (route navigation back to the home page) it
  * appears already standing at the resting position — no walk-in, no offset.
@@ -82,7 +83,7 @@ function markIntroPlayed() {
  * it. This component keeps placement (walk path, settle turn, resting spot)
  * and applies the post-mixer overrides: in-place lock and relaxed arms.
  */
-export default function HeroCharacter() {
+export default function HeroCharacter({ stageRef, onPlacementChange, onUnavailable }: HeroCharacterProps) {
   const root = useRef<THREE.Group>(null);
   const { scene, animations } = useGLTF(MASCOT_MODEL_URL, false, false);
 
@@ -96,17 +97,32 @@ export default function HeroCharacter() {
   // identity wrapper the machine nudges to keep m_7 on his resting spot
   const inPlace = useRef<THREE.Group>(null);
 
-  // The fixed nav's bottom edge (px) — the ceiling for m_7's safe bounds.
-  // The nav is position: fixed, so this only changes on resize.
-  const navBottom = useRef(0);
+  const obstacles = useRef<{ copy: Element | null; dock: Element | null; nav: Element | null }>(null);
+  const needsMeasure = useRef(true);
+  const lastSize = useRef<object>(null);
+  const framing = useRef<ReturnType<typeof fitHeroFrame>>(null);
   useEffect(() => {
-    const measure = () => {
-      navBottom.current = document.querySelector("nav")?.getBoundingClientRect().bottom ?? 0;
+    const stage = stageRef.current;
+    if (!stage) return;
+    const copy = stage.querySelector("[data-hero-copy]");
+    const dock = stage.querySelector("[data-hero-dock]");
+    const nav = document.querySelector('nav[aria-label="Primary"]');
+    obstacles.current = { copy, dock, nav };
+    needsMeasure.current = true;
+    const markDirty = () => { needsMeasure.current = true; };
+    const observer = new ResizeObserver(markDirty);
+    for (const element of [stage, copy, dock, nav]) {
+      if (element) observer.observe(element);
+    }
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", markDirty);
+    viewport?.addEventListener("scroll", markDirty);
+    return () => {
+      observer.disconnect();
+      viewport?.removeEventListener("resize", markDirty);
+      viewport?.removeEventListener("scroll", markDirty);
     };
-    measure();
-    window.addEventListener("resize", measure, { passive: true });
-    return () => window.removeEventListener("resize", measure);
-  }, []);
+  }, [stageRef]);
 
   const fit = useMemo(() => {
     if (cachedFit) return cachedFit;
@@ -126,6 +142,9 @@ export default function HeroCharacter() {
   const phase = useRef<Phase>("walk");
   const ready = useRef(false);
   const needStart = useRef(false);
+  const walkDirection = useRef(1);
+  const pose = useRef({ current: 0, reserved: 0, blendRemaining: 0 });
+  const publication = useRef<(CharacterPlacement & { silhouette: number }) | null>(null);
 
   // Hidden easter egg (Konami / five taps) → DANCE, and the boredom /
   // welcome-back reaction → BORED / GREETING. Both only make requests; the
@@ -205,44 +224,55 @@ export default function HeroCharacter() {
     const g = root.current;
     if (!g || !ready.current) return;
 
-    const isMobile = state.size.width < 860;
-    const groupScale = isMobile ? MOBILE_SCALE : DESKTOP_SCALE;
-    const targetX = restingX(state.viewport.width, isMobile);
-    // Translation speed scales with the presentation scale so the stride
-    // matches the walk cycle's foot strikes at every size (no sliding).
-    const worldSpeed = WALK_SPEED_LOCAL * fit.scale * groupScale;
-
-    g.scale.setScalar(groupScale);
-    // Stage safe bounds: stand low enough that his highest pose (Win's
-    // raised arm) always clears the nav — framing only, never a resize.
-    const baseY = isMobile ? -0.4 : 0;
-    const safeY = safeStageY(state.camera, state.size.height, navBottom.current, groupScale, baseY);
-    g.position.y = needStart.current ? safeY : THREE.MathUtils.lerp(g.position.y, safeY, 0.1);
-
-    // First ready frame: position with the measured viewport.
-    if (needStart.current) {
-      if (phase.current === "walk") {
-        g.position.x = -(state.viewport.width * 0.5 + 0.6); // just off the left edge
-        g.rotation.y = FACING_WALK;
-      } else {
-        g.position.x = targetX; // already-played: stand at rest facing camera
-        g.rotation.y = 0;
+    const stage = stageRef.current;
+    const measured = obstacles.current;
+    if (!stage || !measured) return;
+    const resized = needsMeasure.current || lastSize.current !== state.size;
+    if (resized) {
+      needsMeasure.current = false;
+      lastSize.current = state.size;
+      const previous = framing.current;
+      const next = fitHeroFrame(state.camera, stage, state.size, measured.copy, measured.dock, measured.nav);
+      if (previous && next && phase.current === "walk") {
+        g.position.x = next.position.x + (g.position.x - previous.position.x) * next.scale / previous.scale;
       }
-      g.visible = true;
-      needStart.current = false;
+      framing.current = next;
+    }
+    const frame = framing.current;
+    if (!frame) {
+      g.visible = false;
+      if (publication.current) {
+        publication.current = null;
+        onUnavailable?.();
+      }
       return;
     }
 
-    if (phase.current === "walk") {
-      g.position.x += worldSpeed * dt;
-      if (g.position.x >= targetX) {
+    const targetX = frame.position.x;
+    g.scale.setScalar(frame.scale);
+    g.position.y = frame.position.y;
+    if (needStart.current) {
+      walkDirection.current = frame.walkDirection;
+      if (phase.current === "walk") {
+        g.position.x = frame.walkStartX;
+        g.rotation.y = walkDirection.current * Math.PI / 2;
+      } else {
+        g.position.x = targetX;
+        g.rotation.y = 0;
+      }
+      needStart.current = false;
+    } else if (phase.current === "walk") {
+      // Scale the translation with the model so the stride stays in step.
+      const direction = walkDirection.current;
+      g.position.x += direction * WALK_SPEED_LOCAL * fit.scale * frame.scale * dt;
+      if ((g.position.x - targetX) * direction >= 0) {
         g.position.x = targetX;
         machine.entranceArrived(); // Walk → Idle crossfade; still ENTRANCE
         phase.current = "settle";
       }
     } else if (phase.current === "settle") {
       g.rotation.y = THREE.MathUtils.lerp(g.rotation.y, 0, 0.12);
-      g.position.x = THREE.MathUtils.lerp(g.position.x, targetX, 0.1);
+      g.position.x = targetX;
       if (Math.abs(g.rotation.y) < 0.01) {
         g.rotation.y = 0;
         phase.current = "idle";
@@ -250,11 +280,9 @@ export default function HeroCharacter() {
         markIntroPlayed(); // never replay the walk-in this session
       }
     } else {
-      // Idle: keep tracking the resting spot — targetX depends on the live
-      // viewport, so a resize (especially across the 860px mobile/desktop
-      // breakpoint) would otherwise strand the character off-canvas.
-      g.position.x = THREE.MathUtils.lerp(g.position.x, targetX, 0.1);
+      g.position.x = targetX;
     }
+    g.visible = true;
 
     // Idle/settle: ease arms toward the relaxed A-pose (with a subtle sway),
     // applied after the clip so it overrides the raised authored pose. The
@@ -268,6 +296,37 @@ export default function HeroCharacter() {
         bone.quaternion.slerp(tmpQ, 0.2 * armWeight);
       });
     }
+
+    if (!onPlacementChange) return;
+    const currentPose = POSE_SILHOUETTE[machine.getState()];
+    const blend = pose.current;
+    if (blend.current !== currentPose) {
+      blend.reserved = Math.max(blend.reserved, currentPose);
+      blend.current = currentPose;
+      blend.blendRemaining = CROSSFADE_S;
+    } else if (blend.blendRemaining > 0) {
+      blend.blendRemaining -= dt;
+    }
+    if (blend.blendRemaining <= 0) blend.reserved = blend.current;
+
+    const settled = phase.current === "idle";
+    const last = publication.current;
+    if (!resized && last?.settled === settled && last.silhouette === blend.reserved) return;
+    const bounds = projectMascotBounds(state.camera, frame.viewport, frame.position, frame.scale, blend.reserved);
+    // Reserve the approach lane once, then release it after the turn. The
+    // walk can run at its own pace without repacking notes every frame.
+    if (phase.current === "walk") {
+      if (walkDirection.current > 0) {
+        bounds.width += bounds.x;
+        bounds.x = 0;
+      } else {
+        bounds.width = Math.ceil(frame.viewport.x + frame.viewport.width) - bounds.x;
+      }
+    }
+    publication.current = { bounds, settled, silhouette: blend.reserved };
+    if (last?.settled === settled && last.bounds.x === bounds.x && last.bounds.y === bounds.y &&
+        last.bounds.width === bounds.width && last.bounds.height === bounds.height) return;
+    onPlacementChange({ bounds, settled });
   });
 
   return (
@@ -279,15 +338,15 @@ export default function HeroCharacter() {
       <group ref={root} visible={false}>
         {/* identity wrapper; the state machine's in-place lock + framing */}
         <group ref={inPlace}>
-        <primitive
-          object={scene}
-          scale={fit.scale}
-          position={[
-            -fit.center.x * fit.scale,
-            -fit.center.y * fit.scale,
-            -fit.center.z * fit.scale,
-          ]}
-        />
+          <primitive
+            object={scene}
+            scale={fit.scale}
+            position={[
+              -fit.center.x * fit.scale,
+              -fit.center.y * fit.scale,
+              -fit.center.z * fit.scale,
+            ]}
+          />
         </group>
       </group>
     </>

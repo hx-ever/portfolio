@@ -1,23 +1,63 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { preload } from "react-dom";
 import Link from "next/link";
 import { MASCOT_MODEL_URL } from "@/m7/config";
+import Guestbook from "./Guestbook";
 import HeroChat from "./HeroChat";
 import ModelCanvas from "./three/ModelCanvas";
-import canvasStyles from "./three/ModelCanvas.module.css";
+import type { CharacterPlacement } from "./three/HeroCharacter";
 import styles from "./Hero.module.css";
 
 const loadHeroCharacter = () => import("./three/HeroCharacter");
+const cameraPosition: [number, number, number] = [0, 0.15, 4.6];
+
+function supportsWebGL() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) return false;
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+class MascotBoundary extends Component<{
+  children: ReactNode;
+  onUnavailable: () => void;
+}, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch() {
+    this.props.onUnavailable();
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
 export default function Hero() {
+  const heroRef = useRef<HTMLElement>(null);
+  const characterLayer = useRef<HTMLDivElement>(null);
   const [canMountModel, setCanMountModel] = useState(false);
+  const [placement, setPlacement] = useState<CharacterPlacement | null>(null);
+  const updatePlacement = useCallback((next: CharacterPlacement) => setPlacement(next), []);
+  const clearPlacement = useCallback(() => setPlacement(null), []);
+  const characterBounds = placement?.bounds ?? null;
+  const characterSettled = placement?.settled ?? true;
 
   useEffect(() => {
     // Give the landing content a paint before fetching hxever and loading Three.js.
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
+        if (!supportsWebGL()) return;
         preload(MASCOT_MODEL_URL, { as: "fetch", crossOrigin: "anonymous", fetchPriority: "low" });
         setCanMountModel(true);
       });
@@ -25,42 +65,53 @@ export default function Hero() {
     return () => cancelAnimationFrame(frame);
   }, []);
 
-  return (
-    <section id="top" className={styles.hero}>
-      <div className={styles.glow} aria-hidden="true" />
-      {/* Full-width character layer: sits above the background and text so the
-          walk-in path is never clipped by a container edge or covered.
-          Maintains hero layout while Three.js and the model load. */}
-      <div className={styles.characterLayer} aria-hidden="true">
-        {canMountModel ? (
-          <ModelCanvas
-            loadModel={loadHeroCharacter}
-            modelProps={{}}
-            cameraPosition={[0, 0.15, 4.6]}
-            fov={30}
-          />
-        ) : (
-          <div className={canvasStyles.loading} data-visible="true" />
-        )}
-      </div>
+  useEffect(() => {
+    const layer = characterLayer.current;
+    if (!layer) return;
+    const handleContextLoss = () => {
+      setCanMountModel(false);
+      clearPlacement();
+    };
+    layer.addEventListener("webglcontextlost", handleContextLoss, true);
+    return () => layer.removeEventListener("webglcontextlost", handleContextLoss, true);
+  }, [clearPlacement]);
 
+  return (
+    <section ref={heroRef} id="top" className={styles.hero}>
+      <div className={styles.glow} aria-hidden="true" />
       <div className={styles.content}>
-        <div className={styles.copy}>
+        <div className={styles.copy} data-guestbook-obstacle data-hero-copy>
           <h1 className={styles.headline}>
-            Hi, I am
-            <br />
+            Hi, I am<br />{" "}
             Hsu Hsin-Wei<span className={styles.dot}>.</span>
           </h1>
           <p className={styles.tagline}>
             <span className={styles.taglineBar} />
             <span className={styles.taglineText}>Design Engineer</span>
           </p>
+          <Link href="/designs" prefetch={false} className={styles.viewWork}>
+            View work <span aria-hidden="true" className={styles.arrow}>→</span>
+          </Link>
         </div>
       </div>
-      <HeroChat />
-      <Link href="/designs" prefetch={false} className={styles.viewWork}>
-        View work <span aria-hidden="true" className={styles.arrow}>→</span>
-      </Link>
+      <Guestbook
+        stageRef={heroRef}
+        characterBounds={characterBounds}
+        characterSettled={characterSettled}
+        composerCompanion={<HeroChat docked />}
+      />
+      <div ref={characterLayer} className={styles.characterLayer} aria-hidden="true">
+        {canMountModel && (
+          <MascotBoundary onUnavailable={clearPlacement}>
+            <ModelCanvas
+              loadModel={loadHeroCharacter}
+              modelProps={{ stageRef: heroRef, onPlacementChange: updatePlacement, onUnavailable: clearPlacement }}
+              cameraPosition={cameraPosition}
+              fov={30}
+            />
+          </MascotBoundary>
+        )}
+      </div>
     </section>
   );
 }

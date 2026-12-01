@@ -38,6 +38,7 @@ export type CharacterPlacement = { bounds: SceneRect; settled: boolean };
 
 type HeroCharacterProps = {
   stageRef: RefObject<HTMLElement | null>;
+  ctaVisible?: boolean;
   onPlacementChange?: (placement: CharacterPlacement) => void;
   onUnavailable?: () => void;
 };
@@ -48,17 +49,34 @@ type HeroCharacterProps = {
 // offset on return" bug. Measuring once keeps placement stable.
 let cachedFit: { scale: number; center: THREE.Vector3 } | null = null;
 
-export default function HeroCharacter({ stageRef, onPlacementChange, onUnavailable }: HeroCharacterProps) {
+export default function HeroCharacter({
+  stageRef,
+  ctaVisible = false,
+  onPlacementChange,
+  onUnavailable,
+}: HeroCharacterProps) {
   const root = useRef<THREE.Group>(null);
   const { scene, animations } = useGLTF(MASCOT_MODEL_URL, false, false);
 
   const mixer = useMemo(() => new THREE.AnimationMixer(scene), [scene]);
   const ready = useRef(false);
+  const hasPositioned = useRef(false);
+  const currentScale = useRef(1);
+  const ctaVisibleRef = useRef(ctaVisible);
+  const reducedMotionRef = useRef(false);
+
+  useEffect(() => {
+    ctaVisibleRef.current = ctaVisible;
+  }, [ctaVisible]);
 
   const [pointerEnabled, setPointerEnabled] = useState(false);
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = () => setPointerEnabled(!prefersReducedMotion() && hasHover());
+    const sync = () => {
+      const reduced = prefersReducedMotion();
+      reducedMotionRef.current = reduced;
+      setPointerEnabled(!reduced && hasHover());
+    };
     sync();
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
@@ -71,6 +89,7 @@ export default function HeroCharacter({ stageRef, onPlacementChange, onUnavailab
     nav: Element | null;
     controls: Element | null;
     cta: Element | null;
+    feedback: Element | null;
   }>(null);
   const needsMeasure = useRef(true);
   const lastSize = useRef<object>(null);
@@ -79,19 +98,28 @@ export default function HeroCharacter({ stageRef, onPlacementChange, onUnavailab
     const stage = stageRef.current;
     if (!stage) return;
     const copy = stage.querySelector("[data-hero-copy]");
-    const dock = stage.querySelector("[data-hero-dock]");
+    const dock = stage.querySelector("[data-landing-dock], [data-hero-dock]");
     const nav = document.querySelector('nav[aria-label="Primary"]');
     const controls = stage.querySelector("[data-landing-controls]");
     const cta = stage.querySelector("[data-landing-cta]");
-    obstacles.current = { copy, dock, nav, controls, cta };
+    const feedback = stage.querySelector('#guestbook-feedback, [role="status"]');
+    obstacles.current = { copy, dock, nav, controls, cta, feedback };
     needsMeasure.current = true;
     const markDirty = () => { needsMeasure.current = true; };
     const observer = new ResizeObserver(markDirty);
-    for (const element of [stage, copy, dock, nav, controls, cta]) {
+    for (const element of [stage, copy, dock, nav, controls, cta, feedback]) {
       if (element) observer.observe(element);
     }
     const mutationObserver = new MutationObserver(markDirty);
     mutationObserver.observe(stage, { attributes: true, attributeFilter: ["data-guestbook-compact-long"] });
+    if (feedback) {
+      mutationObserver.observe(feedback, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+      });
+    }
     const viewport = window.visualViewport;
     viewport?.addEventListener("resize", markDirty);
     viewport?.addEventListener("scroll", markDirty);
@@ -208,11 +236,13 @@ export default function HeroCharacter({ stageRef, onPlacementChange, onUnavailab
         measured.nav,
         measured.controls,
         measured.cta,
+        measured.feedback,
       );
     }
     const frame = framing.current;
     if (!frame) {
       g.visible = false;
+      hasPositioned.current = false;
       if (publication.current) {
         publication.current = null;
         onUnavailable?.();
@@ -220,8 +250,27 @@ export default function HeroCharacter({ stageRef, onPlacementChange, onUnavailab
       return;
     }
 
-    g.scale.setScalar(frame.scale);
-    g.position.copy(frame.position);
+    const t = state.clock.elapsedTime;
+    const isReduced = reducedMotionRef.current;
+    const isCtaActive = ctaVisibleRef.current || stage.dataset.phase === "cta";
+    const ctaLift = isCtaActive && !isReduced ? Math.min(0.04, frame.scale * 0.055) : 0;
+    const ctaBreath = isCtaActive && !isReduced ? Math.sin(t * 1.45) * 0.008 : 0;
+    const targetY = frame.position.y + ctaLift + ctaBreath;
+    const targetScale = frame.scale * (isCtaActive && !isReduced ? 1.012 : 1);
+
+    if (!hasPositioned.current || isReduced) {
+      currentScale.current = targetScale;
+      g.scale.setScalar(targetScale);
+      g.position.set(frame.position.x, targetY, frame.position.z);
+      hasPositioned.current = true;
+    } else {
+      const dampRate = 6.2;
+      currentScale.current = THREE.MathUtils.damp(currentScale.current, targetScale, dampRate, dt);
+      g.scale.setScalar(currentScale.current);
+      g.position.x = THREE.MathUtils.damp(g.position.x, frame.position.x, dampRate, dt);
+      g.position.y = THREE.MathUtils.damp(g.position.y, targetY, dampRate, dt);
+      g.position.z = THREE.MathUtils.damp(g.position.z, frame.position.z, dampRate, dt);
+    }
     g.visible = true;
 
     // Gentle damped look-toward-cursor rotation for a tactile, alive presence.
@@ -235,7 +284,6 @@ export default function HeroCharacter({ stageRef, onPlacementChange, onUnavailab
     g.rotation.z = THREE.MathUtils.damp(g.rotation.z, targetRotZ, dampLambda, dt);
 
     // Ease the raised arms in the authored clip toward the relaxed A-pose.
-    const t = state.clock.elapsedTime;
     armTargets.forEach(({ bone, target }, i) => {
       sway.setFromAxisAngle(swayAxis, Math.sin(t * 0.8 + i) * 0.025);
       tmpQ.copy(target).multiply(sway);

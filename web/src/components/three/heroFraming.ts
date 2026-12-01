@@ -55,6 +55,7 @@ export function fitHeroFrame(
   nav: Element | null,
   controls?: Element | null,
   cta?: Element | null,
+  feedback?: Element | null,
 ) {
   const stageBox = stage.getBoundingClientRect();
   if (!size.width || !size.height) return null;
@@ -68,6 +69,8 @@ export function fitHeroFrame(
   const copyBox = copy?.getBoundingClientRect();
   const resolvedControls = controls ?? stage.querySelector("[data-landing-controls]");
   const resolvedCta = cta ?? stage.querySelector("[data-landing-cta]");
+  const resolvedDock = dock ?? stage.querySelector("[data-landing-dock], [data-hero-dock]");
+  const resolvedFeedback = feedback ?? stage.querySelector('#guestbook-feedback, [role="status"]');
   const controlsBox = resolvedControls?.getBoundingClientRect();
   const controlsBottom =
     controlsBox && controlsBox.width > 0 && controlsBox.height > 0
@@ -79,12 +82,21 @@ export function fitHeroFrame(
       ? navBox.bottom - stageBox.top
       : 0;
   // In the landing mask the composer remains an obstacle above the keyboard.
-  const keyboardInset = !openStage && dock ? Number.parseFloat(getComputedStyle(dock).getPropertyValue("--keyboard-inset")) || 0 : 0;
-  const dockTop = (dock?.getBoundingClientRect().top ?? stageBox.bottom - 90) - stageBox.top + keyboardInset;
+  const keyboardInset = !openStage && resolvedDock ? Number.parseFloat(getComputedStyle(resolvedDock).getPropertyValue("--keyboard-inset")) || 0 : 0;
+  const dockBox = resolvedDock?.getBoundingClientRect();
+  const dockTop =
+    dockBox && dockBox.width > 0 && dockBox.height > 0
+      ? dockBox.top - stageBox.top + keyboardInset
+      : stageBox.height - 90 + keyboardInset;
   const ctaBox = resolvedCta?.getBoundingClientRect();
   const ctaTop =
     ctaBox && ctaBox.width > 0 && ctaBox.height > 0
       ? ctaBox.top - stageBox.top
+      : stageBox.height;
+  const feedbackBox = resolvedFeedback?.getBoundingClientRect();
+  const feedbackTop =
+    feedbackBox && feedbackBox.width > 0 && feedbackBox.height > 0
+      ? feedbackBox.top - stageBox.top
       : stageBox.height;
   const top = openStage
     ? Math.max(controlsBottom > 0 ? controlsBottom + 12 : 44, SAFE_BOUNDS.navMarginPx + 16)
@@ -92,7 +104,9 @@ export function fitHeroFrame(
         navBottom + SAFE_BOUNDS.navMarginPx,
         stacked && copyBox ? copyBox.bottom - stageBox.top + 10 : 0,
       );
-  const bottom = Math.min(dockTop - 8, ctaTop - 8, stageBox.height - SAFE_BOUNDS.bottomMarginPx);
+  const bottom = openStage
+    ? Math.min(ctaTop - 18, feedbackTop - 10, dockTop - 18, stageBox.height - SAFE_BOUNDS.bottomMarginPx)
+    : Math.min(dockTop - 8, ctaTop - 8, stageBox.height - SAFE_BOUNDS.bottomMarginPx);
   const sideInset = Math.round(stageBox.width * 0.22);
   const left = compactLong
     ? Math.round(stageBox.width * 0.62)

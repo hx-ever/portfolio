@@ -11,6 +11,7 @@ export interface LandingAudioController {
   subscribe(listener: (state: LandingAudioState) => void): () => void;
   setMuted(muted: boolean): void;
   toggleMute(): boolean;
+  playSoundEnabled(): void;
   playTypeTick(char: string, lineIndex: number): void;
   playCameraPullback(): void;
   playStageReveal(): void;
@@ -35,9 +36,12 @@ interface PlayableAudioGraph {
 }
 
 const GESTURE_EVENTS = ["pointerdown", "keydown", "touchstart", "click"] as const;
-const GESTURE_LISTENER_OPTIONS: AddEventListenerOptions = { passive: true };
+const GESTURE_LISTENER_OPTIONS: AddEventListenerOptions = {
+  capture: true,
+  passive: true,
+};
 
-const MASTER_GAIN_LEVEL = 0.72;
+const MASTER_GAIN_LEVEL = 0.92;
 const MIN_EXP_GAIN = 0.0001;
 const INPUT_TICK_MIN_INTERVAL_S = 0.024;
 const TYPE_TICK_MIN_INTERVAL_S = 0.016;
@@ -140,13 +144,20 @@ class ProceduralLandingAudio implements LandingAudioController {
   private snapshot: LandingAudioState = createFrozenState(false, false, false);
 
   private gestureListenersAttached = false;
-  private unlockInFlight: Promise<boolean> | null = null;
+  private gestureTurnActive = false;
+  private currentTurnUnlock: Promise<boolean> | null = null;
+  private silentPulseActive = false;
+  private readonly pendingUnlockCancels = new Set<() => void>();
   private lastInputTickTime = -1;
   private lastTypeTickTime = -1;
 
   private readonly listeners = new Set<(state: LandingAudioState) => void>();
 
   private readonly handleGesture = (): void => {
+    this.gestureTurnActive = true;
+    queueMicrotask(() => {
+      this.gestureTurnActive = false;
+    });
     void this.unlock();
   };
 
@@ -204,7 +215,11 @@ class ProceduralLandingAudio implements LandingAudioController {
       return;
     }
     for (const eventName of GESTURE_EVENTS) {
-      window.removeEventListener(eventName, this.handleGesture);
+      window.removeEventListener(
+        eventName,
+        this.handleGesture,
+        GESTURE_LISTENER_OPTIONS,
+      );
     }
     this.gestureListenersAttached = false;
   }
@@ -231,10 +246,10 @@ class ProceduralLandingAudio implements LandingAudioController {
       highpass.Q.value = 0.707;
 
       const compressor = ctx.createDynamicsCompressor();
-      compressor.threshold.value = -16;
-      compressor.knee.value = 18;
-      compressor.ratio.value = 3.5;
-      compressor.attack.value = 0.003;
+      compressor.threshold.value = -12;
+      compressor.knee.value = 16;
+      compressor.ratio.value = 3.0;
+      compressor.attack.value = 0.002;
       compressor.release.value = 0.14;
 
       const masterGain = ctx.createGain();
@@ -246,7 +261,9 @@ class ProceduralLandingAudio implements LandingAudioController {
 
       const crispNoise = buildCrispNoiseBuffer(ctx);
       const silkNoise = buildSilkNoiseBuffer(ctx);
-      ctx.addEventListener("statechange", this.handleContextStateChange);
+      if (typeof ctx.addEventListener === "function") {
+        ctx.addEventListener("statechange", this.handleContextStateChange);
+      }
 
       this.ctx = ctx;
       this.busInput = highpass;
@@ -254,6 +271,7 @@ class ProceduralLandingAudio implements LandingAudioController {
       this.masterGain = masterGain;
       this.crispNoise = crispNoise;
       this.silkNoise = silkNoise;
+      this.silentPulseActive = false;
       this.lastInputTickTime = -1;
       this.lastTypeTickTime = -1;
 
@@ -289,6 +307,28 @@ class ProceduralLandingAudio implements LandingAudioController {
     return { ctx, bus, crispNoise, silkNoise };
   }
 
+  private runWhenUnlocked(fn: (graph: PlayableAudioGraph) => void): void {
+    if (this.muted) {
+      return;
+    }
+
+    const immediateGraph = this.getPlayableGraph();
+    if (immediateGraph) {
+      fn(immediateGraph);
+      return;
+    }
+
+    void this.unlock().then((ok) => {
+      if (!ok || this.muted) {
+        return;
+      }
+      const graph = this.getPlayableGraph();
+      if (graph) {
+        fn(graph);
+      }
+    });
+  }
+
   public init(): void {
     if (typeof window === "undefined") {
       return;
@@ -300,16 +340,18 @@ class ProceduralLandingAudio implements LandingAudioController {
       return;
     }
 
-    this.updateState(this.muted, this.ctx?.state === "running", true);
+    const ctx = this.ensureContext();
+    if (!ctx) {
+      return;
+    }
 
-    if (!this.unlocked) {
+    if (ctx.state !== "running") {
       this.attachGestureListeners();
     }
 
-    // Attempt eager context creation/resume when browser activation or policy permits.
-    const activation =
-      typeof navigator !== "undefined" ? navigator.userActivation : undefined;
-    if (activation?.isActive) void this.unlock();
+    // Eagerly attempt unlock so browsers/desktop sessions that allow immediate playback
+    // start right away, while suspended contexts stay pre-warmed for instant first-gesture resume.
+    void this.unlock();
   }
 
   public unlock(): Promise<boolean> {
@@ -328,48 +370,106 @@ class ProceduralLandingAudio implements LandingAudioController {
       return Promise.resolve(true);
     }
 
-    if (this.unlockInFlight) {
-      return this.unlockInFlight;
+    if (this.currentTurnUnlock) {
+      return this.currentTurnUnlock;
     }
 
-    // Call ctx.resume() synchronously inside the user-gesture call stack (critical for WebKit/iOS),
-    // paired with a silent 1-sample buffer pulse to guarantee hardware audio unlock.
+    // Call ctx.resume() synchronously inside the user-gesture call stack (critical for WebKit/iOS
+    // and Chromium autoplay activation), paired with a single silent 1-sample buffer pulse.
     let resumePromise: Promise<void>;
     try {
-      const silentBuffer = ctx.createBuffer(1, 1, 22050);
-      const silentSource = ctx.createBufferSource();
-      silentSource.buffer = silentBuffer;
-      silentSource.connect(ctx.destination);
-      silentSource.start(0);
-      silentSource.onended = () => {
-        safeDisconnect([silentSource]);
-      };
+      if (!this.silentPulseActive) {
+        const silentBuffer = ctx.createBuffer(1, 1, 22050);
+        const silentSource = ctx.createBufferSource();
+        silentSource.buffer = silentBuffer;
+        silentSource.connect(ctx.destination);
+        silentSource.start(0);
+        this.silentPulseActive = true;
+        silentSource.onended = () => {
+          this.silentPulseActive = false;
+          safeDisconnect([silentSource]);
+        };
+      }
       resumePromise = ctx.resume();
     } catch {
       return Promise.resolve(false);
     }
 
-    const pending = resumePromise
-      .then(() => {
-        if (this.ctx !== ctx) return false;
+    const hasUserActivation =
+      this.gestureTurnActive ||
+      typeof navigator === "undefined" ||
+      navigator.userActivation === undefined ||
+      navigator.userActivation.isActive;
+
+    const timeoutMs = hasUserActivation ? 1200 : 180;
+
+    const pending = new Promise<boolean>((resolve) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+
+      const cancel = (): void => {
+        if (settled) return;
+        settled = true;
+        this.pendingUnlockCancels.delete(cancel);
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        if (typeof ctx.removeEventListener === "function") {
+          ctx.removeEventListener("statechange", onStateChange);
+        }
+        resolve(false);
+      };
+
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        this.pendingUnlockCancels.delete(cancel);
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        if (typeof ctx.removeEventListener === "function") {
+          ctx.removeEventListener("statechange", onStateChange);
+        }
+        if (this.ctx !== ctx) {
+          resolve(false);
+          return;
+        }
         const running = ctx.state === "running";
         if (running) {
           this.removeGestureListeners();
         }
         this.updateState(this.muted, running, this.detectSupport());
-        return running;
-      })
-      .catch(() => {
-        if (this.ctx !== ctx) return false;
-        const running = ctx.state === "running";
-        this.updateState(this.muted, running, this.detectSupport());
-        return running;
-      })
-      .finally(() => {
-        if (this.unlockInFlight === pending) this.unlockInFlight = null;
-      });
+        resolve(running);
+      };
 
-    this.unlockInFlight = pending;
+      const onStateChange = (): void => {
+        if (ctx.state === "running" || ctx.state === "closed") {
+          finish();
+        }
+      };
+
+      this.pendingUnlockCancels.add(cancel);
+      if (typeof ctx.addEventListener === "function") {
+        ctx.addEventListener("statechange", onStateChange);
+      }
+
+      timer = setTimeout(finish, timeoutMs);
+      if (typeof timer === "object" && timer !== null && "unref" in timer) {
+        (timer as { unref?: () => void }).unref?.();
+      }
+
+      resumePromise.then(finish, finish);
+    });
+
+    this.currentTurnUnlock = pending;
+    queueMicrotask(() => {
+      if (this.currentTurnUnlock === pending) {
+        this.currentTurnUnlock = null;
+      }
+    });
+
     return pending;
   }
 
@@ -398,15 +498,18 @@ class ProceduralLandingAudio implements LandingAudioController {
 
   public setMuted(muted: boolean): void {
     const nextMuted = Boolean(muted);
+    const targetGain = nextMuted ? 0 : MASTER_GAIN_LEVEL;
     if (this.ctx && this.masterGain && this.ctx.state !== "closed") {
       const now = this.ctx.currentTime;
       const gainParam = this.masterGain.gain;
       gainParam.cancelScheduledValues(now);
-      gainParam.setValueAtTime(gainParam.value, now);
-      gainParam.linearRampToValueAtTime(
-        nextMuted ? 0 : MASTER_GAIN_LEVEL,
-        now + 0.018,
-      );
+      if (this.ctx.state === "running") {
+        gainParam.setValueAtTime(gainParam.value, now);
+        gainParam.linearRampToValueAtTime(targetGain, now + 0.018);
+      } else {
+        gainParam.value = targetGain;
+        gainParam.setValueAtTime(targetGain, now);
+      }
     }
     this.updateState(
       nextMuted,
@@ -418,6 +521,60 @@ class ProceduralLandingAudio implements LandingAudioController {
   public toggleMute(): boolean {
     this.setMuted(!this.muted);
     return this.muted;
+  }
+
+  public playSoundEnabled(): void {
+    this.runWhenUnlocked(({ ctx, bus }) => {
+      const now = ctx.currentTime;
+
+      // Crisp micro-tactile switch engagement at t=0.
+      this.triggerPitchDropBody(ctx, bus, {
+        startTime: now,
+        duration: 0.016,
+        type: "sine",
+        startFreq: 420,
+        endFreq: 235,
+        peakGain: 0.065,
+      });
+
+      // Note 1: Warm D5 tactile chime onset.
+      this.triggerWarmTone(ctx, bus, {
+        startTime: now,
+        attack: 0.004,
+        duration: 0.125,
+        type: "sine",
+        freq: 587.33,
+        peakGain: 0.13,
+      });
+      this.triggerWarmTone(ctx, bus, {
+        startTime: now,
+        attack: 0.005,
+        duration: 0.11,
+        type: "triangle",
+        freq: 293.66,
+        lowpassFreq: 2200,
+        peakGain: 0.045,
+      });
+
+      // Note 2 (+58ms -> ~240ms total): Resolving A5 confirmation glow.
+      this.triggerWarmTone(ctx, bus, {
+        startTime: now + 0.058,
+        attack: 0.005,
+        duration: 0.182,
+        type: "sine",
+        freq: 880,
+        peakGain: 0.14,
+      });
+      this.triggerWarmTone(ctx, bus, {
+        startTime: now + 0.058,
+        attack: 0.006,
+        duration: 0.16,
+        type: "triangle",
+        freq: 440,
+        lowpassFreq: 2500,
+        peakGain: 0.048,
+      });
+    });
   }
 
   public playTypeTick(char: string, lineIndex: number): void {
@@ -447,7 +604,7 @@ class ProceduralLandingAudio implements LandingAudioController {
         bandpassFreq: 960 * filterJitter,
         bandpassQ: 1.7,
         lowpassFreq: 1950,
-        peakGain: 0.022,
+        peakGain: 0.09,
       });
 
       this.triggerPitchDropBody(ctx, bus, {
@@ -456,7 +613,7 @@ class ProceduralLandingAudio implements LandingAudioController {
         type: "sine",
         startFreq: 430 * pitchJitter,
         endFreq: 215 * pitchJitter,
-        peakGain: 0.028,
+        peakGain: 0.11,
       });
       return;
     }
@@ -464,7 +621,7 @@ class ProceduralLandingAudio implements LandingAudioController {
     // Crisp micro-mechanical / precision glass-key transient (~13-16ms).
     const clickDuration = 0.013 + Math.random() * 0.004;
     const baseClickFreq = isLineTwo ? 2680 : lineIndex === 1 ? 2180 : 2340;
-    const punctuationScale = char === "," || char === "-" ? 0.86 : 1;
+    const punctuationScale = char === "," || char === "-" ? 0.88 : 1;
 
     this.triggerFilteredClick(ctx, bus, crispNoise, {
       startTime: now,
@@ -472,7 +629,7 @@ class ProceduralLandingAudio implements LandingAudioController {
       bandpassFreq: baseClickFreq * filterJitter,
       bandpassQ: isLineTwo ? 2.5 : 2.2,
       lowpassFreq: isLineTwo ? 4800 : 4100,
-      peakGain: (isLineTwo ? 0.031 : 0.029) * punctuationScale,
+      peakGain: (isLineTwo ? 0.135 : 0.125) * punctuationScale,
     });
 
     // Tight pitched sine/triangle micro-body (~680-1040 Hz dropping over ~22ms).
@@ -486,7 +643,7 @@ class ProceduralLandingAudio implements LandingAudioController {
       startFreq: baseBodyStart * pitchJitter,
       endFreq: baseBodyEnd * pitchJitter,
       lowpassFreq: isLineTwo ? 3300 : undefined,
-      peakGain: (isLineTwo ? 0.034 : 0.035) * punctuationScale,
+      peakGain: (isLineTwo ? 0.14 : 0.145) * punctuationScale,
     });
 
     // Line 2 ("Design Engineer"): subtle crystalline upper harmonic tint.
@@ -497,7 +654,7 @@ class ProceduralLandingAudio implements LandingAudioController {
         type: "sine",
         startFreq: 1380 * pitchJitter,
         endFreq: 990 * pitchJitter,
-        peakGain: 0.012 * punctuationScale,
+        peakGain: 0.048 * punctuationScale,
       });
     }
 
@@ -510,7 +667,7 @@ class ProceduralLandingAudio implements LandingAudioController {
         duration: 0.21,
         type: "sine",
         freq: 587.33 * bellJitter, // D5 warm fundamental
-        peakGain: 0.048,
+        peakGain: 0.19,
       });
       this.triggerWarmTone(ctx, bus, {
         startTime: now + 0.004,
@@ -519,7 +676,7 @@ class ProceduralLandingAudio implements LandingAudioController {
         type: "triangle",
         freq: 880 * bellJitter, // A5 resonant fifth
         lowpassFreq: 2400,
-        peakGain: 0.02,
+        peakGain: 0.085,
       });
       this.triggerWarmTone(ctx, bus, {
         startTime: now + 0.003,
@@ -527,417 +684,419 @@ class ProceduralLandingAudio implements LandingAudioController {
         duration: 0.09,
         type: "sine",
         freq: 1409.6 * bellJitter, // Delicate copper bell partial
-        peakGain: 0.0085,
+        peakGain: 0.038,
       });
     }
   }
 
   public playCameraPullback(): void {
-    const graph = this.getPlayableGraph();
-    if (!graph) {
-      return;
-    }
+    this.runWhenUnlocked(({ ctx, bus, silkNoise }) => {
+      const now = ctx.currentTime;
+      const duration = 0.455;
 
-    const { ctx, bus, silkNoise } = graph;
-    const now = ctx.currentTime;
-    const duration = 0.455;
+      // 1. Silky, airy reverse-like bandpass-swept shimmer (~450ms).
+      const noiseSource = ctx.createBufferSource();
+      noiseSource.buffer = silkNoise;
 
-    // 1. Silky, airy reverse-like bandpass-swept shimmer (~450ms).
-    const noiseSource = ctx.createBufferSource();
-    noiseSource.buffer = silkNoise;
+      const bandpass = ctx.createBiquadFilter();
+      bandpass.type = "bandpass";
+      bandpass.Q.setValueAtTime(3.1, now);
+      bandpass.frequency.setValueAtTime(360, now);
+      bandpass.frequency.exponentialRampToValueAtTime(1780, now + 0.36);
+      bandpass.frequency.exponentialRampToValueAtTime(1320, now + duration);
 
-    const bandpass = ctx.createBiquadFilter();
-    bandpass.type = "bandpass";
-    bandpass.Q.setValueAtTime(3.1, now);
-    bandpass.frequency.setValueAtTime(360, now);
-    bandpass.frequency.exponentialRampToValueAtTime(1780, now + 0.36);
-    bandpass.frequency.exponentialRampToValueAtTime(1320, now + duration);
+      const silkLowpass = ctx.createBiquadFilter();
+      silkLowpass.type = "lowpass";
+      silkLowpass.frequency.setValueAtTime(3300, now);
 
-    const silkLowpass = ctx.createBiquadFilter();
-    silkLowpass.type = "lowpass";
-    silkLowpass.frequency.setValueAtTime(3300, now);
+      const shimmerGain = ctx.createGain();
+      shimmerGain.gain.setValueAtTime(MIN_EXP_GAIN, now);
+      shimmerGain.gain.exponentialRampToValueAtTime(0.14, now + 0.31);
+      shimmerGain.gain.exponentialRampToValueAtTime(
+        MIN_EXP_GAIN,
+        now + duration - 0.01,
+      );
+      shimmerGain.gain.linearRampToValueAtTime(0, now + duration);
 
-    const shimmerGain = ctx.createGain();
-    shimmerGain.gain.setValueAtTime(MIN_EXP_GAIN, now);
-    shimmerGain.gain.exponentialRampToValueAtTime(0.036, now + 0.31);
-    shimmerGain.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, now + duration - 0.01);
-    shimmerGain.gain.linearRampToValueAtTime(0, now + duration);
+      noiseSource.connect(bandpass);
+      bandpass.connect(silkLowpass);
+      silkLowpass.connect(shimmerGain);
+      shimmerGain.connect(bus);
 
-    noiseSource.connect(bandpass);
-    bandpass.connect(silkLowpass);
-    silkLowpass.connect(shimmerGain);
-    shimmerGain.connect(bus);
-
-    const maxOffset = Math.max(0, silkNoise.duration - duration - 0.02);
-    noiseSource.start(now, Math.random() * maxOffset, duration + 0.015);
-    noiseSource.onended = () => {
-      safeDisconnect([noiseSource, bandpass, silkLowpass, shimmerGain]);
-    };
-
-    // 2. Reverse glass fifth sheen gliding gently into focus.
-    const sheenFreqs: readonly [number, number][] = [
-      [428, 440], // -> A4
-      [642, 659.25], // -> E5
-    ];
-    for (const [startFreq, endFreq] of sheenFreqs) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(startFreq, now);
-      osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.37);
-
-      gain.gain.setValueAtTime(MIN_EXP_GAIN, now);
-      gain.gain.exponentialRampToValueAtTime(0.018, now + 0.32);
-      gain.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, now + duration - 0.008);
-      gain.gain.linearRampToValueAtTime(0, now + duration);
-
-      osc.connect(gain);
-      gain.connect(bus);
-      osc.start(now);
-      osc.stop(now + duration + 0.01);
-      osc.onended = () => {
-        safeDisconnect([osc, gain]);
+      const maxOffset = Math.max(0, silkNoise.duration - duration - 0.02);
+      noiseSource.start(now, Math.random() * maxOffset, duration + 0.015);
+      noiseSource.onended = () => {
+        safeDisconnect([noiseSource, bandpass, silkLowpass, shimmerGain]);
       };
-    }
 
-    // 3. Soft sub-bass optical pullback glide (~450ms).
-    const subOsc = ctx.createOscillator();
-    const subGain = ctx.createGain();
-    subOsc.type = "sine";
-    subOsc.frequency.setValueAtTime(138, now);
-    subOsc.frequency.exponentialRampToValueAtTime(73.42, now + 0.43);
+      // 2. Reverse glass fifth sheen gliding gently into focus.
+      const sheenFreqs: readonly [number, number][] = [
+        [428, 440], // -> A4
+        [642, 659.25], // -> E5
+      ];
+      for (const [startFreq, endFreq] of sheenFreqs) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(startFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.37);
 
-    subGain.gain.setValueAtTime(MIN_EXP_GAIN, now);
-    subGain.gain.linearRampToValueAtTime(0.068, now + 0.095);
-    subGain.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, now + duration - 0.01);
-    subGain.gain.linearRampToValueAtTime(0, now + duration);
+        gain.gain.setValueAtTime(MIN_EXP_GAIN, now);
+        gain.gain.exponentialRampToValueAtTime(0.075, now + 0.32);
+        gain.gain.exponentialRampToValueAtTime(
+          MIN_EXP_GAIN,
+          now + duration - 0.008,
+        );
+        gain.gain.linearRampToValueAtTime(0, now + duration);
 
-    subOsc.connect(subGain);
-    subGain.connect(bus);
-    subOsc.start(now);
-    subOsc.stop(now + duration + 0.01);
-    subOsc.onended = () => {
-      safeDisconnect([subOsc, subGain]);
-    };
+        osc.connect(gain);
+        gain.connect(bus);
+        osc.start(now);
+        osc.stop(now + duration + 0.01);
+        osc.onended = () => {
+          safeDisconnect([osc, gain]);
+        };
+      }
+
+      // 3. Soft sub-bass optical pullback glide (~450ms).
+      const subOsc = ctx.createOscillator();
+      const subGain = ctx.createGain();
+      subOsc.type = "sine";
+      subOsc.frequency.setValueAtTime(138, now);
+      subOsc.frequency.exponentialRampToValueAtTime(73.42, now + 0.43);
+
+      subGain.gain.setValueAtTime(MIN_EXP_GAIN, now);
+      subGain.gain.linearRampToValueAtTime(0.22, now + 0.095);
+      subGain.gain.exponentialRampToValueAtTime(
+        MIN_EXP_GAIN,
+        now + duration - 0.01,
+      );
+      subGain.gain.linearRampToValueAtTime(0, now + duration);
+
+      subOsc.connect(subGain);
+      subGain.connect(bus);
+      subOsc.start(now);
+      subOsc.stop(now + duration + 0.01);
+      subOsc.onended = () => {
+        safeDisconnect([subOsc, subGain]);
+      };
+    });
   }
 
   public playStageReveal(): void {
-    const graph = this.getPlayableGraph();
-    if (!graph) {
-      return;
-    }
+    this.runWhenUnlocked(({ ctx, bus }) => {
+      const now = ctx.currentTime;
+      const totalDuration = 0.72;
 
-    const { ctx, bus } = graph;
-    const now = ctx.currentTime;
-    const totalDuration = 0.72;
+      // Shared gentle lowpass envelope over ~700ms for a cohesive studio synth bloom.
+      const chordFilter = ctx.createBiquadFilter();
+      chordFilter.type = "lowpass";
+      chordFilter.Q.setValueAtTime(0.85, now);
+      chordFilter.frequency.setValueAtTime(420, now);
+      chordFilter.frequency.exponentialRampToValueAtTime(2650, now + 0.21);
+      chordFilter.frequency.exponentialRampToValueAtTime(
+        680,
+        now + totalDuration,
+      );
+      chordFilter.connect(bus);
 
-    // Shared gentle lowpass envelope over ~700ms for a cohesive studio synth bloom.
-    const chordFilter = ctx.createBiquadFilter();
-    chordFilter.type = "lowpass";
-    chordFilter.Q.setValueAtTime(0.85, now);
-    chordFilter.frequency.setValueAtTime(420, now);
-    chordFilter.frequency.exponentialRampToValueAtTime(2650, now + 0.21);
-    chordFilter.frequency.exponentialRampToValueAtTime(680, now + totalDuration);
-    chordFilter.connect(bus);
+      // Warm Apple-inspired Dmaj9 voicing: detuned root + fifth + major-3rd + major-9th shimmer.
+      const voices: readonly {
+        freq: number;
+        detune: number;
+        type: OscillatorType;
+        delay: number;
+        attack: number;
+        duration: number;
+        peak: number;
+      }[] = [
+        { freq: 146.83, detune: 0, type: "sine", delay: 0, attack: 0.055, duration: 0.68, peak: 0.16 }, // D3 warm foundation
+        { freq: 293.66, detune: -4, type: "triangle", delay: 0, attack: 0.05, duration: 0.7, peak: 0.125 }, // D4
+        { freq: 293.66, detune: 4, type: "sine", delay: 0.008, attack: 0.055, duration: 0.7, peak: 0.11 }, // D4 chorus
+        { freq: 440.0, detune: 3, type: "triangle", delay: 0.016, attack: 0.06, duration: 0.7, peak: 0.12 }, // A4 fifth
+        { freq: 369.99, detune: -3, type: "sine", delay: 0.022, attack: 0.065, duration: 0.66, peak: 0.085 }, // F#4 soft 3rd
+        { freq: 554.37, detune: 2, type: "sine", delay: 0.032, attack: 0.07, duration: 0.65, peak: 0.068 }, // C#5 maj7 glass
+        { freq: 659.25, detune: -3, type: "sine", delay: 0.028, attack: 0.065, duration: 0.69, peak: 0.105 }, // E5 maj9 shimmer
+        { freq: 659.25, detune: 5, type: "triangle", delay: 0.036, attack: 0.075, duration: 0.66, peak: 0.065 }, // E5 warm air
+      ];
 
-    // Warm Apple-inspired Dmaj9 voicing: detuned root + fifth + major-3rd + major-9th shimmer.
-    const voices: readonly {
-      freq: number;
-      detune: number;
-      type: OscillatorType;
-      delay: number;
-      attack: number;
-      duration: number;
-      peak: number;
-    }[] = [
-      { freq: 146.83, detune: 0, type: "sine", delay: 0, attack: 0.055, duration: 0.68, peak: 0.048 }, // D3 warm foundation
-      { freq: 293.66, detune: -4, type: "triangle", delay: 0, attack: 0.05, duration: 0.7, peak: 0.036 }, // D4
-      { freq: 293.66, detune: 4, type: "sine", delay: 0.008, attack: 0.055, duration: 0.7, peak: 0.032 }, // D4 chorus
-      { freq: 440.0, detune: 3, type: "triangle", delay: 0.016, attack: 0.06, duration: 0.7, peak: 0.034 }, // A4 fifth
-      { freq: 369.99, detune: -3, type: "sine", delay: 0.022, attack: 0.065, duration: 0.66, peak: 0.022 }, // F#4 soft 3rd
-      { freq: 554.37, detune: 2, type: "sine", delay: 0.032, attack: 0.07, duration: 0.65, peak: 0.016 }, // C#5 maj7 glass
-      { freq: 659.25, detune: -3, type: "sine", delay: 0.028, attack: 0.065, duration: 0.69, peak: 0.03 }, // E5 maj9 shimmer
-      { freq: 659.25, detune: 5, type: "triangle", delay: 0.036, attack: 0.075, duration: 0.66, peak: 0.015 }, // E5 warm air
-    ];
+      let remainingVoices = voices.length;
+      for (const v of voices) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const t0 = now + v.delay;
+        const tEnd = t0 + v.duration;
 
-    let remainingVoices = voices.length;
-    for (const v of voices) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      const t0 = now + v.delay;
-      const tEnd = t0 + v.duration;
+        osc.type = v.type;
+        osc.frequency.setValueAtTime(v.freq, t0);
+        osc.detune.setValueAtTime(v.detune, t0);
 
-      osc.type = v.type;
-      osc.frequency.setValueAtTime(v.freq, t0);
-      osc.detune.setValueAtTime(v.detune, t0);
-
-      if (t0 > now) {
-        gain.gain.setValueAtTime(0, now);
-      }
-      gain.gain.setValueAtTime(MIN_EXP_GAIN, t0);
-      gain.gain.linearRampToValueAtTime(v.peak, t0 + v.attack);
-      gain.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, tEnd - 0.012);
-      gain.gain.linearRampToValueAtTime(0, tEnd);
-
-      osc.connect(gain);
-      gain.connect(chordFilter);
-      osc.start(t0);
-      osc.stop(tEnd + 0.01);
-      osc.onended = () => {
-        safeDisconnect([osc, gain]);
-        remainingVoices -= 1;
-        if (remainingVoices <= 0) {
-          safeDisconnect([chordFilter]);
+        if (t0 > now) {
+          gain.gain.setValueAtTime(0, now);
         }
-      };
-    }
+        gain.gain.setValueAtTime(MIN_EXP_GAIN, t0);
+        gain.gain.linearRampToValueAtTime(v.peak, t0 + v.attack);
+        gain.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, tEnd - 0.012);
+        gain.gain.linearRampToValueAtTime(0, tEnd);
+
+        osc.connect(gain);
+        gain.connect(chordFilter);
+        osc.start(t0);
+        osc.stop(tEnd + 0.01);
+        osc.onended = () => {
+          safeDisconnect([osc, gain]);
+          remainingVoices -= 1;
+          if (remainingVoices <= 0) {
+            safeDisconnect([chordFilter]);
+          }
+        };
+      }
+    });
   }
 
   public playCtaAppear(): void {
-    const graph = this.getPlayableGraph();
-    if (!graph) {
-      return;
-    }
+    this.runWhenUnlocked(({ ctx, bus }) => {
+      const now = ctx.currentTime;
 
-    const { ctx, bus } = graph;
-    const now = ctx.currentTime;
+      // Subtle magnetic lock-in micro-snap at t=0.
+      this.triggerPitchDropBody(ctx, bus, {
+        startTime: now,
+        duration: 0.018,
+        type: "sine",
+        startFreq: 250,
+        endFreq: 148,
+        peakGain: 0.09,
+      });
 
-    // Subtle magnetic lock-in micro-snap at t=0.
-    this.triggerPitchDropBody(ctx, bus, {
-      startTime: now,
-      duration: 0.018,
-      type: "sine",
-      startFreq: 250,
-      endFreq: 148,
-      peakGain: 0.022,
-    });
+      // Note 1: crystalline A5 glass ping.
+      this.triggerWarmTone(ctx, bus, {
+        startTime: now,
+        attack: 0.004,
+        duration: 0.145,
+        type: "sine",
+        freq: 880,
+        peakGain: 0.13,
+      });
+      this.triggerWarmTone(ctx, bus, {
+        startTime: now,
+        attack: 0.003,
+        duration: 0.055,
+        type: "sine",
+        freq: 1760,
+        peakGain: 0.026,
+      });
 
-    // Note 1: crystalline A5 glass ping.
-    this.triggerWarmTone(ctx, bus, {
-      startTime: now,
-      attack: 0.004,
-      duration: 0.145,
-      type: "sine",
-      freq: 880,
-      peakGain: 0.034,
-    });
-    this.triggerWarmTone(ctx, bus, {
-      startTime: now,
-      attack: 0.003,
-      duration: 0.055,
-      type: "sine",
-      freq: 1760,
-      peakGain: 0.0065,
-    });
-
-    // Note 2 (~66ms later): resolving D6 crystalline lock-in (~260ms total window).
-    this.triggerWarmTone(ctx, bus, {
-      startTime: now + 0.066,
-      attack: 0.005,
-      duration: 0.195,
-      type: "sine",
-      freq: 1174.66,
-      peakGain: 0.04,
-    });
-    this.triggerWarmTone(ctx, bus, {
-      startTime: now + 0.066,
-      attack: 0.006,
-      duration: 0.16,
-      type: "triangle",
-      freq: 587.33,
-      lowpassFreq: 2600,
-      peakGain: 0.016,
+      // Note 2 (~66ms later): resolving D6 crystalline lock-in (~260ms total window).
+      this.triggerWarmTone(ctx, bus, {
+        startTime: now + 0.066,
+        attack: 0.005,
+        duration: 0.195,
+        type: "sine",
+        freq: 1174.66,
+        peakGain: 0.16,
+      });
+      this.triggerWarmTone(ctx, bus, {
+        startTime: now + 0.066,
+        attack: 0.006,
+        duration: 0.16,
+        type: "triangle",
+        freq: 587.33,
+        lowpassFreq: 2600,
+        peakGain: 0.065,
+      });
     });
   }
 
   public playInputTick(): void {
-    const graph = this.getPlayableGraph();
-    if (!graph) {
-      return;
-    }
+    this.runWhenUnlocked(({ ctx, bus, crispNoise }) => {
+      const now = ctx.currentTime;
+      if (now - this.lastInputTickTime < INPUT_TICK_MIN_INTERVAL_S) {
+        return;
+      }
+      this.lastInputTickTime = now;
 
-    const { ctx, bus, crispNoise } = graph;
-    const now = ctx.currentTime;
-    if (now - this.lastInputTickTime < INPUT_TICK_MIN_INTERVAL_S) {
-      return;
-    }
-    this.lastInputTickTime = now;
+      const jitter = randomFactor(0.045);
 
-    const jitter = randomFactor(0.045);
+      // Crisp, refined tactile key-press tick.
+      this.triggerFilteredClick(ctx, bus, crispNoise, {
+        startTime: now,
+        duration: 0.011,
+        bandpassFreq: 1850 * jitter,
+        bandpassQ: 1.9,
+        lowpassFreq: 3000,
+        peakGain: 0.065,
+      });
 
-    // Ultra-soft, whisper-quiet tactile key-press tick.
-    this.triggerFilteredClick(ctx, bus, crispNoise, {
-      startTime: now,
-      duration: 0.011,
-      bandpassFreq: 1850 * jitter,
-      bandpassQ: 1.9,
-      lowpassFreq: 3000,
-      peakGain: 0.012,
-    });
-
-    this.triggerPitchDropBody(ctx, bus, {
-      startTime: now,
-      duration: 0.016,
-      type: "sine",
-      startFreq: 575 * jitter,
-      endFreq: 350 * jitter,
-      peakGain: 0.015,
+      this.triggerPitchDropBody(ctx, bus, {
+        startTime: now,
+        duration: 0.016,
+        type: "sine",
+        startFreq: 575 * jitter,
+        endFreq: 350 * jitter,
+        peakGain: 0.08,
+      });
     });
   }
 
   public playPostSuccess(): void {
-    const graph = this.getPlayableGraph();
-    if (!graph) {
-      return;
-    }
+    this.runWhenUnlocked(({ ctx, bus }) => {
+      const now = ctx.currentTime;
 
-    const { ctx, bus } = graph;
-    const now = ctx.currentTime;
+      // Step 1: Clean open fifth dyad (A4 + E5).
+      this.triggerWarmTone(ctx, bus, {
+        startTime: now,
+        attack: 0.006,
+        duration: 0.19,
+        type: "sine",
+        freq: 440,
+        peakGain: 0.14,
+      });
+      this.triggerWarmTone(ctx, bus, {
+        startTime: now,
+        attack: 0.006,
+        duration: 0.18,
+        type: "triangle",
+        freq: 659.25,
+        lowpassFreq: 2700,
+        peakGain: 0.11,
+      });
 
-    // Step 1: Clean open fifth dyad (A4 + E5).
-    this.triggerWarmTone(ctx, bus, {
-      startTime: now,
-      attack: 0.006,
-      duration: 0.19,
-      type: "sine",
-      freq: 440,
-      peakGain: 0.036,
-    });
-    this.triggerWarmTone(ctx, bus, {
-      startTime: now,
-      attack: 0.006,
-      duration: 0.18,
-      type: "triangle",
-      freq: 659.25,
-      lowpassFreq: 2700,
-      peakGain: 0.024,
-    });
-
-    // Step 2 (+92ms): Uplifting harmonic resolution (D5 + F#5 + A5).
-    const stepTwo = now + 0.092;
-    this.triggerWarmTone(ctx, bus, {
-      startTime: stepTwo,
-      attack: 0.007,
-      duration: 0.31,
-      type: "sine",
-      freq: 587.33,
-      peakGain: 0.044,
-    });
-    this.triggerWarmTone(ctx, bus, {
-      startTime: stepTwo + 0.004,
-      attack: 0.008,
-      duration: 0.28,
-      type: "sine",
-      freq: 739.99,
-      peakGain: 0.022,
-    });
-    this.triggerWarmTone(ctx, bus, {
-      startTime: stepTwo + 0.006,
-      attack: 0.008,
-      duration: 0.32,
-      type: "triangle",
-      freq: 880,
-      lowpassFreq: 3200,
-      peakGain: 0.03,
+      // Step 2 (+92ms): Uplifting harmonic resolution (D5 + F#5 + A5).
+      const stepTwo = now + 0.092;
+      this.triggerWarmTone(ctx, bus, {
+        startTime: stepTwo,
+        attack: 0.007,
+        duration: 0.31,
+        type: "sine",
+        freq: 587.33,
+        peakGain: 0.16,
+      });
+      this.triggerWarmTone(ctx, bus, {
+        startTime: stepTwo + 0.004,
+        attack: 0.008,
+        duration: 0.28,
+        type: "sine",
+        freq: 739.99,
+        peakGain: 0.11,
+      });
+      this.triggerWarmTone(ctx, bus, {
+        startTime: stepTwo + 0.006,
+        attack: 0.008,
+        duration: 0.32,
+        type: "triangle",
+        freq: 880,
+        lowpassFreq: 3200,
+        peakGain: 0.125,
+      });
     });
   }
 
   public playMaskDrop(): void {
-    const graph = this.getPlayableGraph();
-    if (!graph) {
-      return;
-    }
+    this.runWhenUnlocked(({ ctx, bus, silkNoise }) => {
+      const now = ctx.currentTime;
+      const duration = 0.52;
 
-    const { ctx, bus, silkNoise } = graph;
-    const now = ctx.currentTime;
-    const duration = 0.52;
+      // 1. Tactile latch release snap at t=0 so the click feels immediate.
+      this.triggerPitchDropBody(ctx, bus, {
+        startTime: now,
+        duration: 0.024,
+        type: "sine",
+        startFreq: 510,
+        endFreq: 210,
+        peakGain: 0.1,
+      });
 
-    // 1. Subtle tactile latch release at t=0 so the click feels immediate.
-    this.triggerPitchDropBody(ctx, bus, {
-      startTime: now,
-      duration: 0.024,
-      type: "sine",
-      startFreq: 510,
-      endFreq: 210,
-      peakGain: 0.028,
-    });
+      // 2. Downward-to-open cinematic silk whoosh (~520ms).
+      const whooshSource = ctx.createBufferSource();
+      whooshSource.buffer = silkNoise;
 
-    // 2. Downward-to-open cinematic silk whoosh (~520ms).
-    const whooshSource = ctx.createBufferSource();
-    whooshSource.buffer = silkNoise;
+      const whooshBand = ctx.createBiquadFilter();
+      whooshBand.type = "bandpass";
+      whooshBand.Q.setValueAtTime(1.85, now);
+      // Sweeps downward with gravity, then opens upward as the Design page reveals.
+      whooshBand.frequency.setValueAtTime(1320, now);
+      whooshBand.frequency.exponentialRampToValueAtTime(490, now + 0.19);
+      whooshBand.frequency.exponentialRampToValueAtTime(1620, now + 0.48);
 
-    const whooshBand = ctx.createBiquadFilter();
-    whooshBand.type = "bandpass";
-    whooshBand.Q.setValueAtTime(1.85, now);
-    // Sweeps downward with gravity, then opens upward as the Design page reveals.
-    whooshBand.frequency.setValueAtTime(1320, now);
-    whooshBand.frequency.exponentialRampToValueAtTime(490, now + 0.19);
-    whooshBand.frequency.exponentialRampToValueAtTime(1620, now + 0.48);
+      const whooshLowpass = ctx.createBiquadFilter();
+      whooshLowpass.type = "lowpass";
+      whooshLowpass.frequency.setValueAtTime(3300, now);
 
-    const whooshLowpass = ctx.createBiquadFilter();
-    whooshLowpass.type = "lowpass";
-    whooshLowpass.frequency.setValueAtTime(3300, now);
+      const whooshGain = ctx.createGain();
+      whooshGain.gain.setValueAtTime(MIN_EXP_GAIN, now);
+      whooshGain.gain.linearRampToValueAtTime(0.18, now + 0.14);
+      whooshGain.gain.exponentialRampToValueAtTime(
+        MIN_EXP_GAIN,
+        now + duration - 0.012,
+      );
+      whooshGain.gain.linearRampToValueAtTime(0, now + duration);
 
-    const whooshGain = ctx.createGain();
-    whooshGain.gain.setValueAtTime(MIN_EXP_GAIN, now);
-    whooshGain.gain.linearRampToValueAtTime(0.045, now + 0.14);
-    whooshGain.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, now + duration - 0.012);
-    whooshGain.gain.linearRampToValueAtTime(0, now + duration);
+      whooshSource.connect(whooshBand);
+      whooshBand.connect(whooshLowpass);
+      whooshLowpass.connect(whooshGain);
+      whooshGain.connect(bus);
 
-    whooshSource.connect(whooshBand);
-    whooshBand.connect(whooshLowpass);
-    whooshLowpass.connect(whooshGain);
-    whooshGain.connect(bus);
+      const maxOffset = Math.max(0, silkNoise.duration - duration - 0.02);
+      whooshSource.start(now, Math.random() * maxOffset, duration + 0.015);
+      whooshSource.onended = () => {
+        safeDisconnect([whooshSource, whooshBand, whooshLowpass, whooshGain]);
+      };
 
-    const maxOffset = Math.max(0, silkNoise.duration - duration - 0.02);
-    whooshSource.start(now, Math.random() * maxOffset, duration + 0.015);
-    whooshSource.onended = () => {
-      safeDisconnect([whooshSource, whooshBand, whooshLowpass, whooshGain]);
-    };
+      // 3. Warm sub-release (~520ms) providing smooth physical curtain weight.
+      const subOsc = ctx.createOscillator();
+      const subGain = ctx.createGain();
+      subOsc.type = "sine";
+      subOsc.frequency.setValueAtTime(146.83, now);
+      subOsc.frequency.exponentialRampToValueAtTime(65.41, now + 0.46);
 
-    // 3. Soft sub-release (~520ms) providing smooth physical curtain weight.
-    const subOsc = ctx.createOscillator();
-    const subGain = ctx.createGain();
-    subOsc.type = "sine";
-    subOsc.frequency.setValueAtTime(146.83, now);
-    subOsc.frequency.exponentialRampToValueAtTime(65.41, now + 0.46);
+      subGain.gain.setValueAtTime(MIN_EXP_GAIN, now);
+      subGain.gain.linearRampToValueAtTime(0.24, now + 0.022);
+      subGain.gain.exponentialRampToValueAtTime(
+        MIN_EXP_GAIN,
+        now + duration - 0.012,
+      );
+      subGain.gain.linearRampToValueAtTime(0, now + duration);
 
-    subGain.gain.setValueAtTime(MIN_EXP_GAIN, now);
-    subGain.gain.linearRampToValueAtTime(0.078, now + 0.022);
-    subGain.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, now + duration - 0.012);
-    subGain.gain.linearRampToValueAtTime(0, now + duration);
+      subOsc.connect(subGain);
+      subGain.connect(bus);
+      subOsc.start(now);
+      subOsc.stop(now + duration + 0.01);
+      subOsc.onended = () => {
+        safeDisconnect([subOsc, subGain]);
+      };
 
-    subOsc.connect(subGain);
-    subGain.connect(bus);
-    subOsc.start(now);
-    subOsc.stop(now + duration + 0.01);
-    subOsc.onended = () => {
-      safeDisconnect([subOsc, subGain]);
-    };
-
-    // 4. Subtle open-horizon harmonic breath as the underlying page opens.
-    this.triggerWarmTone(ctx, bus, {
-      startTime: now + 0.075,
-      attack: 0.085,
-      duration: 0.43,
-      type: "sine",
-      freq: 293.66,
-      peakGain: 0.018,
-    });
-    this.triggerWarmTone(ctx, bus, {
-      startTime: now + 0.095,
-      attack: 0.095,
-      duration: 0.41,
-      type: "sine",
-      freq: 440,
-      peakGain: 0.015,
+      // 4. Open-horizon fifth air breath as the underlying page opens.
+      this.triggerWarmTone(ctx, bus, {
+        startTime: now + 0.075,
+        attack: 0.085,
+        duration: 0.43,
+        type: "sine",
+        freq: 293.66,
+        peakGain: 0.065,
+      });
+      this.triggerWarmTone(ctx, bus, {
+        startTime: now + 0.095,
+        attack: 0.095,
+        duration: 0.41,
+        type: "sine",
+        freq: 440,
+        peakGain: 0.065,
+      });
     });
   }
 
   public dispose(): void {
     this.removeGestureListeners();
     this.listeners.clear();
-    this.unlockInFlight = null;
+    this.currentTurnUnlock = null;
+    this.gestureTurnActive = false;
+    this.silentPulseActive = false;
+
+    const cancels = Array.from(this.pendingUnlockCancels);
+    this.pendingUnlockCancels.clear();
+    for (const cancel of cancels) {
+      cancel();
+    }
 
     const ctx = this.ctx;
     const nodesToDisconnect: AudioNode[] = [];
@@ -955,7 +1114,9 @@ class ProceduralLandingAudio implements LandingAudioController {
     this.snapshot = createFrozenState(this.muted, false, this.supported);
 
     if (ctx) {
-      ctx.removeEventListener("statechange", this.handleContextStateChange);
+      if (typeof ctx.removeEventListener === "function") {
+        ctx.removeEventListener("statechange", this.handleContextStateChange);
+      }
       if (ctx.state !== "closed") {
         void ctx.close().catch(() => {
           // Ignore close errors on already-closing contexts.

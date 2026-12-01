@@ -232,11 +232,19 @@ export default function Guestbook({
         ceilingRect && ceilingRect.width > 0 && ceilingRect.height > 0
           ? ceilingRect.bottom
           : top + (copy ? 0 : 56);
-      const dockTop = dock?.getBoundingClientRect().top ?? top + height;
+      const dockRect = dock?.getBoundingClientRect();
+      const dockTop =
+        dockRect && dockRect.width > 0 && dockRect.height > 0
+          ? dockRect.top
+          : top + height;
+      const dockFloor =
+        dockRect && dockRect.width > 0 && dockRect.height > 0
+          ? dockRect.top - top
+          : undefined;
       const ctaRect = cta?.getBoundingClientRect();
       const ctaTop = ctaRect && ctaRect.width > 0 && ctaRect.height > 0 ? ctaRect.top : top + height;
-      const floor = Math.min(dockTop, ctaTop);
-      const anchor = characterBounds ?? fallbackBounds(width, height, ceiling - top, floor - top, compactLong, Boolean(copy));
+      const anchorFloor = Math.min(dockTop, ctaTop);
+      const anchor = characterBounds ?? fallbackBounds(width, height, ceiling - top, anchorFloor - top, compactLong, Boolean(copy));
       // In portrait, constrain bubble width to the available side clearance
       // beside the resting figure without collapsing bubbles outside portrait.
       const sideRoom = Math.max(anchor.x, width - anchor.x - anchor.width);
@@ -257,6 +265,7 @@ export default function Guestbook({
         obstacles,
         anchor,
         maxNotes: marks.length,
+        floor: dockFloor,
         previous: previousLayout.current,
       });
       lanes.forEach((lane, index) => {
@@ -365,7 +374,7 @@ export default function Guestbook({
           ))}
         </ul>
       )}
-      <div id="leave-a-trace" className={styles.dock} data-guestbook-obstacle data-hero-dock>
+      <div id="leave-a-trace" className={styles.dock} data-guestbook-obstacle data-hero-dock data-landing-dock>
         <div
           className={styles.feedback}
           id="guestbook-feedback"

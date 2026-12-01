@@ -33,6 +33,7 @@ type GuestbookScene = {
   obstacles: readonly SceneRect[];
   anchor: SceneRect | null;
   maxNotes: number;
+  floor?: number;
   previous?: GuestbookLayout;
 };
 
@@ -79,14 +80,28 @@ function clamp(value: number, low: number, high: number) {
   return Math.max(low, Math.min(high, value));
 }
 
-function chooseBox(note: NoteSize, pockets: Box[], placed: Placement[], width: number, height: number, centerX: number) {
+function chooseBox(
+  note: NoteSize,
+  pockets: Box[],
+  placed: Placement[],
+  width: number,
+  height: number,
+  centerX: number,
+  sceneTop: number,
+  sceneBottom: number,
+) {
   const w = note.width;
   const h = note.height;
   const seed = noteSeed(note.id) >>> 0;
   const preferLeft = (seed & 1) === 0;
   const sideFraction = 0.2 + 0.55 * ((seed >>> 16) / 65536);
   const targetX = preferLeft ? centerX * sideFraction : width - (width - centerX) * sideFraction;
-  const targetY = height * (0.12 + 0.76 * ((seed & 65535) / 65536));
+  const usableHeight = Math.max(1, sceneBottom - sceneTop);
+  const targetY = clamp(
+    sceneTop + usableHeight * (0.08 + 0.82 * ((seed & 65535) / 65536)),
+    sceneTop,
+    sceneBottom,
+  );
   const leftCount = placed.filter(({ box }) => (box.left + box.right) / 2 < centerX).length;
   let best: Box | undefined;
   let bestCost = Infinity;
@@ -120,11 +135,14 @@ function chooseBox(note: NoteSize, pockets: Box[], placed: Placement[], width: n
   return best;
 }
 
-export function packGuestbookScene({ width, height, notes, obstacles, anchor, maxNotes, previous }: GuestbookScene): GuestbookLayout {
+export function packGuestbookScene({ width, height, notes, obstacles, anchor, maxNotes, floor, previous }: GuestbookScene): GuestbookLayout {
   const bubbles = new Map<string, Point>();
   const layout = { width, height, bubbles };
   const { edge, gap } = margins(width);
-  const scene = { left: edge, top: edge, right: width - edge, bottom: height - edge };
+  const bottom = floor !== undefined && Number.isFinite(floor)
+    ? Math.min(height - edge, floor - gap)
+    : height - edge;
+  const scene = { left: edge, top: edge, right: width - edge, bottom };
   if (!hasArea(scene) || !(maxNotes >= 1)) return layout;
 
   const silhouette = anchor && hasArea(toBox(anchor)) ? toBox(anchor) : null;
@@ -171,7 +189,7 @@ export function packGuestbookScene({ width, height, notes, obstacles, anchor, ma
     for (const note of candidates) {
       if (placed.length >= limit) break;
       if (weight(note) > remaining || positions.has(note.id)) continue;
-      const box = chooseBox(note, pockets, placed, width, height, centerX);
+      const box = chooseBox(note, pockets, placed, width, height, centerX, scene.top, scene.bottom);
       if (box) place(note, box);
     }
     return positions;

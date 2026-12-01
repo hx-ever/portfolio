@@ -22,7 +22,6 @@ export function printConsoleMessage() {
   const bg = token("--bg", root);
   const fg = token("--fg", root);
   const muted = token("--muted", root);
-  const dim = token("--dim", root);
   const accent = token("--signature", root);
   const mono = `${token("--font-mono", root) || "'IBM Plex Mono'"}, ui-monospace, SFMono-Regular, Menlo, monospace`;
 
@@ -36,5 +35,4 @@ export function printConsoleMessage() {
     `${chip}color:${fg};font-size:12px;border-radius:6px 0 0 6px;padding-right:0;`,
     `${chip}color:${accent};font-size:12px;font-weight:600;border-radius:0 6px 6px 0;padding-left:0;`
   );
-  console.log(`%c${CONSOLE.hint}`, `${chip}color:${dim};font-size:11px;font-style:italic;`);
 }

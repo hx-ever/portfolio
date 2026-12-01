@@ -1,38 +1,23 @@
 import * as THREE from "three";
-import { SAFE_BOUNDS, type M7State } from "@/m7/config";
+import { SAFE_BOUNDS } from "@/m7/config";
 import type { SceneRect } from "../guestbookLayout";
 
-// Half-width and half-depth in the fitted model's units, padded from the
-// skinned GLB clips. Keep these nested so a crossfade can reserve the larger
-// of its two silhouettes until the blend finishes.
-const SILHOUETTES = [
-  { halfWidth: 0.51, halfDepth: 0.40 }, // Idle
-  { halfWidth: 0.63, halfDepth: 0.56 }, // Sad
-  { halfWidth: 0.78, halfDepth: 0.78 }, // Walk and turn
-  { halfWidth: 1.00, halfDepth: 0.89 }, // Win
-  { halfWidth: 1.05, halfDepth: 1.02 }, // Dance, including its scale transition
-] as const;
+const IDLE_EXTENTS = { halfWidth: 0.51, halfDepth: 0.40 };
+// Retain the original framing clearance so the idle model keeps its size
+// across viewport sizes. Guestbook notes reserve the smaller idle footprint.
+const FRAMING_EXTENTS = { halfWidth: 1.05, halfDepth: 1.02 };
 const TOP = SAFE_BOUNDS.peakLocal + 0.05;
 const BOTTOM = SAFE_BOUNDS.feetLocal - 0.05;
 const PADDING = 6;
 const stagePlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
 
-export const POSE_SILHOUETTE: Record<M7State, number> = {
-  IDLE: 0,
-  BORED: 1,
-  ENTRANCE: 2,
-  GREETING: 3,
-  DANCE: 4,
-};
-
-export function projectMascotBounds(
+function projectMascotBounds(
   camera: THREE.Camera,
   viewport: SceneRect,
   position: THREE.Vector3,
   scale: number,
-  silhouette: number,
+  { halfWidth, halfDepth }: typeof IDLE_EXTENTS,
 ): SceneRect {
-  const { halfWidth, halfDepth } = SILHOUETTES[silhouette];
   const point = new THREE.Vector3();
   let minX = Infinity;
   let minY = Infinity;
@@ -76,6 +61,7 @@ export function fitHeroFrame(
   // cannot mix the new projection with the previous canvas DOM dimensions.
   const viewport: SceneRect = { x: 0, y: 0, width: size.width, height: size.height };
   const stacked = getComputedStyle(stage).getPropertyValue("--hero-stacked").trim() === "1";
+  const compactLong = stage.dataset.guestbookCompactLong === "true" && stageBox.width <= 520 && stageBox.height > stageBox.width;
   const copyBox = copy?.getBoundingClientRect();
   const navBottom = (nav?.getBoundingClientRect().bottom ?? stageBox.top) - stageBox.top;
   // The composer rises above the on-screen keyboard. Keep hxever framed
@@ -87,8 +73,10 @@ export function fitHeroFrame(
     stacked && copyBox ? copyBox.bottom - stageBox.top + 10 : 0,
   );
   const bottom = Math.min(dockTop - 8, stageBox.height - SAFE_BOUNDS.bottomMarginPx);
-  const left = stacked ? 12 : Math.max(stageBox.width * 0.51, (copyBox?.right ?? stageBox.left) - stageBox.left + 16);
-  const right = stageBox.width - (stacked ? 12 : Math.min(72, stageBox.width * 0.06));
+  const left = compactLong
+    ? Math.round(stageBox.width * 0.62)
+    : stacked ? 12 : Math.max(stageBox.width * 0.51, (copyBox?.right ?? stageBox.left) - stageBox.left + 16);
+  const right = stageBox.width - (compactLong ? 8 : stacked ? 12 : Math.min(72, stageBox.width * 0.06));
   if (bottom - top < 2 * PADDING || right - left < 2 * PADDING) return null;
 
   camera.updateMatrixWorld();
@@ -101,19 +89,19 @@ export function fitHeroFrame(
     return raycaster.ray.intersectPlane(stagePlane, new THREE.Vector3());
   };
   const center = worldAt((left + right) / 2, centerY);
-  const walkEdge = worldAt(stacked ? viewport.x : viewport.x + viewport.width, centerY);
-  if (!center || !walkEdge) return null;
+  if (!center) return null;
 
-  // Fit the widest animation so placement stays safe through every pose.
-  // Project all eight corners: near hands read larger under perspective.
   const position = center.clone();
   const verticalCenter = (TOP + BOTTOM) / 2;
+  // In compact portrait long-note mode, fit the actual idle silhouette into the
+  // right lane so hxever stays well-proportioned beside the broader left note lane.
+  const framingExtents = compactLong ? IDLE_EXTENTS : FRAMING_EXTENTS;
   let low = 0;
   let high = stacked ? 0.68 : 0.85;
   for (let step = 0; step < 10; step++) {
     const scale = (low + high) / 2;
     position.y = center.y - verticalCenter * scale;
-    const bounds = projectMascotBounds(camera, viewport, position, scale, POSE_SILHOUETTE.DANCE);
+    const bounds = projectMascotBounds(camera, viewport, position, scale, framingExtents);
     if (bounds.x >= left && bounds.x + bounds.width <= right &&
         bounds.y >= top && bounds.y + bounds.height <= bottom) {
       low = scale;
@@ -123,13 +111,10 @@ export function fitHeroFrame(
   }
   if (low === 0) return null;
 
-  const walkDirection = stacked ? 1 : -1;
   position.y = center.y - verticalCenter * low;
   return {
     position,
     scale: low,
-    viewport,
-    walkDirection,
-    walkStartX: walkEdge.x - walkDirection * 0.9 * low,
+    bounds: projectMascotBounds(camera, viewport, position, low, IDLE_EXTENTS),
   };
 }

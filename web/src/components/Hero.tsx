@@ -5,7 +5,6 @@ import { preload } from "react-dom";
 import Link from "next/link";
 import { MASCOT_MODEL_URL } from "@/m7/config";
 import Guestbook from "./Guestbook";
-import HeroChat from "./HeroChat";
 import ModelCanvas from "./three/ModelCanvas";
 import type { CharacterPlacement } from "./three/HeroCharacter";
 import styles from "./Hero.module.css";
@@ -98,7 +97,6 @@ export default function Hero() {
         stageRef={heroRef}
         characterBounds={characterBounds}
         characterSettled={characterSettled}
-        composerCompanion={<HeroChat docked />}
       />
       <div ref={characterLayer} className={styles.characterLayer} aria-hidden="true">
         {canMountModel && (

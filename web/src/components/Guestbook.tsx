@@ -10,6 +10,7 @@ import {
   type DeviceIdentitySummary,
   type DeviceProofPayload,
 } from "@/lib/deviceIdentity";
+import { downloadNoteTag } from "@/lib/noteTagCard";
 import {
   packGuestbookScene, sceneHorizontalOverhead,
   type GuestbookLayout, type SceneRect,
@@ -55,7 +56,7 @@ const MAX_SIGNATURE_LENGTH = 40;
 const COMPACT_LONG_WEIGHT = 72;
 const SUCCESS_DISMISS_MS = 4_000;
 const SENT_FEEDBACK_MS = 1_100;
-const COPY_FEEDBACK_MS = 2_000;
+const DOWNLOAD_FEEDBACK_MS = 2_000;
 const SHARED_HIGHLIGHT_MS = 2_500;
 const LOAD_ERROR = "Couldn’t load notes. Please try again.";
 const EMPTY_EDIT_MESSAGE = "Your note can’t be empty — notes can be edited, not deleted.";
@@ -86,39 +87,6 @@ async function getNotes(
   const response = await fetch(`/api/traces?${params.toString()}`, { headers, signal });
   if (!response.ok) throw new Error(LOAD_ERROR);
   return response.json();
-}
-
-async function copyTextToClipboard(text: string): Promise<boolean> {
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall back to a temporary textarea when the Clipboard API is blocked.
-    }
-  }
-  if (typeof document === "undefined") return false;
-  const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.top = "-9999px";
-  textarea.style.left = "-9999px";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.focus();
-  textarea.select();
-  let copied = false;
-  try {
-    copied = document.execCommand("copy");
-  } catch {
-    copied = false;
-  } finally {
-    document.body.removeChild(textarea);
-    activeElement?.focus({ preventScroll: true });
-  }
-  return copied;
 }
 
 // Keep the resting figure's space clear even when WebGL never supplies bounds.
@@ -156,12 +124,13 @@ export default function Guestbook({
   const list = useRef<HTMLUListElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const sentTimerRef = useRef<number>(0);
-  const copyTimerRef = useRef<number>(0);
+  const downloadTimerRef = useRef<number>(0);
   const sharedHighlightTimerRef = useRef<number>(0);
   const previousLayout = useRef<GuestbookLayout | undefined>(undefined);
   const liveRead = useRef<AbortController | null>(null);
   const posting = useRef<AbortController | null>(null);
   const signing = useRef<AbortController | null>(null);
+  const downloadingRef = useRef(false);
   const signInputRef = useRef<HTMLInputElement>(null);
   const signTriggerRef = useRef<HTMLButtonElement>(null);
   const restoreSignFocusRef = useRef(false);
@@ -180,7 +149,8 @@ export default function Guestbook({
   const [signingOpen, setSigningOpen] = useState(false);
   const [signatureDraft, setSignatureDraft] = useState("");
   const [savingSignature, setSavingSignature] = useState(false);
-  const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null);
+  const [downloadingNoteId, setDownloadingNoteId] = useState<string | null>(null);
+  const [downloadedNoteId, setDownloadedNoteId] = useState<string | null>(null);
   const [highlightedSharedId, setHighlightedSharedId] = useState<string | null>(null);
 
   const clearSent = useCallback(() => {
@@ -201,7 +171,7 @@ export default function Guestbook({
   useEffect(() => {
     return () => {
       window.clearTimeout(sentTimerRef.current);
-      window.clearTimeout(copyTimerRef.current);
+      window.clearTimeout(downloadTimerRef.current);
       window.clearTimeout(sharedHighlightTimerRef.current);
     };
   }, []);
@@ -563,20 +533,33 @@ export default function Guestbook({
     }
   }
 
-  async function handleCopyNoteLink(noteId: string) {
-    if (typeof window === "undefined") return;
-    const shareUrl = `${window.location.origin}/?note=${encodeURIComponent(noteId)}`;
-    const copied = await copyTextToClipboard(shareUrl);
-    if (!copied) {
-      setFeedback({ kind: "error", text: "Couldn’t copy note link." });
-      return;
+  async function handleDownloadTag(note: Note) {
+    if (downloadingRef.current) return;
+    downloadingRef.current = true;
+    window.clearTimeout(downloadTimerRef.current);
+    downloadTimerRef.current = 0;
+    setDownloadedNoteId(null);
+    setDownloadingNoteId(note.id);
+    if (feedback?.kind === "error" || feedback?.kind === "validation") {
+      setFeedback(null);
     }
-    window.clearTimeout(copyTimerRef.current);
-    setCopiedNoteId(noteId);
-    copyTimerRef.current = window.setTimeout(() => {
-      copyTimerRef.current = 0;
-      setCopiedNoteId((prev) => (prev === noteId ? null : prev));
-    }, COPY_FEEDBACK_MS);
+    try {
+      await downloadNoteTag({
+        id: note.id,
+        message: note.message,
+        signature: note.signature,
+      });
+      setDownloadedNoteId(note.id);
+      downloadTimerRef.current = window.setTimeout(() => {
+        downloadTimerRef.current = 0;
+        setDownloadedNoteId((prev) => (prev === note.id ? null : prev));
+      }, DOWNLOAD_FEEDBACK_MS);
+    } catch {
+      setFeedback({ kind: "error", text: "Couldn’t download comment tag." });
+    } finally {
+      downloadingRef.current = false;
+      setDownloadingNoteId((prev) => (prev === note.id ? null : prev));
+    }
   }
 
   async function saveSignature(event: FormEvent<HTMLFormElement>) {
@@ -975,7 +958,7 @@ export default function Guestbook({
       data-compact-long={needsWideNotes}
     >
       <span className="sr-only" aria-live="polite">
-        {copiedNoteId ? "Note link copied to clipboard." : ""}
+        {downloadedNoteId ? "Comment tag downloaded." : ""}
       </span>
       {marks.length > 0 && (
         <ul ref={list} className={styles.list} aria-label="Recent notes">
@@ -1079,11 +1062,18 @@ export default function Guestbook({
                       <button
                         type="button"
                         className={styles.actionButton}
-                        data-copied={copiedNoteId === note.id ? "true" : undefined}
+                        data-downloading={downloadingNoteId === note.id ? "true" : undefined}
+                        data-downloaded={downloadedNoteId === note.id ? "true" : undefined}
+                        aria-busy={downloadingNoteId === note.id}
+                        aria-disabled={downloadingNoteId !== null}
                         tabIndex={revealed ? undefined : -1}
-                        onClick={() => void handleCopyNoteLink(note.id)}
+                        onClick={() => void handleDownloadTag(note)}
                       >
-                        {copiedNoteId === note.id ? "Link copied" : "Copy note link"}
+                        {downloadingNoteId === note.id
+                          ? "Downloading…"
+                          : downloadedNoteId === note.id
+                            ? "Tag downloaded"
+                            : "Download tag"}
                       </button>
                     </div>
                   </div>

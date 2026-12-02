@@ -315,7 +315,12 @@
   border-radius: 9999px;
 }
 
-.actionButton[data-copied="true"] {
+.actionButton[data-downloading="true"] {
+  cursor: wait;
+  opacity: 0.78;
+}
+
+.actionButton[data-downloaded="true"] {
   border-color: color-mix(in srgb, #6ee7b7 48%, var(--signature));
   background: color-mix(in srgb, #6ee7b7 16%, rgb(255 255 255 / 6%));
   color: color-mix(in srgb, #a7f3d0 74%, #fff6e8);

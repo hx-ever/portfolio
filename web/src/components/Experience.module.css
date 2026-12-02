@@ -66,6 +66,7 @@
   position: relative;
   height: 44px;
   margin-top: 2px;
+  touch-action: pan-y;
 }
 
 .range {
@@ -115,7 +116,7 @@
   width: var(--year-progress);
   border-radius: inherit;
   background: var(--signature);
-  transition: width 220ms var(--ease-glide);
+  transition: none;
 }
 
 .notch {
@@ -133,7 +134,7 @@
   left: var(--year-progress);
   top: 50%;
   transform: translate(-50%, -50%);
-  transition: left 220ms var(--ease-glide);
+  transition: none;
 }
 
 .thumb {
@@ -147,11 +148,6 @@
   transition: transform 190ms var(--ease-spring), box-shadow 190ms ease;
 }
 
-.slider[data-dragging="true"] .fill,
-.slider[data-dragging="true"] .thumbAnchor {
-  transition: none;
-}
-
 .slider[data-dragging="true"] .thumb,
 .slider[data-thumb-hovered="true"] .thumb,
 .range:focus-visible + .visualTrack .thumb {
@@ -160,7 +156,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .slider[data-dragging] .thumb {
+  .slider[data-dragging="true"] .thumb,
+  .slider[data-thumb-hovered="true"] .thumb,
+  .range:focus-visible + .visualTrack .thumb {
     transform: none;
   }
 }

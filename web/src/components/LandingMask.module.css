@@ -314,83 +314,36 @@
   font-weight: 500;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--muted);
-  background: rgba(18, 18, 22, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  color: rgba(245, 245, 247, 0.52);
+  background: rgba(12, 12, 15, 0.36);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   transition:
     color 180ms var(--ease-settle),
     border-color 180ms var(--ease-settle),
-    background-color 180ms var(--ease-settle),
-    transform 180ms var(--ease-spring);
-}
-
-.controlBtn:hover {
-  color: var(--fg);
-  border-color: rgba(var(--signature-rgb), 0.45);
-  background: rgba(28, 24, 22, 0.84);
-  transform: translateY(-1px);
-}
-
-.controlBtn:active {
-  transform: translateY(0);
-}
-
-.controlBtn:focus-visible {
-  outline: 2px solid var(--signature);
-  outline-offset: 2px;
+    background-color 180ms var(--ease-settle);
 }
 
 .controlBtn[data-sound-state="on"] {
-  color: color-mix(in srgb, var(--signature) 86%, var(--fg));
-  border-color: rgba(var(--signature-rgb), 0.42);
+  color: rgba(245, 245, 247, 0.76);
+  border-color: rgba(255, 255, 255, 0.14);
 }
 
-.controlBtn[data-sound-state="locked"] {
-  color: var(--fg);
-  background: rgba(28, 22, 18, 0.8);
-  border-color: rgba(var(--signature-rgb), 0.5);
-  box-shadow: 0 0 18px rgba(var(--signature-rgb), 0.14);
+.controlBtn:hover {
+  color: rgba(245, 245, 247, 0.84);
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
 }
 
-.controlBtn[data-sound-state="muted"] {
-  color: var(--muted);
-  border-color: rgba(255, 255, 255, 0.1);
+.controlBtn:active {
+  background: rgba(255, 255, 255, 0.09);
 }
 
-.soundPulse {
-  position: relative;
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--signature);
-  flex-shrink: 0;
-}
-
-.soundPulse::after {
-  content: "";
-  position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(var(--signature-rgb), 0.7);
-  animation: soundPulse 1.9s var(--ease-glide) infinite;
-}
-
-@keyframes soundPulse {
-  0% {
-    opacity: 0.85;
-    transform: scale(0.75);
-  }
-  70% {
-    opacity: 0;
-    transform: scale(1.9);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.9);
-  }
+.controlBtn:focus-visible {
+  outline: 2px solid rgba(245, 245, 247, 0.64);
+  outline-offset: 2px;
 }
 
 .controlIcon {
@@ -620,7 +573,6 @@
   }
 
   .typeLive .char,
-  .soundPulse::after,
   .viewWork[data-visible="true"]::after {
     animation: none;
     filter: none;

@@ -165,7 +165,6 @@
     inset 0 0 0 1px var(--rim-side),
     inset 0 -3px 7px rgb(0 0 0 / 44%);
   transition:
-    translate 200ms var(--ease-spring),
     border-color 180ms var(--ease-settle),
     box-shadow 220ms var(--ease-settle);
 }
@@ -187,7 +186,6 @@
 
 .lane[data-own="true"] .bubble:hover {
   --edge: color-mix(in srgb, var(--signature) 70%, rgb(255 255 255 / 22%));
-  translate: 0 -2px;
   box-shadow:
     0 20px 36px -8px rgb(0 0 0 / 78%),
     0 7px 16px -3px rgb(0 0 0 / 62%),
@@ -199,7 +197,6 @@
 }
 
 .lane[data-own="true"] .bubble:active {
-  translate: 0 0;
   box-shadow:
     0 12px 24px -6px rgb(0 0 0 / 72%),
     0 3px 8px -2px rgb(0 0 0 / 54%),
@@ -213,63 +210,6 @@
   border-radius: 18px;
   outline: 2px solid var(--signature);
   outline-offset: 3px;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .overlay[data-ready="true"] .lane[data-placed="true"][data-own="false"] .bubble {
-    animation: reveal 420ms var(--ease-glide) calc(var(--bubble-index, 0) * 42ms) both;
-  }
-
-  .overlay[data-ready="true"] .lane[data-placed="true"][data-arriving="true"] .bubble {
-    animation: bubbleArrive 650ms var(--ease-glide) both;
-  }
-}
-
-@keyframes reveal {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes bubbleArrive {
-  0% {
-    transform: scale(0.975);
-    box-shadow:
-      0 16px 32px -8px rgb(0 0 0 / 74%),
-      0 5px 12px -2px rgb(0 0 0 / 56%),
-      0 0 0 0 rgb(var(--signature-rgb) / 0%),
-      0 0 20px -4px rgb(var(--signature-rgb) / 24%),
-      inset 0 1px 1px color-mix(in srgb, var(--signature) 44%, rgb(255 255 255 / 38%)),
-      inset 0 0 0 1px var(--rim-side),
-      inset 0 -3px 7px rgb(0 0 0 / 44%);
-  }
-  32% {
-    transform: scale(1.03);
-    box-shadow:
-      0 20px 40px -6px rgb(0 0 0 / 78%),
-      0 6px 16px -2px rgb(0 0 0 / 58%),
-      0 0 0 3px rgb(var(--signature-rgb) / 48%),
-      0 0 36px 2px rgb(var(--signature-rgb) / 56%),
-      inset 0 1px 2px color-mix(in srgb, #f5d8a8 78%, white 22%),
-      inset 0 0 0 1px color-mix(in srgb, var(--signature) 55%, transparent),
-      inset 0 -3px 7px rgb(0 0 0 / 40%);
-  }
-  100% {
-    transform: scale(1);
-    box-shadow:
-      0 16px 32px -8px rgb(0 0 0 / 74%),
-      0 5px 12px -2px rgb(0 0 0 / 56%),
-      0 0 0 1px rgb(var(--signature-rgb) / 14%),
-      0 0 20px -4px rgb(var(--signature-rgb) / 24%),
-      inset 0 1px 1px color-mix(in srgb, var(--signature) 44%, rgb(255 255 255 / 38%)),
-      inset 0 0 0 1px var(--rim-side),
-      inset 0 -3px 7px rgb(0 0 0 / 44%);
-  }
 }
 
 .dock {
@@ -417,6 +357,8 @@
 }
 
 .send {
+  position: relative;
+  overflow: hidden;
   flex: none;
   width: 44px;
   height: 44px;
@@ -438,11 +380,11 @@
     inset 0 -2px 4px rgb(0 0 0 / 34%);
   color: color-mix(in srgb, var(--signature) 90%, var(--fg));
   transition:
-    background 180ms var(--ease-settle),
-    border-color 180ms var(--ease-settle),
-    box-shadow 200ms var(--ease-settle),
-    color 180ms var(--ease-settle),
-    transform 180ms var(--ease-spring),
+    background 200ms var(--ease-settle),
+    border-color 200ms var(--ease-settle),
+    box-shadow 240ms var(--ease-settle),
+    color 200ms var(--ease-settle),
+    transform 200ms var(--ease-spring),
     opacity 180ms var(--ease-settle);
 }
 
@@ -502,30 +444,69 @@
   transform: none;
 }
 
+.send[data-sent="true"],
+.send[data-sent="true"]:hover:not(:disabled) {
+  border-color: color-mix(in srgb, #6ee7b7 44%, var(--signature));
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, #6ee7b7 24%, #26221e) 0%,
+    color-mix(in srgb, var(--signature) 24%, #171514) 100%
+  );
+  box-shadow:
+    0 4px 14px -3px rgb(0 0 0 / 54%),
+    inset 0 0 0 1.5px color-mix(in srgb, #6ee7b7 46%, var(--signature)),
+    inset 0 1px 1px rgb(255 255 255 / 26%),
+    inset 0 -2px 5px rgb(0 0 0 / 36%);
+  color: color-mix(in srgb, #a7f3d0 68%, #fff6e8);
+  animation: sendConfirm 340ms var(--ease-spring) both;
+}
+
+@keyframes sendConfirm {
+  0% {
+    transform: scale(0.92);
+  }
+  55% {
+    transform: scale(1.05);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.sendIcons {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+
 .sendIcon {
+  grid-area: 1 / 1;
   display: block;
   flex: none;
   transition:
-    opacity 220ms var(--ease-settle),
-    transform 320ms var(--ease-spring);
+    opacity 200ms var(--ease-settle),
+    transform 260ms var(--ease-spring);
 }
 
-.send[data-launching="true"] .sendIcon {
+.arrowIcon {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.checkIcon {
   opacity: 0;
-  transform: translateY(-6px) scale(0.75);
-  transition:
-    opacity 110ms ease-out,
-    transform 150ms ease-out;
+  transform: scale(0.65);
 }
 
-.flightLayer {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 8;
-  pointer-events: none;
-  overflow: visible;
+.send[data-sent="true"] .arrowIcon {
+  opacity: 0;
+  transform: scale(0.68);
+}
+
+.send[data-sent="true"] .checkIcon {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .feedback {
@@ -565,8 +546,14 @@
 }
 
 .feedback[data-success="true"] {
-  border-color: color-mix(in srgb, var(--signature) 34%, transparent);
-  color: color-mix(in srgb, var(--signature) 88%, var(--fg));
+  /* The send button shows success without taking up wall space. Keep this
+     live announcement available to assistive technology. */
+  width: 0;
+  height: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .retry {
@@ -657,14 +644,17 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .flightLayer {
-    display: none;
+  .send[data-sent="true"],
+  .send[data-sent="true"]:hover:not(:disabled) {
+    animation: none;
   }
 
   .sendIcon,
-  .send[data-launching="true"] .sendIcon {
+  .arrowIcon,
+  .checkIcon,
+  .send[data-sent="true"] .arrowIcon,
+  .send[data-sent="true"] .checkIcon {
     transition: none;
-    opacity: 1;
     transform: none;
   }
 }

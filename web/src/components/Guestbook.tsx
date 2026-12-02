@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  useCallback, useEffect, useId, useLayoutEffect, useRef, useState,
-  type CSSProperties, type FormEvent, type RefObject,
+  useCallback, useEffect, useLayoutEffect, useRef, useState,
+  type FormEvent, type RefObject,
 } from "react";
 import {
   getDeviceSummary,
@@ -10,7 +10,6 @@ import {
   type DeviceIdentitySummary,
   type DeviceProofPayload,
 } from "@/lib/deviceIdentity";
-import { prefersReducedMotion } from "@/lib/reducedMotion";
 import {
   packGuestbookScene, sceneHorizontalOverhead,
   type GuestbookLayout, type SceneRect,
@@ -50,61 +49,9 @@ const POLL_INTERVAL = 20_000;
 const MAX_MESSAGE_LENGTH = 180;
 const COMPACT_LONG_WEIGHT = 72;
 const SUCCESS_DISMISS_MS = 4_000;
-const FLIGHT_DURATION_MS = 880;
-const FLIGHT_LAUNCH_RESET_MS = 520;
-const FLIGHT_ARRIVAL_PULSE_MS = 650;
-const FLIGHT_SAMPLES = 32;
+const SENT_FEEDBACK_MS = 1_100;
 const LOAD_ERROR = "Couldn’t load notes. Please try again.";
 const EMPTY_EDIT_MESSAGE = "Your note can’t be empty — notes can be edited, not deleted.";
-
-type NoteFlight = {
-  markId: string;
-  startX: number;
-  startY: number;
-  target: Point2D | null;
-};
-
-type Point2D = { x: number; y: number };
-
-function smoothstep(edge0: number, edge1: number, x: number) {
-  const v = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return v * v * (3 - 2 * v);
-}
-
-function cubicPoint(
-  p0x: number,
-  p0y: number,
-  p1x: number,
-  p1y: number,
-  p2x: number,
-  p2y: number,
-  p3x: number,
-  p3y: number,
-  s: number,
-) {
-  const inv = 1 - s;
-  const inv2 = inv * inv;
-  const s2 = s * s;
-  return {
-    x: inv2 * inv * p0x + 3 * inv2 * s * p1x + 3 * inv * s2 * p2x + s2 * s * p3x,
-    y: inv2 * inv * p0y + 3 * inv2 * s * p1y + 3 * inv * s2 * p2y + s2 * s * p3y,
-    dxdt: 3 * inv2 * (p1x - p0x) + 6 * inv * s * (p2x - p1x) + 3 * s2 * (p3x - p2x),
-    dydt: 3 * inv2 * (p1y - p0y) + 6 * inv * s * (p2y - p1y) + 3 * s2 * (p3y - p2y),
-  };
-}
-
-function buildSmoothPath(points: readonly Point2D[]): string {
-  if (points.length < 2) return "";
-  let d = `M${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
-  for (let i = 1; i < points.length - 1; i++) {
-    const midX = (points[i].x + points[i + 1].x) * 0.5;
-    const midY = (points[i].y + points[i + 1].y) * 0.5;
-    d += ` Q${points[i].x.toFixed(2)} ${points[i].y.toFixed(2)} ${midX.toFixed(2)} ${midY.toFixed(2)}`;
-  }
-  const last = points[points.length - 1];
-  d += ` L${last.x.toFixed(2)} ${last.y.toFixed(2)}`;
-  return d;
-}
 
 function isLongNote(message: string) {
   let weight = 0;
@@ -160,182 +107,39 @@ export default function Guestbook({
   const overlay = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const sendBtnRef = useRef<HTMLButtonElement>(null);
-  const flightSvgRef = useRef<SVGSVGElement>(null);
-  const flightGlowPathRef = useRef<SVGPathElement>(null);
-  const flightPrimaryPathRef = useRef<SVGPathElement>(null);
-  const flightSecondaryPathRef = useRef<SVGPathElement>(null);
-  const flightGradPrimaryRef = useRef<SVGLinearGradientElement>(null);
-  const flightGradSecondaryRef = useRef<SVGLinearGradientElement>(null);
-  const flightArrowGroupRef = useRef<SVGGElement>(null);
-  const noteFlightRef = useRef<NoteFlight | null>(null);
-  const flightRafRef = useRef<number>(0);
-  const arrivalTimerRef = useRef<number>(0);
+  const sentTimerRef = useRef<number>(0);
   const previousLayout = useRef<GuestbookLayout | undefined>(undefined);
   const liveRead = useRef<AbortController | null>(null);
   const posting = useRef<AbortController | null>(null);
   const deviceSummaryRef = useRef<Promise<DeviceIdentitySummary | null> | null>(null);
   const challengeRef = useRef<string | null>(null);
-  const flightUid = useId().replace(/:/g, "");
   const [marks, setMarks] = useState<Note[]>([]);
   const [liveError, setLiveError] = useState(false);
   const [ownMarkId, setOwnMarkId] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [launching, setLaunching] = useState(false);
-  const [arrivingMarkId, setArrivingMarkId] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
 
-  const resetFlightVisuals = useCallback(() => {
-    const svg = flightSvgRef.current;
-    if (svg) svg.style.opacity = "0";
-    flightGlowPathRef.current?.setAttribute("d", "");
-    flightPrimaryPathRef.current?.setAttribute("d", "");
-    flightSecondaryPathRef.current?.setAttribute("d", "");
-    const arrow = flightArrowGroupRef.current;
-    arrow?.setAttribute("opacity", "0");
-    arrow?.removeAttribute("transform");
+  const clearSent = useCallback(() => {
+    window.clearTimeout(sentTimerRef.current);
+    sentTimerRef.current = 0;
+    setSent(false);
   }, []);
 
-  const startFlight = useCallback(
-    (flight: NoteFlight, target: Point2D) => {
-      if (prefersReducedMotion()) {
-        noteFlightRef.current = null;
-        return;
-      }
-      const svg = flightSvgRef.current;
-      const glowPath = flightGlowPathRef.current;
-      const primaryPath = flightPrimaryPathRef.current;
-      const secondaryPath = flightSecondaryPathRef.current;
-      const gradPrimary = flightGradPrimaryRef.current;
-      const gradSecondary = flightGradSecondaryRef.current;
-      const arrowGroup = flightArrowGroupRef.current;
-      if (!svg || !glowPath || !primaryPath || !secondaryPath || !gradPrimary || !gradSecondary || !arrowGroup) {
-        return;
-      }
-
-      cancelAnimationFrame(flightRafRef.current);
-      window.clearTimeout(arrivalTimerRef.current);
-      resetFlightVisuals();
-
-      setArrivingMarkId(null);
-      setLaunching(true);
-      svg.style.opacity = "1";
-
-      const { startX, startY, markId } = flight;
-      let previousTime: number | undefined;
-      let elapsed = 0;
-      let iconHidden = true;
-      let arrivalTriggered = false;
-
-      const tick = (now: number) => {
-        // The first rendered frame stays at the button even if the save causes a slow frame.
-        elapsed += Math.min(50, Math.max(0, now - (previousTime ?? now)));
-        previousTime = now;
-        if (iconHidden && elapsed >= FLIGHT_LAUNCH_RESET_MS) {
-          iconHidden = false;
-          setLaunching(false);
-        }
-        const t = Math.min(1, elapsed / FLIGHT_DURATION_MS);
-        const head = 1 - (1 - t) ** 2;
-        const dx = target.x - startX;
-        const side = dx < 0 ? -1 : 1;
-        const lateralArc = side * Math.min(54, Math.max(28, Math.abs(dx) * 0.16));
-        const lift = startY - target.y;
-        const p1y = startY - lift * 0.22;
-        const p2x = (startX + target.x) / 2 + lateralArc;
-        const p2y = target.y + lift * 0.22;
-        const trailSpan = 0.44 * (1 - Math.pow(t, 2.2) * 0.72);
-        const tail = Math.max(0, head - trailSpan);
-
-        const trailAlpha = smoothstep(0.02, 0.14, t) * (1 - smoothstep(0.60, 1.0, t));
-        const arrowAlpha = smoothstep(0.0, 0.08, t) * (1 - smoothstep(0.64, 1.0, t));
-
-        const primaryPts: Point2D[] = [];
-        const secondaryPts: Point2D[] = [];
-        const span = head - tail;
-
-        if (span > 0.002) {
-          for (let i = 0; i <= FLIGHT_SAMPLES; i++) {
-            const u = i / FLIGHT_SAMPLES;
-            const s = tail + span * u;
-            const pt = cubicPoint(startX, startY, startX, p1y, p2x, p2y, target.x, target.y, s);
-            const len = Math.hypot(pt.dxdt, pt.dydt) || 1;
-            const nx = -pt.dydt / len;
-            const ny = pt.dxdt / len;
-            const env = Math.sin(Math.PI * u);
-            const damp = 1 - 0.35 * t;
-            const ampPrimary = 10 * damp * env * Math.sin(u * Math.PI * 3.5 + t * 5.0);
-            const ampSecondary = 6.8 * damp * env * Math.sin(u * Math.PI * 4.2 + t * 6.4 + 1.35);
-            primaryPts.push({ x: pt.x + nx * ampPrimary, y: pt.y + ny * ampPrimary });
-            secondaryPts.push({ x: pt.x + nx * ampSecondary, y: pt.y + ny * ampSecondary });
-          }
-
-          const firstPt = primaryPts[0];
-          const lastPt = primaryPts[primaryPts.length - 1];
-          const x1 = firstPt.x.toFixed(2);
-          const y1 = firstPt.y.toFixed(2);
-          const x2 = lastPt.x.toFixed(2);
-          const y2 = lastPt.y.toFixed(2);
-          gradPrimary.setAttribute("x1", x1);
-          gradPrimary.setAttribute("y1", y1);
-          gradPrimary.setAttribute("x2", x2);
-          gradPrimary.setAttribute("y2", y2);
-          gradSecondary.setAttribute("x1", x1);
-          gradSecondary.setAttribute("y1", y1);
-          gradSecondary.setAttribute("x2", x2);
-          gradSecondary.setAttribute("y2", y2);
-
-          const primaryD = buildSmoothPath(primaryPts);
-          const secondaryD = buildSmoothPath(secondaryPts);
-          glowPath.setAttribute("d", primaryD);
-          glowPath.setAttribute("opacity", (trailAlpha * 0.26).toFixed(3));
-          primaryPath.setAttribute("d", primaryD);
-          primaryPath.setAttribute("opacity", (trailAlpha * 0.96).toFixed(3));
-          secondaryPath.setAttribute("d", secondaryD);
-          secondaryPath.setAttribute("opacity", (trailAlpha * 0.64).toFixed(3));
-        } else {
-          glowPath.setAttribute("d", "");
-          primaryPath.setAttribute("d", "");
-          secondaryPath.setAttribute("d", "");
-        }
-
-        const tip = cubicPoint(startX, startY, startX, p1y, p2x, p2y, target.x, target.y, head);
-        const angleDeg = (Math.atan2(tip.dydt, tip.dxdt) * 180) / Math.PI + 90;
-        const arrowScale = 1.12 - 0.3 * t;
-        arrowGroup.setAttribute(
-          "transform",
-          `translate(${tip.x.toFixed(2)} ${tip.y.toFixed(2)}) rotate(${angleDeg.toFixed(2)}) scale(${arrowScale.toFixed(3)})`,
-        );
-        arrowGroup.setAttribute("opacity", arrowAlpha.toFixed(3));
-
-        if (!arrivalTriggered && t >= 0.85) {
-          arrivalTriggered = true;
-          setArrivingMarkId(markId);
-          arrivalTimerRef.current = window.setTimeout(() => {
-            setArrivingMarkId((current) => (current === markId ? null : current));
-          }, FLIGHT_ARRIVAL_PULSE_MS);
-        }
-
-        if (t < 1) {
-          flightRafRef.current = requestAnimationFrame(tick);
-        } else {
-          flightRafRef.current = 0;
-          if (noteFlightRef.current === flight) noteFlightRef.current = null;
-          resetFlightVisuals();
-        }
-      };
-
-      flightRafRef.current = requestAnimationFrame(tick);
-    },
-    [resetFlightVisuals],
-  );
+  const triggerSent = useCallback(() => {
+    window.clearTimeout(sentTimerRef.current);
+    setSent(true);
+    sentTimerRef.current = window.setTimeout(() => {
+      sentTimerRef.current = 0;
+      setSent(false);
+    }, SENT_FEEDBACK_MS);
+  }, []);
 
   useEffect(() => {
     return () => {
-      cancelAnimationFrame(flightRafRef.current);
-      window.clearTimeout(arrivalTimerRef.current);
+      window.clearTimeout(sentTimerRef.current);
     };
   }, []);
 
@@ -566,24 +370,6 @@ export default function Guestbook({
         lane.style.setProperty("--bubble-y", `${bubble.y}px`);
       });
       previousLayout.current = layout;
-
-      const flight = noteFlightRef.current;
-      if (flight) {
-        const bubblePos = layout.bubbles.get(flight.markId);
-        const noteIndex = notes.findIndex((entry) => entry.id === flight.markId);
-        if (bubblePos && noteIndex !== -1) {
-          const target = {
-            x: bubblePos.x + notes[noteIndex].width * 0.5,
-            y: bubblePos.y + notes[noteIndex].height * 0.5,
-          };
-          if (flight.target) {
-            Object.assign(flight.target, target);
-          } else {
-            flight.target = target;
-            startFlight(flight, target);
-          }
-        }
-      }
     }
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
@@ -599,7 +385,7 @@ export default function Guestbook({
       window.visualViewport?.removeEventListener("resize", measure);
       document.fonts?.removeEventListener("loadingdone", measure);
     };
-  }, [stageRef, marks, characterBounds, notesReady, needsWideNotes, startFlight]);
+  }, [stageRef, marks, characterBounds, notesReady, needsWideNotes]);
 
   const activeOwnId = ownMarkId ?? savedId;
   const ownMark = marks.find((m) => m.id === activeOwnId) ?? null;
@@ -608,6 +394,7 @@ export default function Guestbook({
     if (submitting) return;
     const text = ownMark?.message ?? fallbackMessage;
     setDraft(text);
+    if (sent) clearSent();
     if (feedback) setFeedback(null);
     const field = input.current;
     if (field) {
@@ -646,6 +433,7 @@ export default function Guestbook({
     posting.current = controller;
     const timeout = window.setTimeout(() => controller.abort("timeout"), POLL_INTERVAL);
     setSubmitting(true);
+    clearSent();
     setFeedback(null);
     try {
       let challenge = challengeRef.current;
@@ -789,20 +577,6 @@ export default function Guestbook({
       }
 
       const { mark } = payload;
-      if (!prefersReducedMotion()) {
-        const stageEl = stageRef.current;
-        const btnEl = sendBtnRef.current;
-        if (stageEl && btnEl) {
-          const stageRect = stageEl.getBoundingClientRect();
-          const btnRect = btnEl.getBoundingClientRect();
-          noteFlightRef.current = {
-            markId: mark.id,
-            startX: btnRect.left + btnRect.width * 0.5 - stageRect.left,
-            startY: btnRect.top + btnRect.height * 0.5 - stageRect.top,
-            target: null,
-          };
-        }
-      }
       setMarks((current) => {
         if (isEditing && current.some((note) => note.id === mark.id)) {
           return current.map((note) => (note.id === mark.id ? mark : note));
@@ -820,6 +594,7 @@ export default function Guestbook({
         kind: "success",
         text: isEditing ? "Note updated." : "Note posted.",
       });
+      triggerSent();
       onNotePosted?.();
       if (window.matchMedia("(pointer: coarse)").matches || overlay.current?.dataset.typing === "true") {
         input.current?.blur();
@@ -858,15 +633,13 @@ export default function Guestbook({
     >
       {marks.length > 0 && (
         <ul ref={list} className={styles.list} aria-label="Recent notes">
-          {marks.map((note, index) => {
+          {marks.map((note) => {
             const isOwn = activeOwnId !== null && activeOwnId === note.id;
             return (
               <li
                 key={note.id}
                 className={styles.lane}
-                style={{ "--bubble-index": Math.min(index, 8) } as CSSProperties}
                 data-own={isOwn}
-                data-arriving={arrivingMarkId === note.id || undefined}
                 data-long-token={/[!-~]{48}/.test(note.message)}
               >
                 {isOwn ? (
@@ -930,118 +703,58 @@ export default function Guestbook({
             readOnly={submitting}
             onChange={(event) => {
               setDraft(event.target.value);
+              if (sent) clearSent();
               if (feedback) setFeedback(null);
               onInputTick?.();
             }}
           />
           <button
-            ref={sendBtnRef}
             className={styles.send}
             type="submit"
             disabled={submitting}
             tabIndex={revealed ? undefined : -1}
             aria-busy={submitting}
             data-ready={hasText && !submitting}
-            data-launching={launching || undefined}
+            data-sent={sent && !submitting}
             aria-label={sendAriaLabel}
           >
-            <svg
-              className={styles.sendIcon}
-              width="18"
-              height="18"
-              viewBox="0 0 20 20"
-              fill="none"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path
-                d="M10 15.5V4.5M10 4.5L5.25 9.25M10 4.5L14.75 9.25"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <span className={styles.sendIcons} aria-hidden="true">
+              <svg
+                className={`${styles.sendIcon} ${styles.arrowIcon}`}
+                width="18"
+                height="18"
+                viewBox="0 0 20 20"
+                fill="none"
+                focusable="false"
+              >
+                <path
+                  d="M10 15.5V4.5M10 4.5L5.25 9.25M10 4.5L14.75 9.25"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <svg
+                className={`${styles.sendIcon} ${styles.checkIcon}`}
+                width="18"
+                height="18"
+                viewBox="0 0 20 20"
+                fill="none"
+                focusable="false"
+              >
+                <path
+                  d="M5.5 10.5L8.75 13.75L14.75 7.25"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
           </button>
         </form>
       </div>
-      <svg
-        ref={flightSvgRef}
-        className={styles.flightLayer}
-        aria-hidden="true"
-        focusable="false"
-        style={{ opacity: 0 }}
-      >
-        <defs>
-          <linearGradient
-            ref={flightGradPrimaryRef}
-            id={`flight-primary-${flightUid}`}
-            gradientUnits="userSpaceOnUse"
-          >
-            <stop offset="0%" stopColor="#c98a4e" stopOpacity="0" />
-            <stop offset="38%" stopColor="#d89e64" stopOpacity="0.46" />
-            <stop offset="82%" stopColor="#ebc488" stopOpacity="0.92" />
-            <stop offset="100%" stopColor="#fff3de" stopOpacity="1" />
-          </linearGradient>
-          <linearGradient
-            ref={flightGradSecondaryRef}
-            id={`flight-secondary-${flightUid}`}
-            gradientUnits="userSpaceOnUse"
-          >
-            <stop offset="0%" stopColor="#e5be84" stopOpacity="0" />
-            <stop offset="52%" stopColor="#f3d8ad" stopOpacity="0.52" />
-            <stop offset="100%" stopColor="#fff8ec" stopOpacity="0.86" />
-          </linearGradient>
-        </defs>
-        <path
-          ref={flightGlowPathRef}
-          fill="none"
-          stroke={`url(#flight-primary-${flightUid})`}
-          strokeWidth="6.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity="0"
-        />
-        <path
-          ref={flightPrimaryPathRef}
-          fill="none"
-          stroke={`url(#flight-primary-${flightUid})`}
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity="0"
-        />
-        <path
-          ref={flightSecondaryPathRef}
-          fill="none"
-          stroke={`url(#flight-secondary-${flightUid})`}
-          strokeWidth="1.1"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity="0"
-        />
-        <g ref={flightArrowGroupRef} opacity="0">
-          <g transform="translate(-10 -10)">
-            <path
-              d="M10 15.5V4.5M10 4.5L5.25 9.25M10 4.5L14.75 9.25"
-              stroke="#ebc488"
-              strokeOpacity="0.35"
-              strokeWidth="4.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              fill="none"
-            />
-            <path
-              d="M10 15.5V4.5M10 4.5L5.25 9.25M10 4.5L14.75 9.25"
-              stroke="#fff4e2"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              fill="none"
-            />
-          </g>
-        </g>
-      </svg>
     </div>
   );
 }

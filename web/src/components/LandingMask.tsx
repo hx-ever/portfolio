@@ -631,9 +631,6 @@ function LandingMaskStage({
             aria-label={soundLabel}
             onClick={handleToggleMute}
           >
-            {soundStatus === "locked" && (
-              <span className={styles.soundPulse} aria-hidden="true" />
-            )}
             <svg
               className={styles.controlIcon}
               width="14"

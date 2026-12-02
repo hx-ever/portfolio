@@ -153,7 +153,11 @@ class ProceduralLandingAudio implements LandingAudioController {
 
   private readonly listeners = new Set<(state: LandingAudioState) => void>();
 
-  private readonly handleGesture = (): void => {
+  private readonly handleGesture = (event: Event): void => {
+    // The sound control handles activation itself. Unlocking on pointerdown
+    // here could make its subsequent click mute an already-running context.
+    if (event.target instanceof Element && event.target.closest("[data-sound-state]")) return;
+
     this.gestureTurnActive = true;
     queueMicrotask(() => {
       this.gestureTurnActive = false;

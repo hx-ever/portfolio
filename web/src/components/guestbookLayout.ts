@@ -87,48 +87,157 @@ function chooseBox(
   width: number,
   height: number,
   centerX: number,
+  sceneLeft: number,
+  sceneRight: number,
   sceneTop: number,
   sceneBottom: number,
+  silhouette: Box | null,
+  gap: number,
 ) {
   const w = note.width;
   const h = note.height;
   const seed = noteSeed(note.id) >>> 0;
-  const preferLeft = (seed & 1) === 0;
-  const sideFraction = 0.2 + 0.55 * ((seed >>> 16) / 65536);
-  const targetX = preferLeft ? centerX * sideFraction : width - (width - centerX) * sideFraction;
+  const anchorLeft = silhouette ? silhouette.left - gap : centerX;
+  const anchorRight = silhouette ? silhouette.right + gap : centerX;
+  const anchorTop = silhouette ? silhouette.top : sceneTop;
+  const anchorBottom = silhouette ? silhouette.bottom : sceneBottom;
+  const anchorTopEdge = silhouette ? silhouette.top - gap : sceneTop;
+  const anchorBottomEdge = silhouette ? silhouette.bottom + gap : sceneBottom;
+  const anchorHeight = Math.max(1, anchorBottom - anchorTop);
   const usableHeight = Math.max(1, sceneBottom - sceneTop);
-  const targetY = clamp(
-    sceneTop + usableHeight * (0.08 + 0.82 * ((seed & 65535) / 65536)),
-    sceneTop,
-    sceneBottom,
-  );
+  const anchorFocusY = silhouette
+    ? clamp(anchorTop + anchorHeight * 0.36, sceneTop, sceneBottom)
+    : sceneTop + usableHeight * 0.42;
+
+  const ring = placed.length <= 2
+    ? placed.length * 0.08
+    : clamp(0.16 + (placed.length - 2) / 4.5, 0, 1);
+  const innerBias = placed.length <= 2
+    ? 1 - placed.length * 0.1
+    : clamp(0.8 - (placed.length - 2) * 0.24, 0, 1);
+  const fracX = (seed >>> 16) / 65536;
+  const fracY = (seed & 65535) / 65536;
+
   const leftCount = placed.filter(({ box }) => (box.left + box.right) / 2 < centerX).length;
+  const rightCount = placed.length - leftCount;
+  const leftRoom = Math.max(0, anchorLeft - sceneLeft);
+  const rightRoom = Math.max(0, sceneRight - anchorRight);
+  const canFitLeft = leftRoom >= w;
+  const canFitRight = rightRoom >= w;
+  const canFitSide = canFitLeft || canFitRight;
+
+  const preferLeft = canFitLeft !== canFitRight
+    ? canFitLeft
+    : placed.length === 0 && Math.abs(leftRoom - rightRoom) > 24
+      ? leftRoom > rightRoom
+      : leftCount !== rightCount
+        ? leftCount < rightCount
+        : (seed & 1) === 0;
+
+  let targetX: number;
+  if (canFitSide) {
+    const maxOutward = preferLeft
+      ? Math.max(0, anchorLeft - sceneLeft - w)
+      : Math.max(0, sceneRight - anchorRight - w);
+    const nearSpan = Math.min(maxOutward, Math.max(18, width * 0.055));
+    const reach = nearSpan + (maxOutward - nearSpan) * ring;
+    const offsetFromAnchor = reach * (0.08 + 0.82 * fracX);
+    targetX = preferLeft
+      ? anchorLeft - offsetFromAnchor - w / 2
+      : anchorRight + offsetFromAnchor + w / 2;
+  } else {
+    const usableSpan = Math.max(0, sceneRight - sceneLeft - w);
+    const spread = usableSpan * (0.22 + 0.72 * ring);
+    targetX = clamp(
+      centerX + (fracX - 0.5) * spread,
+      sceneLeft + w / 2,
+      sceneRight - w / 2,
+    );
+  }
+
+  const minCenterY = Math.min(sceneBottom - h / 2, sceneTop + h / 2);
+  const maxCenterY = Math.max(minCenterY, sceneBottom - h / 2);
+  const innerY = clamp(anchorTop + anchorHeight * (0.14 + 0.42 * fracY), minCenterY, maxCenterY);
+  const wideY = clamp(sceneTop + usableHeight * (0.08 + 0.82 * fracY), minCenterY, maxCenterY);
+  const targetY = innerY + (wideY - innerY) * ring;
+
+  const bandTop = anchorTop + anchorHeight * 0.12;
+  const bandBottom = anchorTop + anchorHeight * 0.58;
+  const innerCushion = width <= 520 ? 10 : 28;
+  const nearStep = width <= 520 ? 12 : 30;
+
   let best: Box | undefined;
   let bestCost = Infinity;
 
   for (const pocket of pockets) {
     if (pocket.right - pocket.left < w || pocket.bottom - pocket.top < h) continue;
-    // The projected target gives isolated notes breathing room. The two
-    // interior alternatives also sample the other side of a broad free strip.
-    for (const fraction of [0, 0.22, 0.78]) {
-      const left = fraction ? pocket.left + fraction * (pocket.right - pocket.left - w)
-        : clamp(targetX - w / 2, pocket.left, pocket.right - w);
-      const top = fraction ? pocket.top + fraction * (pocket.bottom - pocket.top - h)
-        : clamp(targetY - h / 2, pocket.top, pocket.bottom - h);
+    const minLeft = pocket.left;
+    const maxLeft = pocket.right - w;
+    const minTop = pocket.top;
+    const maxTop = pocket.bottom - h;
+
+    const nearSideLeft = pocket.right <= centerX
+      ? maxLeft
+      : pocket.left >= centerX
+        ? minLeft
+        : clamp(centerX - w / 2, minLeft, maxLeft);
+    const steppedLeft = pocket.right <= centerX
+      ? clamp(maxLeft - nearStep, minLeft, maxLeft)
+      : pocket.left >= centerX
+        ? clamp(minLeft + nearStep, minLeft, maxLeft)
+        : clamp(targetX - w / 2, minLeft, maxLeft);
+
+    const candidates: Array<[number, number]> = [
+      [clamp(targetX - w / 2, minLeft, maxLeft), clamp(targetY - h / 2, minTop, maxTop)],
+      [nearSideLeft, clamp(targetY - h / 2, minTop, maxTop)],
+      [nearSideLeft, clamp(anchorFocusY - h / 2, minTop, maxTop)],
+      [steppedLeft, clamp(targetY - h / 2, minTop, maxTop)],
+    ];
+    for (const [fx, fy] of [[0.18, 0.22], [0.18, 0.78], [0.82, 0.22], [0.82, 0.78]] as const) {
+      candidates.push([minLeft + fx * (maxLeft - minLeft), minTop + fy * (maxTop - minTop)]);
+    }
+
+    for (const [left, top] of candidates) {
+      const right = left + w;
+      const bottom = top + h;
       const x = left + w / 2;
       const y = top + h / 2;
-      const sameSide = x < centerX ? leftCount : placed.length - leftCount;
+      const sameSide = x < centerX ? leftCount : rightCount;
       let nearest = 1;
       for (const { box } of placed) {
         const dx = (x - (box.left + box.right) / 2) / width;
         const dy = (y - (box.top + box.bottom) / 2) / height;
         nearest = Math.min(nearest, dx * dx + dy * dy);
       }
-      const cost = 0.22 * sameSide + 0.14 * Math.abs(x - targetX) / width
-        + 0.16 * Math.abs(y - targetY) / height - Math.min(0.36, Math.sqrt(nearest));
+
+      const aboveOrBelow = silhouette !== null && (bottom <= anchorTopEdge || top >= anchorBottomEdge);
+      let gapX: number;
+      let gapY: number;
+      if (silhouette) {
+        if (aboveOrBelow) {
+          const edgeGapY = Math.max(0, anchorTopEdge - bottom, top - anchorBottomEdge);
+          const belowBias = top >= anchorBottomEdge ? 0.045 : 0;
+          gapX = Math.abs(x - centerX) / Math.max(1, width);
+          gapY = edgeGapY / Math.max(1, height) + belowBias;
+        } else {
+          const rawGapX = Math.max(0, anchorLeft - right, left - anchorRight);
+          const excessGapX = Math.max(0, rawGapX - innerCushion);
+          gapX = (excessGapX + 0.14 * rawGapX) / Math.max(1, width);
+          const outsideBand = Math.max(0, bandTop - y, y - bandBottom);
+          gapY = (outsideBand + 0.16 * Math.abs(y - anchorFocusY)) / Math.max(1, height);
+        }
+      } else {
+        gapX = Math.abs(x - centerX) / Math.max(1, width);
+        gapY = Math.abs(y - anchorFocusY) / Math.max(1, height);
+      }
+
+      const charPull = (1.15 * innerBias + 0.06) * Math.hypot(gapX * 1.55, gapY * 0.85);
+      const spreadBonus = Math.min(0.36, Math.sqrt(nearest)) * (0.24 + 0.76 * ring);
+      const cost = 0.22 * sameSide + charPull + 0.16 * Math.abs(x - targetX) / width
+        + 0.18 * Math.abs(y - targetY) / height - spreadBonus;
       if (cost < bestCost) {
         bestCost = cost;
-        best = { left, top, right: left + w, bottom: top + h };
+        best = { left, top, right, bottom };
       }
     }
   }
@@ -156,8 +265,8 @@ export function packGuestbookScene({ width, height, notes, obstacles, anchor, ma
 
   // A typical short note costs one slot. Larger wrapped messages consume
   // several slots, but even the largest can use the entire budget by itself.
-  const capacity = Math.min(height <= 500 ? 4 : width <= 520 ? 5 : 12,
-    Math.max(1, Math.round(width * height / 72000)));
+  const areaPerSlot = width <= 520 && height > 500 ? 32_000 : 72_000;
+  const capacity = clamp(Math.round(width * height / areaPerSlot), 1, height <= 500 ? 4 : 12);
   const limit = Math.min(capacity, Math.floor(maxNotes));
   const seen = new Set<string>();
   const candidates = notes.filter(({ id, width, height }) => {
@@ -167,8 +276,8 @@ export function packGuestbookScene({ width, height, notes, obstacles, anchor, ma
   });
 
   function weight(note: NoteSize) {
-    const areaPerSlot = width <= 520 ? 16_000 : 7_200;
-    return Math.min(capacity, Math.max(1, note.width * note.height / areaPerSlot));
+    const noteAreaPerSlot = width <= 520 ? 16_000 : 7_200;
+    return Math.min(capacity, Math.max(1, note.width * note.height / noteAreaPerSlot));
   }
 
   function arrange(reservations: Placement[]) {
@@ -189,7 +298,20 @@ export function packGuestbookScene({ width, height, notes, obstacles, anchor, ma
     for (const note of candidates) {
       if (placed.length >= limit) break;
       if (weight(note) > remaining || positions.has(note.id)) continue;
-      const box = chooseBox(note, pockets, placed, width, height, centerX, scene.top, scene.bottom);
+      const box = chooseBox(
+        note,
+        pockets,
+        placed,
+        width,
+        height,
+        centerX,
+        scene.left,
+        scene.right,
+        scene.top,
+        scene.bottom,
+        silhouette,
+        gap,
+      );
       if (box) place(note, box);
     }
     return positions;

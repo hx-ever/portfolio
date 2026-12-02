@@ -50,6 +50,20 @@ const INITIAL_PROGRESS: TypeProgress = {
   done: false,
 };
 
+const DONE_PROGRESS: TypeProgress = {
+  line0: LINE_0.length,
+  line1: LINE_1.length,
+  line2: LINE_2.length,
+  activeLine: 2,
+  done: true,
+};
+
+function hasClientSharedNote(): boolean {
+  if (typeof window === "undefined") return false;
+  const raw = new URLSearchParams(window.location.search).get("note");
+  return Boolean(raw && raw.trim().length > 0);
+}
+
 const INITIAL_AUDIO_STATE: LandingAudioState = {
   muted: false,
   unlocked: false,
@@ -113,10 +127,12 @@ class MascotBoundary extends Component<
 
 function LandingMaskStage({
   status,
+  sharedNoteId,
   startDrop,
   finishDrop,
 }: {
   status: Exclude<LandingMaskStatus, "dismissed">;
+  sharedNoteId: string | null;
   startDrop: () => void;
   finishDrop: () => void;
 }) {
@@ -135,8 +151,9 @@ function LandingMaskStage({
   const timersRef = useRef<number[]>([]);
   const dropFinishedRef = useRef(false);
 
-  const [phase, setPhase] = useState<LandingPhase>("typing");
-  const [progress, setProgress] = useState<TypeProgress>(INITIAL_PROGRESS);
+  const skipIntro = Boolean(sharedNoteId);
+  const [phase, setPhase] = useState<LandingPhase>(() => (skipIntro ? "cta" : "typing"));
+  const [progress, setProgress] = useState<TypeProgress>(() => (skipIntro ? DONE_PROGRESS : INITIAL_PROGRESS));
   const [canMountModel, setCanMountModel] = useState<boolean | null>(null);
   const [placement, setPlacement] = useState<CharacterPlacement | null>(null);
   const [audioState, setAudioState] = useState<LandingAudioState>(INITIAL_AUDIO_STATE);
@@ -214,6 +231,10 @@ function LandingMaskStage({
 
   // Step 1 -> Step 2 -> Step 3 choreography sequencer.
   useEffect(() => {
+    if (skipIntro || hasClientSharedNote()) {
+      return;
+    }
+
     let cancelled = false;
 
     const enterPhase = (next: LandingPhase) => {
@@ -307,7 +328,7 @@ function LandingMaskStage({
       cancelled = true;
       clearScheduledTimers();
     };
-  }, [clearScheduledTimers, scheduleTimer]);
+  }, [clearScheduledTimers, scheduleTimer, skipIntro]);
 
   const mascotReady = placement !== null;
   useEffect(() => {
@@ -326,7 +347,7 @@ function LandingMaskStage({
   // Critically-damped C1-continuous cinema spring camera for the zoomed-in typewriter.
   useEffect(() => {
     const glow = glowRef.current;
-    if (!showTypewriter || prefersReducedMotion()) return;
+    if (!showTypewriter || prefersReducedMotion() || skipIntro || hasClientSharedNote()) return;
 
     const cam = {
       x: 0,
@@ -486,7 +507,7 @@ function LandingMaskStage({
       glow?.style.removeProperty("--mask-glow-x");
       glow?.style.removeProperty("--mask-glow-y");
     };
-  }, [showTypewriter]);
+  }, [showTypewriter, skipIntro]);
 
   // Ensure mask drop always resolves cleanly even if transitionend is skipped.
   const completeDrop = useCallback(() => {
@@ -757,6 +778,7 @@ function LandingMaskStage({
           characterBounds={characterBounds}
           characterSettled={characterSettled}
           revealed={stageVisible}
+          sharedNoteId={sharedNoteId}
           onInputTick={handleGuestbookInputTick}
           onNotePosted={handleGuestbookNotePosted}
         />
@@ -802,11 +824,13 @@ function LandingMaskStage({
 }
 
 export default function LandingMask(): React.JSX.Element | null {
-  const { status, startDrop, finishDrop } = useLandingMask();
+  const { status, sharedNoteId, startDrop, finishDrop } = useLandingMask();
   if (status === "dismissed") return null;
   return (
     <LandingMaskStage
+      key={sharedNoteId ? "shared" : "intro"}
       status={status}
+      sharedNoteId={sharedNoteId}
       startDrop={startDrop}
       finishDrop={finishDrop}
     />

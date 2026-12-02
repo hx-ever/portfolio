@@ -557,7 +557,7 @@ export async function getDeviceSummary(): Promise<DeviceIdentitySummary> {
 }
 
 export async function signTraceRequest(params: {
-  action: "create" | "edit";
+  action: "create" | "edit" | "sign";
   challenge: string;
   message: string;
   targetId?: string;

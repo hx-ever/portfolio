@@ -26,7 +26,7 @@ function noteSeed(id: string) {
   return seed;
 }
 
-type GuestbookScene = {
+export type GuestbookScene = {
   width: number;
   height: number;
   notes: readonly NoteSize[];
@@ -35,7 +35,10 @@ type GuestbookScene = {
   maxNotes: number;
   floor?: number;
   previous?: GuestbookLayout;
+  priorityId?: string | null;
 };
+
+const layoutPriorityIds = new WeakMap<GuestbookLayout, string | null>();
 
 function toBox({ x, y, width, height }: SceneRect): Box {
   return { left: x, top: y, right: x + width, bottom: y + height };
@@ -244,23 +247,45 @@ function chooseBox(
   return best;
 }
 
-export function packGuestbookScene({ width, height, notes, obstacles, anchor, maxNotes, floor, previous }: GuestbookScene): GuestbookLayout {
+export function packGuestbookScene({
+  width,
+  height,
+  notes,
+  obstacles,
+  anchor,
+  maxNotes,
+  floor,
+  previous,
+  priorityId,
+}: GuestbookScene): GuestbookLayout {
   const bubbles = new Map<string, Point>();
-  const layout = { width, height, bubbles };
+  const layout: GuestbookLayout = { width, height, bubbles };
   const { edge, gap } = margins(width);
-  const bottom = floor !== undefined && Number.isFinite(floor)
-    ? Math.min(height - edge, floor - gap)
-    : height - edge;
-  const scene = { left: edge, top: edge, right: width - edge, bottom };
+  const silhouette = anchor && hasArea(toBox(anchor)) ? toBox(anchor) : null;
+
+  function buildPockets(sceneEdge: number, boxGap: number) {
+    const maxBottom = floor !== undefined && Number.isFinite(floor)
+      ? Math.min(height - sceneEdge, floor - boxGap)
+      : height - sceneEdge;
+    const bounds: Box = {
+      left: sceneEdge,
+      top: sceneEdge,
+      right: width - sceneEdge,
+      bottom: maxBottom,
+    };
+    if (!hasArea(bounds)) return { bounds, pockets: [] as Box[] };
+    let pockets = [bounds];
+    for (const rect of obstacles) {
+      const box = toBox(rect);
+      if (hasArea(box)) pockets = excludeBox(pockets, box, boxGap);
+    }
+    if (silhouette) pockets = excludeBox(pockets, silhouette, boxGap);
+    return { bounds, pockets };
+  }
+
+  const { bounds: scene, pockets: initial } = buildPockets(edge, gap);
   if (!hasArea(scene) || !(maxNotes >= 1)) return layout;
 
-  const silhouette = anchor && hasArea(toBox(anchor)) ? toBox(anchor) : null;
-  let initial = [scene];
-  for (const rect of obstacles) {
-    const box = toBox(rect);
-    if (hasArea(box)) initial = excludeBox(initial, box, gap);
-  }
-  if (silhouette) initial = excludeBox(initial, silhouette, gap);
   const centerX = silhouette ? (silhouette.left + silhouette.right) / 2 : width / 2;
 
   // A typical short note costs one slot. Larger wrapped messages consume
@@ -275,9 +300,59 @@ export function packGuestbookScene({ width, height, notes, obstacles, anchor, ma
     return true;
   });
 
+  const normalizedPriorityId = typeof priorityId === "string" ? priorityId.trim() : "";
+  const priorityNote = normalizedPriorityId
+    ? candidates.find((note) => note.id === normalizedPriorityId) ?? null
+    : null;
+  const orderedCandidates = priorityNote
+    ? [priorityNote, ...candidates.filter((note) => note !== priorityNote)]
+    : candidates;
+
   function weight(note: NoteSize) {
     const noteAreaPerSlot = width <= 520 ? 16_000 : 7_200;
     return Math.min(capacity, Math.max(1, note.width * note.height / noteAreaPerSlot));
+  }
+
+  function placePriorityNote(note: NoteSize) {
+    const primary = chooseBox(
+      note,
+      initial,
+      [],
+      width,
+      height,
+      centerX,
+      scene.left,
+      scene.right,
+      scene.top,
+      scene.bottom,
+      silhouette,
+      gap,
+    );
+    if (primary) return primary;
+
+    // On narrowest viewports (320px-375px), relax margin/gap slightly while still
+    // strictly avoiding hxever, controls, dock, CTA, and viewport clipping.
+    for (const tightGap of [Math.min(gap, 4), 0]) {
+      const tightEdge = Math.min(edge, tightGap === 0 ? 2 : 4);
+      const { bounds: tightScene, pockets: tightPockets } = buildPockets(tightEdge, tightGap);
+      if (!hasArea(tightScene) || !tightPockets.length) continue;
+      const fallback = chooseBox(
+        note,
+        tightPockets,
+        [],
+        width,
+        height,
+        centerX,
+        tightScene.left,
+        tightScene.right,
+        tightScene.top,
+        tightScene.bottom,
+        silhouette,
+        tightGap,
+      );
+      if (fallback) return fallback;
+    }
+    return undefined;
   }
 
   function arrange(reservations: Placement[]) {
@@ -291,11 +366,25 @@ export function packGuestbookScene({ width, height, notes, obstacles, anchor, ma
       remaining -= weight(note);
       positions.set(note.id, { x: box.left, y: box.top });
     }
+    if (priorityNote) {
+      const priorityReservation = reservations.find(({ note }) => note.id === priorityNote.id);
+      if (
+        priorityReservation
+        && weight(priorityNote) <= remaining
+        && pockets.some((pocket) => contains(pocket, priorityReservation.box))
+      ) {
+        place(priorityNote, priorityReservation.box);
+      } else {
+        const box = placePriorityNote(priorityNote);
+        if (box) place(priorityNote, box);
+      }
+    }
     for (const { note, box } of reservations) {
       if (placed.length >= limit) break;
+      if (note.id === priorityNote?.id || positions.has(note.id)) continue;
       if (weight(note) <= remaining && pockets.some(pocket => contains(pocket, box))) place(note, box);
     }
-    for (const note of candidates) {
+    for (const note of orderedCandidates) {
       if (placed.length >= limit) break;
       if (weight(note) > remaining || positions.has(note.id)) continue;
       const box = chooseBox(
@@ -319,19 +408,23 @@ export function packGuestbookScene({ width, height, notes, obstacles, anchor, ma
 
   // Release the oldest reservation first. Compare visible IDs newest-first
   // so an arriving note has priority and ties retain the most anchors.
+  const previousPriorityId = previous ? layoutPriorityIds.get(previous) ?? null : null;
   const reservations: Placement[] = [];
   if (previous?.width === width && previous.height === height) {
-    for (const note of candidates) {
+    for (const note of orderedCandidates) {
+      if (note === priorityNote && previousPriorityId !== priorityNote.id) continue;
       const old = previous.bubbles.get(note.id);
       if (old) reservations.push({ note, box: toBox({ ...old, width: note.width, height: note.height }) });
     }
   }
   let result = arrange(reservations);
   for (let keep = reservations.length - 1; keep >= 0; keep--) {
-    if (candidates.slice(0, limit).every(note => result.has(note.id))) break;
+    if (orderedCandidates.slice(0, limit).every(note => result.has(note.id))) break;
     const trial = arrange(reservations.slice(0, keep));
-    const difference = candidates.find(note => result.has(note.id) !== trial.has(note.id));
+    const difference = orderedCandidates.find(note => result.has(note.id) !== trial.has(note.id));
     if (difference && trial.has(difference.id)) result = trial;
   }
-  return { width, height, bubbles: result };
+  const packed: GuestbookLayout = { width, height, bubbles: result };
+  layoutPriorityIds.set(packed, priorityNote?.id ?? null);
+  return packed;
 }

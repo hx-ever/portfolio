@@ -270,5 +270,46 @@ export function sanitizeMessage(raw: unknown): SanitizeMessageResult {
   return { ok: true, value: cleaned };
 }
 
+export type SanitizeSignatureResult =
+  | { ok: true; value: string | null }
+  | { ok: false; reason: "invalid" | "too_long" };
+
+/**
+ * Sanitize an optional public signature (up to 40 Unicode code points).
+ * Undefined/null or blank inputs resolve to `{ ok: true, value: null }`.
+ */
+export function sanitizeSignature(raw: unknown): SanitizeSignatureResult {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof raw !== "string") {
+    return { ok: false, reason: "invalid" };
+  }
+
+  const cleaned = raw
+    // Strip ASCII control chars except \t (0x09), \n (0x0A), and \r (0x0D)
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+    // Strip Unicode bidirectional override / isolate / directional marks
+    .replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "")
+    // Strip invisible spacing/BOM chars that have no legitimate display role
+    .replace(/[\u200B\u2060\uFEFF]+/g, "")
+    // Collapse repeated ZWNJ/ZWJ runs to a single character (preserves emoji ZWJ)
+    .replace(/([\u200C\u200D]){2,}/g, "$1")
+    // Collapse whitespace and newlines to single spaces and trim
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const visible = cleaned.replace(/[\u200C\u200D\s]/g, "");
+  if (visible.length === 0) {
+    return { ok: true, value: null };
+  }
+
+  if ([...cleaned].length > 40) {
+    return { ok: false, reason: "too_long" };
+  }
+
+  return { ok: true, value: cleaned };
+}
+
 export const ANALYTICS_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 export const ANALYTICS_PATH_RE = /^\/[a-zA-Z0-9/_-]{0,127}$/;

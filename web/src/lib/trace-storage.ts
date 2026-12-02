@@ -8,12 +8,14 @@ export type TraceShape = "round";
 export interface TraceMark {
   id: string;
   message: string;
+  signature?: string;
   createdAt: string;
   updatedAt?: string;
 }
 
 interface StoredTraceRecord {
   message: string;
+  signature?: string;
   shape: TraceShape;
   createdAt: string;
   updatedAt?: string;
@@ -75,6 +77,9 @@ function toPublicMark(id: string, record: StoredTraceRecord): TraceMark {
     message: record.message,
     createdAt: record.createdAt,
   };
+  if (typeof record.signature === "string" && record.signature.length > 0) {
+    mark.signature = record.signature;
+  }
   if (record.updatedAt) {
     mark.updatedAt = record.updatedAt;
   }
@@ -85,6 +90,7 @@ const readScript = `
 local limit = tonumber(ARGV[1])
 local deviceId = ARGV[2]
 local keyHash = ARGV[3]
+local sharedMarkId = ARGV[4]
 
 local ownMarkId = false
 if deviceId ~= "" then
@@ -103,6 +109,7 @@ end
 local ids = redis.call("ZREVRANGE", KEYS[1], 0, limit - 1)
 local rows = {}
 local ownIncluded = false
+local sharedIncluded = false
 for i = 1, #ids do
   local id = ids[i]
   local raw = redis.call("HGET", KEYS[2], id)
@@ -111,47 +118,112 @@ for i = 1, #ids do
     if ownMarkId and id == ownMarkId then
       ownIncluded = true
     end
+    if sharedMarkId ~= "" and id == sharedMarkId then
+      sharedIncluded = true
+    end
   end
 end
 
 if ownMarkId and not ownIncluded and limit > 0 then
   local ownRaw = redis.call("HGET", KEYS[2], ownMarkId)
   if ownRaw then
-    if #rows >= limit then
-      rows[#rows] = {ownMarkId, ownRaw}
-    else
+    if #rows < limit then
       rows[#rows + 1] = {ownMarkId, ownRaw}
+    else
+      local replaced = false
+      for i = #rows, 1, -1 do
+        if sharedMarkId == "" or rows[i][1] ~= sharedMarkId then
+          rows[i] = {ownMarkId, ownRaw}
+          replaced = true
+          break
+        end
+      end
+      if not replaced then
+        rows[#rows] = {ownMarkId, ownRaw}
+        if sharedMarkId ~= "" then
+          sharedIncluded = false
+        end
+      end
+    end
+    if sharedMarkId ~= "" and ownMarkId == sharedMarkId then
+      sharedIncluded = true
     end
   end
 end
 
-return {ownMarkId or "", rows}
+local sharedRaw = false
+if sharedMarkId ~= "" then
+  local fetched = redis.call("HGET", KEYS[2], sharedMarkId)
+  if fetched then
+    sharedRaw = fetched
+    if not sharedIncluded and limit > 0 then
+      if #rows < limit then
+        rows[#rows + 1] = {sharedMarkId, fetched}
+      else
+        local replaced = false
+        for i = #rows, 1, -1 do
+          if not ownMarkId or rows[i][1] ~= ownMarkId then
+            rows[i] = {sharedMarkId, fetched}
+            replaced = true
+            break
+          end
+        end
+        if not replaced then
+          rows[#rows] = {sharedMarkId, fetched}
+        end
+      end
+    end
+  end
+end
+
+return {ownMarkId or "", rows, sharedRaw or ""}
 `;
 
-type ReadScriptResult = [ownMarkId: string, rows: Array<[id: string, raw: unknown]>];
+type ReadScriptResult = [
+  ownMarkId: string,
+  rows: Array<[id: string, raw: unknown]>,
+  sharedRaw: unknown,
+];
 
 export async function readTraces(params: {
   limit?: number;
   cookieDeviceId?: string | null;
   headerKeyHash?: string | null;
-}): Promise<{ marks: TraceMark[]; ownMarkId: string | null }> {
+  sharedMarkId?: string | null;
+}): Promise<{
+  marks: TraceMark[];
+  ownMarkId: string | null;
+  sharedMark: TraceMark | null;
+}> {
   const limit = params.limit ?? 12;
   await ensureV1Purged();
 
   const redis = getTraceRedis();
-  const [ownMarkIdRaw, rows] = await redis.eval<string[], ReadScriptResult>(
+  const sharedMarkId = params.sharedMarkId ?? "";
+  const [ownMarkIdRaw, rows, sharedRaw] = await redis.eval<string[], ReadScriptResult>(
     readScript,
     [V2_ORDER_KEY, V2_RECORDS_KEY, V2_BY_DEVICE_KEY, V2_BY_KEY_KEY],
-    [String(limit), params.cookieDeviceId ?? "", params.headerKeyHash ?? ""],
+    [
+      String(limit),
+      params.cookieDeviceId ?? "",
+      params.headerKeyHash ?? "",
+      sharedMarkId,
+    ],
   );
 
   const marks = (rows ?? []).map(([id, raw]) =>
     toPublicMark(id, parseStoredRecord(raw)),
   );
 
+  const sharedMark =
+    sharedMarkId && sharedRaw
+      ? toPublicMark(sharedMarkId, parseStoredRecord(sharedRaw))
+      : null;
+
   return {
     marks,
     ownMarkId: ownMarkIdRaw ? String(ownMarkIdRaw) : null,
+    sharedMark,
   };
 }
 
@@ -306,11 +378,12 @@ export async function createTrace(params: {
 }
 
 const editScript = `
-local targetId = ARGV[1]
-local message = ARGV[2]
-local cookieDeviceId = ARGV[3]
-local keyHash = ARGV[4]
-local updatedAt = ARGV[5]
+local mode = ARGV[1]
+local targetId = ARGV[2]
+local value = ARGV[3]
+local cookieDeviceId = ARGV[4]
+local keyHash = ARGV[5]
+local updatedAt = ARGV[6]
 
 local count = tonumber(redis.call("GET", KEYS[4]) or "0")
 if count >= 20 then
@@ -375,7 +448,15 @@ if not (ownsByDevice or ownsByKey) then
   return {"forbidden"}
 end
 
-rec.message = message
+if mode == "signature" then
+  if value ~= "" then
+    rec.signature = value
+  else
+    rec.signature = nil
+  end
+else
+  rec.message = value
+end
 rec.updatedAt = updatedAt
 redis.call("HSET", KEYS[1], ownedMarkId, cjson.encode(rec))
 
@@ -384,7 +465,8 @@ if ownsByKey and cookieDeviceId == "" and effectiveDeviceId ~= "" then
   redis.call("HSET", KEYS[2], effectiveDeviceId, ownedMarkId)
 end
 
-return {"updated", ownedMarkId, effectiveDeviceId, rec.createdAt or updatedAt, updatedAt}
+local sig = type(rec.signature) == "string" and rec.signature or ""
+return {"updated", ownedMarkId, effectiveDeviceId, rec.message or "", rec.createdAt or updatedAt, updatedAt, sig}
 `;
 
 type EditScriptResult =
@@ -395,8 +477,10 @@ type EditScriptResult =
       "updated",
       markId: string,
       deviceId: string,
+      message: string,
       createdAt: string,
       updatedAt: string,
+      signature: string,
     ];
 
 export type EditTraceResult =
@@ -405,9 +489,10 @@ export type EditTraceResult =
   | { status: "not_found" }
   | { status: "updated"; mark: TraceMark; deviceId: string | null };
 
-export async function editTrace(params: {
+async function runTraceUpdate(params: {
+  mode: "message" | "signature";
   targetId?: string;
-  message: string;
+  value: string;
   cookieDeviceId: string | null;
   keyHash: string;
   ipHash: string;
@@ -422,8 +507,9 @@ export async function editTrace(params: {
     editScript,
     [V2_RECORDS_KEY, V2_BY_DEVICE_KEY, V2_BY_KEY_KEY, rateKey],
     [
+      params.mode,
       params.targetId ?? "",
-      params.message,
+      params.value,
       params.cookieDeviceId ?? "",
       params.keyHash,
       updatedAt,
@@ -440,14 +526,53 @@ export async function editTrace(params: {
     return { status: "not_found" };
   }
 
+  const mark: TraceMark = {
+    id: String(result[1]),
+    message: String(result[3]),
+    createdAt: String(result[4]),
+    updatedAt: String(result[5]),
+  };
+  if (result[6]) {
+    mark.signature = String(result[6]);
+  }
+
   return {
     status: "updated",
     deviceId: result[2] ? String(result[2]) : null,
-    mark: {
-      id: String(result[1]),
-      message: params.message,
-      createdAt: String(result[3]),
-      updatedAt: String(result[4]),
-    },
+    mark,
   };
+}
+
+export async function editTrace(params: {
+  targetId?: string;
+  message: string;
+  cookieDeviceId: string | null;
+  keyHash: string;
+  ipHash: string;
+}): Promise<EditTraceResult> {
+  return runTraceUpdate({
+    mode: "message",
+    targetId: params.targetId,
+    value: params.message,
+    cookieDeviceId: params.cookieDeviceId,
+    keyHash: params.keyHash,
+    ipHash: params.ipHash,
+  });
+}
+
+export async function updateTraceSignature(params: {
+  targetId: string;
+  signature: string | null;
+  cookieDeviceId: string | null;
+  keyHash: string;
+  ipHash: string;
+}): Promise<EditTraceResult> {
+  return runTraceUpdate({
+    mode: "signature",
+    targetId: params.targetId,
+    value: params.signature ?? "",
+    cookieDeviceId: params.cookieDeviceId,
+    keyHash: params.keyHash,
+    ipHash: params.ipHash,
+  });
 }

@@ -19,6 +19,7 @@ import styles from "./Guestbook.module.css";
 type Note = {
   id: string;
   message: string;
+  signature?: string;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -26,6 +27,8 @@ type TracesResponse = {
   marks: Note[];
   ownMarkId?: string | null;
   challenge?: string;
+  sharedMark?: Note | null;
+  sharedNoteMissing?: boolean;
 };
 type TraceMutationResponse = {
   mark?: Note;
@@ -34,12 +37,13 @@ type TraceMutationResponse = {
   error?: string;
   code?: string;
 };
-type Feedback = { kind: "validation" | "error" | "success"; text: string };
+type Feedback = { kind: "validation" | "error" | "success" | "info"; text: string };
 type GuestbookProps = {
   stageRef: RefObject<HTMLElement | null>;
   characterBounds: SceneRect | null;
   characterSettled: boolean;
   revealed?: boolean;
+  sharedNoteId?: string | null;
   onInputTick?: () => void;
   onNotePosted?: () => void;
 };
@@ -47,11 +51,15 @@ type GuestbookProps = {
 const NOTE_LIMIT = 12;
 const POLL_INTERVAL = 20_000;
 const MAX_MESSAGE_LENGTH = 180;
+const MAX_SIGNATURE_LENGTH = 40;
 const COMPACT_LONG_WEIGHT = 72;
 const SUCCESS_DISMISS_MS = 4_000;
 const SENT_FEEDBACK_MS = 1_100;
+const COPY_FEEDBACK_MS = 2_000;
+const SHARED_HIGHLIGHT_MS = 2_500;
 const LOAD_ERROR = "Couldn’t load notes. Please try again.";
 const EMPTY_EDIT_MESSAGE = "Your note can’t be empty — notes can be edited, not deleted.";
+const SHARED_MISSING_MESSAGE = "That shared note isn’t available.";
 
 function isLongNote(message: string) {
   let weight = 0;
@@ -65,14 +73,52 @@ function isLongNote(message: string) {
 async function getNotes(
   signal: AbortSignal,
   keyFingerprint?: string,
+  sharedNoteId?: string | null,
 ): Promise<TracesResponse> {
   const headers: Record<string, string> = {};
   if (keyFingerprint) {
     headers["X-Device-Key"] = keyFingerprint;
   }
-  const response = await fetch(`/api/traces?limit=${NOTE_LIMIT}`, { headers, signal });
+  const params = new URLSearchParams({ limit: String(NOTE_LIMIT) });
+  if (sharedNoteId) {
+    params.set("note", sharedNoteId);
+  }
+  const response = await fetch(`/api/traces?${params.toString()}`, { headers, signal });
   if (!response.ok) throw new Error(LOAD_ERROR);
   return response.json();
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall back to a temporary textarea when the Clipboard API is blocked.
+    }
+  }
+  if (typeof document === "undefined") return false;
+  const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.top = "-9999px";
+  textarea.style.left = "-9999px";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+  let copied = false;
+  try {
+    copied = document.execCommand("copy");
+  } catch {
+    copied = false;
+  } finally {
+    document.body.removeChild(textarea);
+    activeElement?.focus({ preventScroll: true });
+  }
+  return copied;
 }
 
 // Keep the resting figure's space clear even when WebGL never supplies bounds.
@@ -101,16 +147,26 @@ export default function Guestbook({
   characterBounds,
   characterSettled,
   revealed = true,
+  sharedNoteId = null,
   onInputTick,
   onNotePosted,
 }: GuestbookProps) {
+  const normalizedSharedNoteId = sharedNoteId?.trim() || null;
   const overlay = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const sentTimerRef = useRef<number>(0);
+  const copyTimerRef = useRef<number>(0);
+  const sharedHighlightTimerRef = useRef<number>(0);
   const previousLayout = useRef<GuestbookLayout | undefined>(undefined);
   const liveRead = useRef<AbortController | null>(null);
   const posting = useRef<AbortController | null>(null);
+  const signing = useRef<AbortController | null>(null);
+  const signInputRef = useRef<HTMLInputElement>(null);
+  const signTriggerRef = useRef<HTMLButtonElement>(null);
+  const restoreSignFocusRef = useRef(false);
+  const highlightedSharedKeyRef = useRef<string | null>(null);
+  const missingSharedKeyRef = useRef<string | null>(null);
   const deviceSummaryRef = useRef<Promise<DeviceIdentitySummary | null> | null>(null);
   const challengeRef = useRef<string | null>(null);
   const [marks, setMarks] = useState<Note[]>([]);
@@ -121,6 +177,11 @@ export default function Guestbook({
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [signingOpen, setSigningOpen] = useState(false);
+  const [signatureDraft, setSignatureDraft] = useState("");
+  const [savingSignature, setSavingSignature] = useState(false);
+  const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null);
+  const [highlightedSharedId, setHighlightedSharedId] = useState<string | null>(null);
 
   const clearSent = useCallback(() => {
     window.clearTimeout(sentTimerRef.current);
@@ -140,6 +201,8 @@ export default function Guestbook({
   useEffect(() => {
     return () => {
       window.clearTimeout(sentTimerRef.current);
+      window.clearTimeout(copyTimerRef.current);
+      window.clearTimeout(sharedHighlightTimerRef.current);
     };
   }, []);
 
@@ -159,7 +222,7 @@ export default function Guestbook({
   }, []);
 
   const refresh = useCallback(async () => {
-    if (liveRead.current || posting.current) return;
+    if (liveRead.current || posting.current || signing.current) return;
     const controller = new AbortController();
     liveRead.current = controller;
     const timeout = window.setTimeout(() => controller.abort("timeout"), POLL_INTERVAL);
@@ -170,13 +233,18 @@ export default function Guestbook({
         marks: latest,
         ownMarkId: latestOwnMarkId,
         challenge: latestChallenge,
-      } = await getNotes(controller.signal, summary?.keyFingerprint);
+        sharedMark: latestSharedMark,
+        sharedNoteMissing: latestSharedNoteMissing,
+      } = await getNotes(controller.signal, summary?.keyFingerprint, normalizedSharedNoteId);
       if (!controller.signal.aborted) {
         if (Array.isArray(latest)) {
           setMarks((current) => (
             current.length === latest.length
             && current.every(
-              (note, i) => note.id === latest[i].id && note.message === latest[i].message,
+              (note, i) =>
+                note.id === latest[i].id
+                && note.message === latest[i].message
+                && (note.signature ?? "") === (latest[i].signature ?? ""),
             )
               ? current
               : latest
@@ -191,6 +259,18 @@ export default function Guestbook({
           setOwnMarkId((prev) => (prev && latest.some((note) => note.id === prev) ? prev : null));
           setSavedId((prev) => (prev && latest.some((note) => note.id === prev) ? prev : null));
         }
+        if (normalizedSharedNoteId && latestSharedNoteMissing) {
+          if (missingSharedKeyRef.current !== normalizedSharedNoteId) {
+            missingSharedKeyRef.current = normalizedSharedNoteId;
+            setFeedback((current) =>
+              current?.kind === "error" || current?.kind === "validation"
+                ? current
+                : { kind: "info", text: SHARED_MISSING_MESSAGE },
+            );
+          }
+        } else if (normalizedSharedNoteId && latestSharedMark) {
+          missingSharedKeyRef.current = null;
+        }
         setLiveError(false);
       }
     } catch {
@@ -199,7 +279,7 @@ export default function Guestbook({
       window.clearTimeout(timeout);
       if (liveRead.current === controller) liveRead.current = null;
     }
-  }, [resolveDeviceSummary, syncOwnMarkId]);
+  }, [resolveDeviceSummary, syncOwnMarkId, normalizedSharedNoteId]);
 
   useEffect(() => {
     if (!revealed) return;
@@ -240,12 +320,29 @@ export default function Guestbook({
       liveRead.current?.abort();
       liveRead.current = null;
       posting.current?.abort();
+      signing.current?.abort();
     };
   }, [stageRef, refresh, revealed]);
 
   const notesReady = revealed && characterSettled;
-  // Keep the wider phone layout when a short note follows a long one.
-  const needsWideNotes = marks.slice(0, 3).some(({ message }) => isLongNote(message));
+  const activeOwnId = ownMarkId ?? savedId;
+  const ownMark = marks.find((m) => m.id === activeOwnId) ?? null;
+  // Keep the wider phone layout when a short note follows a long one, or when
+  // the author's bubble needs room for inline signature/copy controls.
+  const needsWideNotes =
+    marks.slice(0, 3).some((note) =>
+      isLongNote(note.signature ? `${note.message} — ${note.signature}` : note.message),
+    )
+    || Boolean(
+      normalizedSharedNoteId
+      && marks.some(
+        (note) =>
+          note.id === normalizedSharedNoteId
+          && isLongNote(note.signature ? `${note.message} — ${note.signature}` : note.message),
+      ),
+    )
+    || Boolean(ownMark)
+    || signingOpen;
   useLayoutEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
@@ -254,6 +351,46 @@ export default function Guestbook({
       delete stage.dataset.guestbookCompactLong;
     };
   }, [stageRef, needsWideNotes]);
+
+  useEffect(() => {
+    if (!normalizedSharedNoteId || !notesReady) return;
+    if (!marks.some((note) => note.id === normalizedSharedNoteId)) return;
+    if (highlightedSharedKeyRef.current === normalizedSharedNoteId) return;
+    highlightedSharedKeyRef.current = normalizedSharedNoteId;
+    const frame = requestAnimationFrame(() => {
+      setHighlightedSharedId(normalizedSharedNoteId);
+      window.clearTimeout(sharedHighlightTimerRef.current);
+      sharedHighlightTimerRef.current = window.setTimeout(() => {
+        sharedHighlightTimerRef.current = 0;
+        setHighlightedSharedId(null);
+      }, SHARED_HIGHLIGHT_MS);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [normalizedSharedNoteId, notesReady, marks]);
+
+  useEffect(() => {
+    if (signingOpen) {
+      const frame = requestAnimationFrame(() => {
+        const field = signInputRef.current;
+        if (!field) return;
+        field.focus({ preventScroll: true });
+        try {
+          const len = field.value.length;
+          field.setSelectionRange(len, len);
+        } catch {
+          // Selection range is optional on non-standard inputs.
+        }
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    if (restoreSignFocusRef.current) {
+      restoreSignFocusRef.current = false;
+      const frame = requestAnimationFrame(() => {
+        signTriggerRef.current?.focus({ preventScroll: true });
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [signingOpen]);
 
   useEffect(() => {
     if (feedback?.kind !== "success") return;
@@ -360,6 +497,7 @@ export default function Guestbook({
         anchor,
         maxNotes: marks.length,
         floor: dockFloor,
+        priorityId: normalizedSharedNoteId ?? activeOwnId ?? undefined,
         previous: previousLayout.current,
       });
       lanes.forEach((lane, index) => {
@@ -385,13 +523,12 @@ export default function Guestbook({
       window.visualViewport?.removeEventListener("resize", measure);
       document.fonts?.removeEventListener("loadingdone", measure);
     };
-  }, [stageRef, marks, characterBounds, notesReady, needsWideNotes]);
-
-  const activeOwnId = ownMarkId ?? savedId;
-  const ownMark = marks.find((m) => m.id === activeOwnId) ?? null;
+  }, [stageRef, marks, characterBounds, notesReady, needsWideNotes, normalizedSharedNoteId, activeOwnId]);
 
   function selectOwnNote(fallbackMessage: string) {
-    if (submitting) return;
+    if (submitting || savingSignature) return;
+    restoreSignFocusRef.current = false;
+    setSigningOpen(false);
     const text = ownMark?.message ?? fallbackMessage;
     setDraft(text);
     if (sent) clearSent();
@@ -407,9 +544,213 @@ export default function Guestbook({
     }
   }
 
+  function openSignForm(currentSignature?: string) {
+    if (submitting || savingSignature) return;
+    restoreSignFocusRef.current = false;
+    setSignatureDraft(currentSignature ?? "");
+    if (feedback?.kind === "validation" || feedback?.kind === "error") {
+      setFeedback(null);
+    }
+    setSigningOpen(true);
+  }
+
+  function closeSignForm(restoreFocus = true) {
+    if (savingSignature) return;
+    restoreSignFocusRef.current = restoreFocus;
+    setSigningOpen(false);
+    if (feedback?.kind === "validation" || feedback?.kind === "error") {
+      setFeedback(null);
+    }
+  }
+
+  async function handleCopyNoteLink(noteId: string) {
+    if (typeof window === "undefined") return;
+    const shareUrl = `${window.location.origin}/?note=${encodeURIComponent(noteId)}`;
+    const copied = await copyTextToClipboard(shareUrl);
+    if (!copied) {
+      setFeedback({ kind: "error", text: "Couldn’t copy note link." });
+      return;
+    }
+    window.clearTimeout(copyTimerRef.current);
+    setCopiedNoteId(noteId);
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = 0;
+      setCopiedNoteId((prev) => (prev === noteId ? null : prev));
+    }, COPY_FEEDBACK_MS);
+  }
+
+  async function saveSignature(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (posting.current || signing.current) return;
+    const targetId = activeOwnId;
+    if (!targetId) return;
+
+    const signature = signatureDraft.trim();
+    const existingSignature = ownMark?.signature ?? "";
+    if (!existingSignature && !signature) {
+      closeSignForm(true);
+      return;
+    }
+    if ([...signature].length > MAX_SIGNATURE_LENGTH) {
+      setFeedback({
+        kind: "validation",
+        text: `Keep your signature to ${MAX_SIGNATURE_LENGTH} characters.`,
+      });
+      signInputRef.current?.focus();
+      return;
+    }
+
+    liveRead.current?.abort();
+    const controller = new AbortController();
+    signing.current = controller;
+    const timeout = window.setTimeout(() => controller.abort("timeout"), POLL_INTERVAL);
+    setSavingSignature(true);
+    setFeedback(null);
+    try {
+      let challenge = challengeRef.current;
+      if (!challenge) {
+        const summary = await resolveDeviceSummary();
+        const latestData = await getNotes(controller.signal, summary?.keyFingerprint, normalizedSharedNoteId);
+        if (Array.isArray(latestData.marks)) {
+          setMarks(latestData.marks);
+        }
+        if (typeof latestData.ownMarkId === "string" && latestData.ownMarkId) {
+          syncOwnMarkId(latestData.ownMarkId);
+        }
+        if (typeof latestData.challenge === "string" && latestData.challenge) {
+          challengeRef.current = latestData.challenge;
+          challenge = latestData.challenge;
+        }
+      }
+      if (!challenge) {
+        throw new Error("Missing challenge");
+      }
+
+      let device: DeviceProofPayload;
+      try {
+        device = await signTraceRequest({
+          action: "sign",
+          challenge,
+          message: signature,
+          targetId,
+        });
+      } catch {
+        setFeedback({
+          kind: "error",
+          text: "Couldn’t verify this device to save your signature.",
+        });
+        return;
+      }
+
+      const response = await fetch("/api/traces", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          id: targetId,
+          signature,
+          challenge,
+          device,
+        }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as TraceMutationResponse | null;
+      if (typeof payload?.challenge === "string" && payload.challenge) {
+        challengeRef.current = payload.challenge;
+      }
+      const errorCode = typeof payload?.code === "string" ? payload.code : "";
+      const errorText = typeof payload?.error === "string" ? payload.error : "";
+
+      if (
+        (response.status === 400 || response.status === 401 || response.status === 403)
+        && (/challenge/i.test(errorCode) || /challenge/i.test(errorText))
+      ) {
+        if (!payload?.challenge) challengeRef.current = null;
+        if (signing.current === controller) signing.current = null;
+        void refresh();
+        setFeedback({
+          kind: "error",
+          text: "Security check refreshed. Please save again.",
+        });
+        return;
+      }
+
+      if (response.status === 403) {
+        if (!payload?.challenge) {
+          if (signing.current === controller) signing.current = null;
+          void refresh();
+        }
+        setFeedback({ kind: "error", text: "You can only sign your own note." });
+        return;
+      }
+
+      if (response.status === 404) {
+        syncOwnMarkId(null);
+        restoreSignFocusRef.current = false;
+        setSigningOpen(false);
+        if (signing.current === controller) signing.current = null;
+        void refresh();
+        setFeedback({
+          kind: "error",
+          text: errorText || "No existing note found for this device.",
+        });
+        return;
+      }
+
+      if (response.status === 429) {
+        if (!payload?.challenge) {
+          if (signing.current === controller) signing.current = null;
+          void refresh();
+        }
+        setFeedback({ kind: "error", text: "Too many updates. Try again shortly." });
+        return;
+      }
+
+      if (!response.ok || !payload?.mark) {
+        if (!payload?.challenge) {
+          if (signing.current === controller) signing.current = null;
+          void refresh();
+        }
+        setFeedback({
+          kind: "error",
+          text: errorText || "Couldn’t save your signature. Please try again.",
+        });
+        return;
+      }
+
+      const { mark } = payload;
+      setMarks((current) =>
+        current.some((note) => note.id === mark.id)
+          ? current.map((note) => (note.id === mark.id ? mark : note))
+          : [mark, ...current].slice(0, NOTE_LIMIT),
+      );
+      if (typeof payload.ownMarkId === "string" && payload.ownMarkId) {
+        syncOwnMarkId(payload.ownMarkId);
+      }
+      setLiveError(false);
+      restoreSignFocusRef.current = true;
+      setSigningOpen(false);
+      setFeedback({
+        kind: "success",
+        text: signature ? "Signature saved." : "Signature removed.",
+      });
+    } catch {
+      if (!controller.signal.aborted || controller.signal.reason === "timeout") {
+        setFeedback({
+          kind: "error",
+          text: "Couldn’t save your signature. Please try again.",
+        });
+      }
+    } finally {
+      window.clearTimeout(timeout);
+      if (signing.current === controller) signing.current = null;
+      setSavingSignature(false);
+    }
+  }
+
   async function postNote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (posting.current) return;
+    if (posting.current || signing.current) return;
     const isEditing = Boolean(activeOwnId);
     const message = draft.trim();
     if (!message) {
@@ -439,7 +780,7 @@ export default function Guestbook({
       let challenge = challengeRef.current;
       if (!challenge) {
         const summary = await resolveDeviceSummary();
-        const latestData = await getNotes(controller.signal, summary?.keyFingerprint);
+        const latestData = await getNotes(controller.signal, summary?.keyFingerprint, normalizedSharedNoteId);
         if (Array.isArray(latestData.marks)) {
           setMarks(latestData.marks);
         }
@@ -544,6 +885,8 @@ export default function Guestbook({
 
       if (response.status === 404 && isEditing) {
         syncOwnMarkId(null);
+        restoreSignFocusRef.current = false;
+        setSigningOpen(false);
         if (posting.current === controller) posting.current = null;
         void refresh();
         setFeedback({
@@ -631,30 +974,129 @@ export default function Guestbook({
       data-ready={notesReady}
       data-compact-long={needsWideNotes}
     >
+      <span className="sr-only" aria-live="polite">
+        {copiedNoteId ? "Note link copied to clipboard." : ""}
+      </span>
       {marks.length > 0 && (
         <ul ref={list} className={styles.list} aria-label="Recent notes">
           {marks.map((note) => {
             const isOwn = activeOwnId !== null && activeOwnId === note.id;
+            const isSharedNote = normalizedSharedNoteId !== null && normalizedSharedNoteId === note.id;
+            const isSharedHighlight = highlightedSharedId !== null && highlightedSharedId === note.id;
             return (
               <li
                 key={note.id}
                 className={styles.lane}
                 data-own={isOwn}
+                data-shared={isSharedNote ? "true" : undefined}
                 data-long-token={/[!-~]{48}/.test(note.message)}
               >
                 {isOwn ? (
-                  <button
-                    type="button"
+                  <div
                     className={styles.bubble}
                     data-own="true"
-                    tabIndex={revealed ? undefined : -1}
-                    aria-label={`Edit your note: ${note.message}`}
-                    onClick={() => selectOwnNote(note.message)}
+                    data-shared-highlight={isSharedHighlight ? "true" : undefined}
+                    data-signing={signingOpen ? "true" : undefined}
                   >
-                    {note.message}
-                  </button>
+                    <button
+                      type="button"
+                      className={styles.messageButton}
+                      tabIndex={revealed ? undefined : -1}
+                      aria-label={`Edit your note: ${note.message}`}
+                      onClick={() => selectOwnNote(note.message)}
+                    >
+                      {note.message}
+                    </button>
+                    {note.signature ? (
+                      <p className={styles.signature}>{`— ${note.signature}`}</p>
+                    ) : null}
+                    {signingOpen ? (
+                      <form
+                        className={styles.signForm}
+                        onSubmit={saveSignature}
+                        onKeyDown={(event) => {
+                          if (event.key === "Escape") {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            closeSignForm(true);
+                          }
+                        }}
+                        noValidate
+                      >
+                        <input
+                          ref={signInputRef}
+                          className={styles.signInput}
+                          type="text"
+                          maxLength={MAX_SIGNATURE_LENGTH}
+                          aria-label="Public signature"
+                          placeholder="Your name (optional)"
+                          autoComplete="off"
+                          tabIndex={revealed ? undefined : -1}
+                          aria-describedby={feedback ? "guestbook-feedback" : undefined}
+                          aria-invalid={feedback?.kind === "validation"}
+                          readOnly={savingSignature}
+                          value={signatureDraft}
+                          onChange={(event) => {
+                            setSignatureDraft(event.target.value);
+                            if (feedback?.kind === "validation" || feedback?.kind === "error") {
+                              setFeedback(null);
+                            }
+                          }}
+                        />
+                        <div className={styles.signButtons}>
+                          <button
+                            type="submit"
+                            className={styles.signSave}
+                            disabled={savingSignature}
+                            tabIndex={revealed ? undefined : -1}
+                          >
+                            {savingSignature ? "Saving…" : "Save"}
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.signCancel}
+                            disabled={savingSignature}
+                            tabIndex={revealed ? undefined : -1}
+                            onClick={() => closeSignForm(true)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    ) : null}
+                    <div className={styles.actions}>
+                      {!signingOpen ? (
+                        <button
+                          ref={signTriggerRef}
+                          type="button"
+                          className={styles.actionButton}
+                          tabIndex={revealed ? undefined : -1}
+                          onClick={() => openSignForm(note.signature)}
+                        >
+                          {note.signature ? "Edit signature" : "Sign your note"}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className={styles.actionButton}
+                        data-copied={copiedNoteId === note.id ? "true" : undefined}
+                        tabIndex={revealed ? undefined : -1}
+                        onClick={() => void handleCopyNoteLink(note.id)}
+                      >
+                        {copiedNoteId === note.id ? "Link copied" : "Copy note link"}
+                      </button>
+                    </div>
+                  </div>
                 ) : (
-                  <p className={styles.bubble}>{note.message}</p>
+                  <div
+                    className={styles.bubble}
+                    data-shared-highlight={isSharedHighlight ? "true" : undefined}
+                  >
+                    <p className={styles.message}>{note.message}</p>
+                    {note.signature ? (
+                      <p className={styles.signature}>{`— ${note.signature}`}</p>
+                    ) : null}
+                  </div>
                 )}
               </li>
             );
@@ -669,6 +1111,7 @@ export default function Guestbook({
           aria-live="polite"
           data-error={feedback?.kind === "error" || feedback?.kind === "validation"}
           data-success={feedback?.kind === "success"}
+          data-info={feedback?.kind === "info"}
         >
           {feedback?.text ?? (liveError ? (
             <button

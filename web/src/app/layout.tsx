@@ -107,8 +107,12 @@ export default function RootLayout({
           <EasterEggs />
           {children}
         </LandingMaskProvider>
-        <SpeedInsights />
-        <Analytics />
+        {process.env.VERCEL === "1" && (
+          <>
+            <SpeedInsights />
+            <Analytics />
+          </>
+        )}
       </body>
     </html>
   );

@@ -370,6 +370,10 @@ class ProceduralLandingAudio implements LandingAudioController {
       return Promise.resolve(true);
     }
 
+    if (!this.gestureTurnActive && navigator.userActivation?.hasBeenActive === false) {
+      return Promise.resolve(false);
+    }
+
     if (this.currentTurnUnlock) {
       return this.currentTurnUnlock;
     }

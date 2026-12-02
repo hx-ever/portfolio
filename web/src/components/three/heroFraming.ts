@@ -87,8 +87,9 @@ export function fitHeroFrame(
   const dockTop =
     dockBox && dockBox.width > 0 && dockBox.height > 0
       ? dockBox.top - stageBox.top + keyboardInset
-      : stageBox.height - 90 + keyboardInset;
-  const ctaBox = resolvedCta?.getBoundingClientRect();
+      : stageBox.height - (openStage ? 156 : 90) + keyboardInset;
+  const ctaHidden = resolvedCta ? getComputedStyle(resolvedCta).visibility === "hidden" : false;
+  const ctaBox = ctaHidden ? undefined : resolvedCta?.getBoundingClientRect();
   const ctaTop =
     ctaBox && ctaBox.width > 0 && ctaBox.height > 0
       ? ctaBox.top - stageBox.top

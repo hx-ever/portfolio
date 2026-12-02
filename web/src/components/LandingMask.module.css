@@ -1,9 +1,9 @@
 .mask {
   --hero-stacked: 0;
-  --guestbook-dock-offset: 0px;
-  --guestbook-feedback-offset: 78px;
-  --mask-glow-x: 50%;
-  --mask-glow-y: 48%;
+  --landing-bottom: clamp(12px, 2.5svh, 32px);
+  --landing-cta-height: 54px;
+  --landing-stack-gap: 16px;
+  --guestbook-dock-offset: calc(var(--landing-cta-height) + var(--landing-stack-gap));
   position: fixed;
   inset: 0;
   z-index: var(--z-landing-mask, 200);
@@ -38,24 +38,29 @@
 
 /* Deep obsidian ambient copper lighting — shifts from focused intro glow to stage aura */
 .glow {
+  --mask-glow-x: 50%;
+  --mask-glow-y: 48%;
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(640px 440px at var(--mask-glow-x) var(--mask-glow-y), rgba(var(--signature-rgb), 0.14), transparent 68%),
     radial-gradient(560px 460px at 8% 96%, rgba(var(--signature-rgb), 0.09), transparent 64%),
     radial-gradient(520px 420px at 94% 10%, rgba(var(--signature-rgb), 0.06), transparent 62%);
   opacity: 0.72;
-  transform: scale(0.94);
-  transition:
-    opacity 900ms var(--ease-glide),
-    transform 900ms var(--ease-glide);
+  transition: opacity 900ms var(--ease-glide);
+}
+
+.glow::before {
+  content: "";
+  position: absolute;
+  inset: -15%;
+  background: radial-gradient(640px 440px at 50% 50%, rgba(var(--signature-rgb), 0.14), transparent 68%);
+  transform: translate3d(calc(var(--mask-glow-x) - 50%), calc(var(--mask-glow-y) - 50%), 0);
 }
 
 .mask[data-stage="true"] .glow {
   opacity: 1;
-  transform: scale(1);
 }
 
 /* Subtle architectural vignette for Apple keynote depth */
@@ -74,18 +79,19 @@
   z-index: 4;
   pointer-events: none;
   opacity: 1;
-  filter: blur(0px);
   transform: scale(1);
   transition:
-    opacity 620ms var(--ease-glide),
-    filter 620ms var(--ease-glide),
-    transform 620ms var(--ease-glide);
+    opacity 680ms var(--ease-glide),
+    transform 680ms var(--ease-glide);
 }
 
 .typeViewport[data-dissolving="true"] {
   opacity: 0;
-  filter: blur(12px);
-  transform: scale(0.92);
+  transform: scale(0.94);
+}
+
+.typeViewport[data-dissolving="true"] .cameraRig {
+  filter: blur(14px);
 }
 
 /* The first server-rendered frame shows the caret at the tracking origin. */
@@ -108,14 +114,32 @@
   left: 0;
   transform-origin: 0 0;
   will-change: transform;
+  filter: blur(0);
+  transition: filter 680ms var(--ease-glide);
   opacity: 0;
 }
 
 .typeBlock {
+  display: grid;
+  padding: 24px 36px;
+}
+
+.typeGhost,
+.typeLive {
+  grid-area: 1 / 1;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: 24px 36px;
+}
+
+.typeLive {
+  contain: size;
+}
+
+.typeGhost {
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
 }
 
 .line0,
@@ -140,11 +164,11 @@
 .line2 {
   display: inline-flex;
   align-items: center;
-  gap: 20px;
+  gap: 18px;
   min-height: 1.32em;
   margin-top: clamp(16px, 2.4vw, 34px);
   font-family: var(--font-body), "Instrument Sans", sans-serif;
-  font-size: clamp(24px, 2.9vw, 38px);
+  font-size: clamp(18px, 2.5vw, 34px);
   font-weight: 600;
   letter-spacing: -0.012em;
   white-space: nowrap;
@@ -177,7 +201,10 @@
 .char {
   display: inline-block;
   white-space: pre;
-  animation: charIn 190ms var(--ease-glide) both;
+}
+
+.typeLive .char {
+  animation: charIn 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .taglineChar {
@@ -188,11 +215,13 @@
 @keyframes charIn {
   from {
     opacity: 0;
-    transform: translateY(3px);
+    transform: translateY(5px) scale(0.985);
+    filter: blur(2.5px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
+    filter: blur(0px);
   }
 }
 
@@ -369,20 +398,15 @@
   flex-shrink: 0;
 }
 
-/* Step 3: "View work →" CTA anchor (dead-center primary axis directly above bottom input bar) */
+/* Step 3: "View work →" CTA anchor (dead-center at very bottom, below the pill input bar) */
 .ctaAnchor {
-  --dock-gap: clamp(12px, 2.5svh, 32px);
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(max(var(--dock-gap, clamp(12px, 2.5svh, 32px)), env(safe-area-inset-bottom)) + 70px);
+  bottom: max(var(--landing-bottom), env(safe-area-inset-bottom));
   z-index: 5;
   pointer-events: none;
   transition: opacity 220ms var(--ease-settle);
-}
-
-.mask:has([data-typing="true"]) {
-  --guestbook-feedback-offset: 0px;
 }
 
 .mask:has([data-typing="true"]) .ctaAnchor {
@@ -398,7 +422,7 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  min-height: 54px;
+  min-height: var(--landing-cta-height);
   padding: 0 28px;
   border-radius: 9999px;
   font-family: var(--font-mono), monospace;
@@ -532,53 +556,39 @@
   }
 
   .line2 {
-    gap: 14px;
+    gap: 12px;
     margin-top: 14px;
-    font-size: clamp(20px, 5.2vw, 30px);
+    font-size: clamp(15px, 4.1vw, 24px);
   }
 
   .taglineBar {
-    width: 30px;
-    height: 3.5px;
+    width: clamp(22px, 6vw, 32px);
+    height: 3px;
   }
 }
 
-/* Compact viewports: keep centered dock at very bottom, CTA directly above it */
+/* Compact viewports: keep CTA at very bottom, pill dock lifted directly above it */
 @media (max-width: 860px) {
   .mask {
-    --guestbook-dock-offset: 0px;
-    --guestbook-feedback-offset: 68px;
-  }
-
-  .ctaAnchor {
-    left: 50%;
-    transform: translateX(-50%);
-    bottom: calc(max(var(--dock-gap, clamp(12px, 2.5svh, 32px)), env(safe-area-inset-bottom)) + 68px);
+    --landing-bottom: 12px;
+    --landing-cta-height: 48px;
   }
 
   .viewWork {
-    min-height: 48px;
     padding: 0 24px;
     font-size: 12px;
   }
 }
 
-/* Short landscape: tighter vertical rhythm so hxever, CTA, and dock stack cleanly without overlap */
+/* Short landscape: tighter vertical rhythm so hxever, dock, and CTA stack cleanly without overlap */
 @media (orientation: landscape) and (max-height: 550px) {
   .mask {
-    --guestbook-dock-offset: 0px;
-    --guestbook-feedback-offset: 60px;
-  }
-
-  .ctaAnchor {
-    --dock-gap: 6px;
-    left: 50%;
-    transform: translateX(-50%);
-    bottom: calc(max(6px, env(safe-area-inset-bottom)) + 58px);
+    --landing-bottom: 6px;
+    --landing-cta-height: 42px;
+    --landing-stack-gap: 10px;
   }
 
   .viewWork {
-    min-height: 42px;
     padding: 0 20px;
     font-size: 11.5px;
   }
@@ -609,10 +619,12 @@
     display: none;
   }
 
-  .char,
+  .typeLive .char,
   .soundPulse::after,
   .viewWork[data-visible="true"]::after {
     animation: none;
+    filter: none;
+    transform: none;
   }
 
   .viewWork {

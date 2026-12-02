@@ -29,7 +29,7 @@ const cameraPosition: [number, number, number] = [0, 0.15, 4.6];
 
 const LINE_0 = "Hi, I am";
 const LINE_1 = "Hsu Hsin-Wei.";
-const LINE_2 = "Design Engineer";
+const LINE_2 = "Let's design and engineer";
 const TOTAL_CHARS = LINE_0.length + LINE_1.length + LINE_2.length;
 
 type LandingPhase = "typing" | "dissolving" | "stage" | "cta";
@@ -57,12 +57,39 @@ const INITIAL_AUDIO_STATE: LandingAudioState = {
 };
 
 function charDelayMs(char: string, lineIndex: 0 | 1 | 2): number {
-  const base = lineIndex === 0 ? 82 : lineIndex === 1 ? 90 : 74;
+  const base = lineIndex === 0 ? 80 : lineIndex === 1 ? 88 : 66;
   if (char === ",") return base + 220;
   if (char === ".") return base + 280;
   if (char === "-") return base + 65;
-  if (char === " ") return base + 38;
+  if (char === " ") return base + 34;
   return base;
+}
+
+function stepCriticalSpring(
+  current: number,
+  velocity: number,
+  target: number,
+  omega: number,
+  dt: number,
+): [number, number] {
+  const delta = current - target;
+  const temp = velocity + omega * delta;
+  const decay = Math.exp(-omega * dt);
+  const nextValue = target + (delta + temp * dt) * decay;
+  const nextVelocity = (velocity - temp * omega * dt) * decay;
+  return [nextValue, nextVelocity];
+}
+
+function renderTitleCharacters(text: string, gradient = false) {
+  return Array.from(text, (character, index) => (
+    <span
+      key={index}
+      className={gradient ? `${styles.char} ${styles.taglineChar}` : styles.char}
+      style={gradient ? { "--char-pct": `${(index / (LINE_2.length - 1)) * 100}%` } as CSSProperties : undefined}
+    >
+      {character}
+    </span>
+  ));
 }
 
 class MascotBoundary extends Component<
@@ -94,9 +121,11 @@ function LandingMaskStage({
   finishDrop: () => void;
 }) {
   const stageRef = useRef<HTMLElement>(null);
+  const glowRef = useRef<HTMLDivElement>(null);
   const characterLayerRef = useRef<HTMLDivElement>(null);
   const cameraRigRef = useRef<HTMLDivElement>(null);
   const typeBlockRef = useRef<HTMLDivElement>(null);
+  const typeLiveRef = useRef<HTMLDivElement>(null);
   const line0Ref = useRef<HTMLDivElement>(null);
   const line1Ref = useRef<HTMLDivElement>(null);
   const line2Ref = useRef<HTMLDivElement>(null);
@@ -108,9 +137,11 @@ function LandingMaskStage({
 
   const [phase, setPhase] = useState<LandingPhase>("typing");
   const [progress, setProgress] = useState<TypeProgress>(INITIAL_PROGRESS);
-  const [canMountModel, setCanMountModel] = useState(false);
+  const [canMountModel, setCanMountModel] = useState<boolean | null>(null);
   const [placement, setPlacement] = useState<CharacterPlacement | null>(null);
   const [audioState, setAudioState] = useState<LandingAudioState>(INITIAL_AUDIO_STATE);
+  const showTypewriter = phase === "typing" || phase === "dissolving";
+  const prepareStage = progress.done || !showTypewriter;
 
   const phaseRef = useRef<LandingPhase>(phase);
   const progressRef = useRef<TypeProgress>(progress);
@@ -150,17 +181,24 @@ function LandingMaskStage({
     };
   }, []);
 
-  // Preload & mount hxever after initial paint so the typewriter starts at 0ms.
+  // Fetch the asset during the title hold, then initialize WebGL once typing has dissolved.
   useEffect(() => {
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        if (!supportsWebGL()) return;
-        preload(MASCOT_MODEL_URL, { as: "fetch", crossOrigin: "anonymous", fetchPriority: "low" });
-        setCanMountModel(true);
-      });
+    if (prepareStage) {
+      preload(MASCOT_MODEL_URL, { as: "fetch", crossOrigin: "anonymous", fetchPriority: "low" });
+    }
+  }, [prepareStage]);
+
+  useEffect(() => {
+    if (showTypewriter) return;
+    const frame = requestAnimationFrame(() => {
+      if (!supportsWebGL()) {
+        setCanMountModel(false);
+        return;
+      }
+      setCanMountModel(true);
     });
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [showTypewriter]);
 
   // Handle WebGL context loss gracefully.
   useEffect(() => {
@@ -244,7 +282,7 @@ function LandingMaskStage({
         return;
       }
 
-      // Finished typing "Design Engineer": balanced hold beat, then silky dissolve -> stage -> CTA.
+      // Finished typing "Let's design and engineer": balanced hold beat, then silky dissolve -> stage -> CTA.
       setNextProgress({ ...progressRef.current, done: true });
 
       scheduleTimer(() => {
@@ -256,12 +294,14 @@ function LandingMaskStage({
           if (cancelled) return;
           audioRef.current?.playStageReveal();
           enterPhase("stage");
-        }, 620);
+        }, 680);
       }, 950);
     };
 
     // Short initial breath so the eye lands calmly on the centered copper caret.
-    scheduleTimer(() => stepCharacter(0, 0), 300);
+    void document.fonts.ready.then(() => {
+      if (!cancelled) scheduleTimer(() => stepCharacter(0, 0), 300);
+    });
 
     return () => {
       cancelled = true;
@@ -274,7 +314,7 @@ function LandingMaskStage({
     if (phase !== "stage") return;
     // Give the figure and notes a beat before the CTA. A slow or unavailable
     // renderer must still leave visitors a way into the portfolio.
-    const delay = canMountModel && !mascotReady ? 1800 : 520;
+    const delay = canMountModel !== false && !mascotReady ? 1800 : 520;
     const timer = window.setTimeout(() => {
       audioRef.current?.playCtaAppear();
       phaseRef.current = "cta";
@@ -283,38 +323,46 @@ function LandingMaskStage({
     return () => window.clearTimeout(timer);
   }, [phase, canMountModel, mascotReady]);
 
-  // Calm cinema-gimbal camera tracking for the zoomed-in typewriter.
-  const showTypewriter = phase === "typing" || phase === "dissolving";
+  // Critically-damped C1-continuous cinema spring camera for the zoomed-in typewriter.
   useEffect(() => {
-    const stageEl = stageRef.current;
-    if (!showTypewriter || prefersReducedMotion()) {
-      stageEl?.style.setProperty("--mask-glow-x", "50%");
-      stageEl?.style.setProperty("--mask-glow-y", "48%");
-      return;
-    }
+    const glow = glowRef.current;
+    if (!showTypewriter || prefersReducedMotion()) return;
 
-    const cam = { x: 0, y: 0, scale: 1, glowX: 50, glowY: 48, initialized: false };
+    const cam = {
+      x: 0,
+      vx: 0,
+      y: 0,
+      vy: 0,
+      scale: 1,
+      vScale: 0,
+      glowX: 50,
+      vGlowX: 0,
+      glowY: 48,
+      vGlowY: 0,
+      initialized: false,
+    };
+    const OMEGA_POS = 5.2;
+    const OMEGA_SCALE = 3.8;
+    const OMEGA_GLOW = 3.2;
     let lastNow = performance.now();
     let rafId = 0;
+    let cancelled = false;
 
     const tick = (now: number) => {
-      const dt = Math.min((now - lastNow) / 1000, 0.05);
+      const dt = Math.min(Math.max((now - lastNow) / 1000, 0), 0.033);
       lastNow = now;
 
       const stage = stageRef.current;
       const rig = cameraRigRef.current;
       const block = typeBlockRef.current;
+      const live = typeLiveRef.current;
       const caret = caretRef.current;
 
-      if (stage && rig && block) {
-        const stageRect = stage.getBoundingClientRect();
-        const rigRect = rig.getBoundingClientRect();
-        const blockRect = block.getBoundingClientRect();
-        const vw = stageRect.width;
-        const vh = stageRect.height;
+      if (stage && rig && block && live) {
+        const vw = stage.clientWidth;
+        const vh = stage.clientHeight;
 
         if (vw > 0 && vh > 0) {
-          const currentScale = cam.initialized ? cam.scale : 1;
           const prog = progressRef.current;
           const curPhase = phaseRef.current;
 
@@ -325,17 +373,19 @@ function LandingMaskStage({
           let localFocusX: number;
           let localFocusY: number;
 
-          const blockLocalX = (blockRect.left - rigRect.left) / currentScale;
-          const blockLocalY = (blockRect.top - rigRect.top) / currentScale;
-          const blockLocalW = blockRect.width / currentScale;
-          const blockLocalH = blockRect.height / currentScale;
-          const blockCenterX = blockLocalX + blockLocalW / 2;
-          const blockCenterY = blockLocalY + blockLocalH / 2;
+          const blockWidth = block.offsetWidth;
+          const blockHeight = block.offsetHeight;
+          const blockCenterX = blockWidth / 2;
+          const blockCenterY = blockHeight / 2;
+          const firstLine = line0Ref.current;
+          const leftEdge = firstLine?.offsetLeft ?? 0;
+          const focusRight = prog.activeLine === 0 && firstLine
+            ? leftEdge + firstLine.offsetWidth
+            : blockWidth - leftEdge;
 
           if (!prog.done && caret) {
-            const caretRect = caret.getBoundingClientRect();
-            const caretLocalX = (caretRect.left + caretRect.width / 2 - rigRect.left) / currentScale;
-            const caretLocalY = (caretRect.top + caretRect.height / 2 - rigRect.top) / currentScale;
+            const caretLocalX = caret.offsetLeft + caret.offsetWidth / 2;
+            const caretLocalY = caret.offsetTop + caret.offsetHeight / 2;
 
             const activeLineEl =
               prog.activeLine === 0
@@ -345,48 +395,41 @@ function LandingMaskStage({
                   : line2Ref.current;
 
             if (activeLineEl) {
-              const lineRect = activeLineEl.getBoundingClientRect();
-              const lineLocalX = (lineRect.left - rigRect.left) / currentScale;
-              const lineLocalW = lineRect.width / currentScale;
-              const lineCenterY = (lineRect.top + lineRect.height / 2 - rigRect.top) / currentScale;
-              // Softly blended focal point: 70% line center/lead + 30% live caret to prevent horizontal whipping.
-              const lineLeadX = lineLocalX + Math.max(lineLocalW, blockLocalW * 0.58) * 0.5;
-              const blendedX = lineLeadX * 0.7 + caretLocalX * 0.3;
-              const maxExcursion = Math.max(140, blockLocalW * 0.42);
-              localFocusX = Math.max(
-                blockCenterX - maxExcursion,
-                Math.min(blockCenterX + maxExcursion, blendedX),
-              );
-              localFocusY = lineCenterY;
+              const lineCenterX = activeLineEl.offsetLeft + activeLineEl.offsetWidth / 2;
+              const follow = Math.min(0.65, prog.line0 / 5);
+              localFocusX = lineCenterX * follow + caretLocalX * (1 - follow);
+              localFocusY = activeLineEl.offsetTop + activeLineEl.offsetHeight / 2;
             } else {
               localFocusX = caretLocalX;
               localFocusY = caretLocalY;
             }
 
-            // Continuous progressive zoom-out across total typing progress (0..1).
+            // Smooth cosine-eased progressive zoom-out across total typing progress (0..1).
             const typedTotal = prog.line0 + prog.line1 + prog.line2;
             const u = Math.min(1, typedTotal / TOTAL_CHARS);
-            const easedU = u * 0.65 + u * (2 - u) * 0.35;
+            const easedU = 0.5 - 0.5 * Math.cos(Math.PI * u);
             const startScale = isDesktop ? 1.06 : isTablet ? 0.98 : 0.9;
             const endScale = isDesktop ? 0.74 : isTablet ? 0.7 : 0.65;
             const curveScale = startScale + (endScale - startScale) * easedU;
-            const softFitW = blockLocalW > 0 ? Math.max(endScale, (vw - 44) / blockLocalW) : startScale;
-            targetScale = Math.min(curveScale, softFitW);
+            targetScale = Math.min(curveScale, (vw - 24) / blockWidth, (vh - 24) / blockHeight);
           } else {
             // Hold beat & dissolve: smoothly frame the complete 3-line lockup dead-center.
             const baseHold = isDesktop ? 0.68 : isTablet ? 0.66 : 0.62;
-            const maxFitW = blockLocalW > 0 ? (vw - 48) / blockLocalW : baseHold;
-            const maxFitH = blockLocalH > 0 ? (vh - 120) / blockLocalH : baseHold;
-            const holdScale = Math.min(baseHold, maxFitW, maxFitH);
-            targetScale = curPhase === "dissolving" ? holdScale * 0.92 : holdScale;
+            const holdScale = Math.min(baseHold, (vw - 48) / blockWidth, (vh - 48) / blockHeight);
+            targetScale = curPhase === "dissolving" ? holdScale * 0.94 : holdScale;
             localFocusX = blockCenterX;
             localFocusY = blockCenterY;
           }
 
           const focusScreenX = vw * 0.5;
           const focusScreenY = vh * 0.49;
-          const targetX = focusScreenX - localFocusX * targetScale;
-          const targetY = focusScreenY - localFocusY * targetScale;
+          // Look ahead to the end of the line so the live characters have room to grow.
+          const minFocusX = focusRight - (vw - focusScreenX - 12) / targetScale;
+          const maxFocusX = leftEdge + (focusScreenX - 12) / targetScale;
+          const minFocusY = blockHeight - (vh - focusScreenY - 12) / targetScale;
+          const maxFocusY = (focusScreenY - 12) / targetScale;
+          localFocusX = Math.min(maxFocusX, Math.max(minFocusX, localFocusX));
+          localFocusY = Math.min(maxFocusY, Math.max(minFocusY, localFocusY));
 
           const targetGlowX = prog.done
             ? 50
@@ -396,41 +439,52 @@ function LandingMaskStage({
             : 48 + Math.max(-5, Math.min(5, (prog.activeLine - 1) * 3.2));
 
           if (!cam.initialized) {
-            cam.x = targetX;
-            cam.y = targetY;
+            cam.x = localFocusX;
+            cam.vx = 0;
+            cam.y = localFocusY;
+            cam.vy = 0;
             cam.scale = targetScale;
+            cam.vScale = 0;
             cam.glowX = targetGlowX;
+            cam.vGlowX = 0;
             cam.glowY = targetGlowY;
+            cam.vGlowY = 0;
             cam.initialized = true;
             rig.style.opacity = "1";
-          } else {
-            const posK = 1 - Math.exp(-2.8 * dt);
-            const scaleK = 1 - Math.exp(-2.2 * dt);
-            const glowK = 1 - Math.exp(-2.0 * dt);
-            const maxPanStep = Math.max(240, vw * 0.55) * dt;
-            const dx = (targetX - cam.x) * posK;
-            const dy = (targetY - cam.y) * posK;
-            cam.x += Math.max(-maxPanStep, Math.min(maxPanStep, dx));
-            cam.y += Math.max(-maxPanStep, Math.min(maxPanStep, dy));
-            cam.scale += (targetScale - cam.scale) * scaleK;
-            cam.glowX += (targetGlowX - cam.glowX) * glowK;
-            cam.glowY += (targetGlowY - cam.glowY) * glowK;
+          } else if (dt > 0) {
+            [cam.x, cam.vx] = stepCriticalSpring(cam.x, cam.vx, localFocusX, OMEGA_POS, dt);
+            [cam.y, cam.vy] = stepCriticalSpring(cam.y, cam.vy, localFocusY, OMEGA_POS, dt);
+            [cam.scale, cam.vScale] = stepCriticalSpring(cam.scale, cam.vScale, targetScale, OMEGA_SCALE, dt);
+            [cam.glowX, cam.vGlowX] = stepCriticalSpring(cam.glowX, cam.vGlowX, targetGlowX, OMEGA_GLOW, dt);
+            [cam.glowY, cam.vGlowY] = stepCriticalSpring(cam.glowY, cam.vGlowY, targetGlowY, OMEGA_GLOW, dt);
           }
 
-          rig.style.transform = `translate3d(${cam.x.toFixed(2)}px, ${cam.y.toFixed(2)}px, 0) scale(${cam.scale.toFixed(4)})`;
-          stage.style.setProperty("--mask-glow-x", `${cam.glowX.toFixed(2)}%`);
-          stage.style.setProperty("--mask-glow-y", `${cam.glowY.toFixed(2)}%`);
+          const rightEdge = Math.max(...Array.from(
+            live.children as HTMLCollectionOf<HTMLElement>,
+            (line) => line.offsetLeft + line.offsetWidth,
+          ));
+          const translateX = Math.min(
+            vw - cam.scale * rightEdge - 12,
+            Math.max(12 - cam.scale * leftEdge, focusScreenX - cam.x * cam.scale),
+          );
+          const translateY = Math.min(vh - cam.scale * blockHeight - 12, Math.max(12, focusScreenY - cam.y * cam.scale));
+          rig.style.transform = `translate3d(${translateX.toFixed(3)}px, ${translateY.toFixed(3)}px, 0) scale(${cam.scale.toFixed(4)})`;
+          glow?.style.setProperty("--mask-glow-x", `${cam.glowX.toFixed(2)}%`);
+          glow?.style.setProperty("--mask-glow-y", `${cam.glowY.toFixed(2)}%`);
         }
       }
 
       rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
+    void document.fonts.ready.then(() => {
+      if (!cancelled) rafId = requestAnimationFrame(tick);
+    });
     return () => {
+      cancelled = true;
       cancelAnimationFrame(rafId);
-      stageEl?.style.setProperty("--mask-glow-x", "50%");
-      stageEl?.style.setProperty("--mask-glow-y", "48%");
+      glow?.style.removeProperty("--mask-glow-x");
+      glow?.style.removeProperty("--mask-glow-y");
     };
   }, [showTypewriter]);
 
@@ -553,8 +607,8 @@ function LandingMaskStage({
       data-dropping={isDropping}
       onTransitionEnd={handleMaskTransitionEnd}
     >
-      <h1 className="sr-only">Hi, I am Hsu Hsin-Wei. Design Engineer.</h1>
-      <div className={styles.glow} aria-hidden="true" />
+      <h1 className="sr-only">{"Hi, I am Hsu Hsin-Wei. Let's design and engineer."}</h1>
+      <div ref={glowRef} className={styles.glow} aria-hidden="true" />
       <div className={styles.vignette} aria-hidden="true" />
 
       {/* Discreet top-right controls: Skip intro (typing only) + Sound toggle */}
@@ -633,58 +687,42 @@ function LandingMaskStage({
         >
           <div ref={cameraRigRef} className={styles.cameraRig}>
             <div ref={typeBlockRef} className={styles.typeBlock}>
-              <div ref={line0Ref} className={styles.line0}>
-                <span>
-                  {Array.from(typedLine0).map((ch, idx) => (
-                    <span key={idx} className={styles.char}>
-                      {ch}
-                    </span>
-                  ))}
-                </span>
-                {progress.activeLine === 0 && (
-                  <span
-                    ref={caretRef}
-                    className={styles.caret}
-                    data-blinking={isWaitingBeforeFirstChar}
-                    data-done={progress.done}
-                  />
-                )}
-              </div>
-              <div ref={line1Ref} className={styles.line1}>
-                <span>
-                  {Array.from(typedLine1Main).map((ch, idx) => (
-                    <span key={idx} className={styles.char}>
-                      {ch}
-                    </span>
-                  ))}
-                </span>
-                {line1HasDot && <span className={`${styles.char} ${styles.dot}`}>.</span>}
-                {progress.activeLine === 1 && (
-                  <span
-                    ref={caretRef}
-                    className={styles.caret}
-                    data-blinking={false}
-                    data-done={progress.done}
-                  />
-                )}
-              </div>
-              <div ref={line2Ref} className={styles.line2} data-started={progress.activeLine === 2}>
-                <span className={styles.taglineBar} />
-                <span className={styles.taglineGroup}>
-                  <span className={styles.taglineText}>
-                    {Array.from(typedLine2).map((ch, idx) => (
-                      <span
-                        key={idx}
-                        className={`${styles.char} ${styles.taglineChar}`}
-                        style={{
-                          "--char-pct": `${(idx / Math.max(1, LINE_2.length - 1)) * 100}%`,
-                        } as CSSProperties}
-                      >
-                        {ch}
-                      </span>
-                    ))}
+              {/* The full copy reserves each line's final size from the first frame. */}
+              <div className={styles.typeGhost} aria-hidden="true">
+                <div ref={line0Ref} className={styles.line0}>
+                  <span>{renderTitleCharacters(LINE_0)}</span>
+                  <span className={styles.caret} />
+                </div>
+                <div ref={line1Ref} className={styles.line1}>
+                  <span>{renderTitleCharacters(LINE_1.slice(0, -1))}</span>
+                  <span className={`${styles.char} ${styles.dot}`}>.</span>
+                  <span className={styles.caret} />
+                </div>
+                <div ref={line2Ref} className={styles.line2}>
+                  <span className={styles.taglineBar} />
+                  <span className={styles.taglineGroup}>
+                    <span className={styles.taglineText}>{renderTitleCharacters(LINE_2)}</span>
+                    <span className={styles.caret} />
                   </span>
-                  {progress.activeLine === 2 && (
+                </div>
+              </div>
+              {/* Layer 2: live typed characters overlaid on identical grid cell */}
+              <div ref={typeLiveRef} className={styles.typeLive}>
+                <div className={styles.line0}>
+                  <span>{renderTitleCharacters(typedLine0)}</span>
+                  {progress.activeLine === 0 && (
+                    <span
+                      ref={caretRef}
+                      className={styles.caret}
+                      data-blinking={isWaitingBeforeFirstChar}
+                      data-done={progress.done}
+                    />
+                  )}
+                </div>
+                <div className={styles.line1}>
+                  <span>{renderTitleCharacters(typedLine1Main)}</span>
+                  {line1HasDot && <span className={`${styles.char} ${styles.dot}`}>.</span>}
+                  {progress.activeLine === 1 && (
                     <span
                       ref={caretRef}
                       className={styles.caret}
@@ -692,7 +730,23 @@ function LandingMaskStage({
                       data-done={progress.done}
                     />
                   )}
-                </span>
+                </div>
+                <div className={styles.line2} data-started={progress.activeLine === 2}>
+                  <span className={styles.taglineBar} />
+                  <span className={styles.taglineGroup}>
+                    <span className={styles.taglineText}>
+                      {renderTitleCharacters(typedLine2, true)}
+                    </span>
+                    {progress.activeLine === 2 && (
+                      <span
+                        ref={caretRef}
+                        className={styles.caret}
+                        data-blinking={false}
+                        data-done={progress.done}
+                      />
+                    )}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -712,7 +766,7 @@ function LandingMaskStage({
         <div
           ref={characterLayerRef}
           className={styles.characterLayer}
-          data-revealed={stageVisible}
+          data-revealed={stageVisible && mascotReady}
           aria-hidden="true"
         >
           {canMountModel && (

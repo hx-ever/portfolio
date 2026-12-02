@@ -5,12 +5,35 @@ import {
   type CSSProperties, type FormEvent, type RefObject,
 } from "react";
 import {
+  getDeviceSummary,
+  signTraceRequest,
+  type DeviceIdentitySummary,
+  type DeviceProofPayload,
+} from "@/lib/deviceIdentity";
+import {
   packGuestbookScene, sceneHorizontalOverhead,
   type GuestbookLayout, type SceneRect,
 } from "./guestbookLayout";
 import styles from "./Guestbook.module.css";
 
-type Note = { id: string; message: string };
+type Note = {
+  id: string;
+  message: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+type TracesResponse = {
+  marks: Note[];
+  ownMarkId?: string | null;
+  challenge?: string;
+};
+type TraceMutationResponse = {
+  mark?: Note;
+  ownMarkId?: string | null;
+  challenge?: string;
+  error?: string;
+  code?: string;
+};
 type Feedback = { kind: "validation" | "error" | "success"; text: string };
 type GuestbookProps = {
   stageRef: RefObject<HTMLElement | null>;
@@ -27,6 +50,7 @@ const MAX_MESSAGE_LENGTH = 180;
 const COMPACT_LONG_WEIGHT = 72;
 const SUCCESS_DISMISS_MS = 4_000;
 const LOAD_ERROR = "Couldn’t load notes. Please try again.";
+const EMPTY_EDIT_MESSAGE = "Your note can’t be empty — notes can be edited, not deleted.";
 
 function isLongNote(message: string) {
   let weight = 0;
@@ -37,8 +61,15 @@ function isLongNote(message: string) {
   return false;
 }
 
-async function getNotes(signal: AbortSignal): Promise<{ marks: Note[] }> {
-  const response = await fetch(`/api/traces?limit=${NOTE_LIMIT}`, { signal });
+async function getNotes(
+  signal: AbortSignal,
+  keyFingerprint?: string,
+): Promise<TracesResponse> {
+  const headers: Record<string, string> = {};
+  if (keyFingerprint) {
+    headers["X-Device-Key"] = keyFingerprint;
+  }
+  const response = await fetch(`/api/traces?limit=${NOTE_LIMIT}`, { headers, signal });
   if (!response.ok) throw new Error(LOAD_ERROR);
   return response.json();
 }
@@ -78,13 +109,30 @@ export default function Guestbook({
   const previousLayout = useRef<GuestbookLayout | undefined>(undefined);
   const liveRead = useRef<AbortController | null>(null);
   const posting = useRef<AbortController | null>(null);
-  const submission = useRef<{ id: string; message: string } | null>(null);
+  const deviceSummaryRef = useRef<Promise<DeviceIdentitySummary | null> | null>(null);
+  const challengeRef = useRef<string | null>(null);
   const [marks, setMarks] = useState<Note[]>([]);
   const [liveError, setLiveError] = useState(false);
+  const [ownMarkId, setOwnMarkId] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+
+  const syncOwnMarkId = useCallback((nextId: string | null) => {
+    setOwnMarkId(nextId);
+    setSavedId(nextId);
+  }, []);
+
+  const resolveDeviceSummary = useCallback((): Promise<DeviceIdentitySummary | null> => {
+    if (!deviceSummaryRef.current) {
+      deviceSummaryRef.current = getDeviceSummary().catch(() => {
+        deviceSummaryRef.current = null;
+        return null;
+      });
+    }
+    return deviceSummaryRef.current;
+  }, []);
 
   const refresh = useCallback(async () => {
     if (liveRead.current || posting.current) return;
@@ -92,12 +140,33 @@ export default function Guestbook({
     liveRead.current = controller;
     const timeout = window.setTimeout(() => controller.abort("timeout"), POLL_INTERVAL);
     try {
-      const { marks: latest } = await getNotes(controller.signal);
+      const summary = await resolveDeviceSummary();
+      if (controller.signal.aborted) return;
+      const {
+        marks: latest,
+        ownMarkId: latestOwnMarkId,
+        challenge: latestChallenge,
+      } = await getNotes(controller.signal, summary?.keyFingerprint);
       if (!controller.signal.aborted) {
-        setMarks((current) => (
-          current.length === latest.length && current.every((note, i) => note.id === latest[i].id)
-            ? current : latest
-        ));
+        if (Array.isArray(latest)) {
+          setMarks((current) => (
+            current.length === latest.length
+            && current.every(
+              (note, i) => note.id === latest[i].id && note.message === latest[i].message,
+            )
+              ? current
+              : latest
+          ));
+        }
+        if (typeof latestChallenge === "string" && latestChallenge) {
+          challengeRef.current = latestChallenge;
+        }
+        if (typeof latestOwnMarkId === "string" && latestOwnMarkId) {
+          syncOwnMarkId(latestOwnMarkId);
+        } else if (latestOwnMarkId === null && summary?.keyFingerprint && Array.isArray(latest)) {
+          setOwnMarkId((prev) => (prev && latest.some((note) => note.id === prev) ? prev : null));
+          setSavedId((prev) => (prev && latest.some((note) => note.id === prev) ? prev : null));
+        }
         setLiveError(false);
       }
     } catch {
@@ -106,7 +175,7 @@ export default function Guestbook({
       window.clearTimeout(timeout);
       if (liveRead.current === controller) liveRead.current = null;
     }
-  }, []);
+  }, [resolveDeviceSummary, syncOwnMarkId]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -293,14 +362,42 @@ export default function Guestbook({
     };
   }, [stageRef, marks, characterBounds, notesReady, needsWideNotes]);
 
+  const activeOwnId = ownMarkId ?? savedId;
+  const ownMark = marks.find((m) => m.id === activeOwnId) ?? null;
+
+  function selectOwnNote(fallbackMessage: string) {
+    if (submitting) return;
+    const text = ownMark?.message ?? fallbackMessage;
+    setDraft(text);
+    if (feedback) setFeedback(null);
+    const field = input.current;
+    if (field) {
+      field.focus();
+      try {
+        field.setSelectionRange(text.length, text.length);
+      } catch {
+        // Selection range is optional on non-standard inputs.
+      }
+    }
+  }
+
   async function postNote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (posting.current) return;
+    const isEditing = Boolean(activeOwnId);
     const message = draft.trim();
-    if (!message || [...message].length > MAX_MESSAGE_LENGTH) {
+    if (!message) {
       setFeedback({
         kind: "validation",
-        text: message ? `Keep your note to ${MAX_MESSAGE_LENGTH} characters.` : "Write a note before posting.",
+        text: isEditing ? EMPTY_EDIT_MESSAGE : "Write a note before posting.",
+      });
+      input.current?.focus();
+      return;
+    }
+    if ([...message].length > MAX_MESSAGE_LENGTH) {
+      setFeedback({
+        kind: "validation",
+        text: `Keep your note to ${MAX_MESSAGE_LENGTH} characters.`,
       });
       input.current?.focus();
       return;
@@ -312,41 +409,188 @@ export default function Guestbook({
     setSubmitting(true);
     setFeedback(null);
     try {
-      if (submission.current?.message !== message) submission.current = { id: crypto.randomUUID(), message };
+      let challenge = challengeRef.current;
+      if (!challenge) {
+        const summary = await resolveDeviceSummary();
+        const latestData = await getNotes(controller.signal, summary?.keyFingerprint);
+        if (Array.isArray(latestData.marks)) {
+          setMarks(latestData.marks);
+        }
+        if (typeof latestData.ownMarkId === "string" && latestData.ownMarkId) {
+          syncOwnMarkId(latestData.ownMarkId);
+        }
+        if (typeof latestData.challenge === "string" && latestData.challenge) {
+          challengeRef.current = latestData.challenge;
+          challenge = latestData.challenge;
+        }
+      }
+      if (!challenge) {
+        throw new Error("Missing challenge");
+      }
+
+      let device: DeviceProofPayload;
+      try {
+        device = isEditing && activeOwnId
+          ? await signTraceRequest({
+              action: "edit",
+              challenge,
+              message,
+              targetId: activeOwnId,
+            })
+          : await signTraceRequest({
+              action: "create",
+              challenge,
+              message,
+            });
+      } catch {
+        setFeedback({
+          kind: "error",
+          text: isEditing
+            ? "Couldn’t verify this device to update your note."
+            : "Couldn’t verify this device to post your note.",
+        });
+        return;
+      }
+
       const response = await fetch("/api/traces", {
-        method: "POST",
+        method: isEditing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
-        body: JSON.stringify({ message, shape: "round", submissionId: submission.current.id }),
+        body: JSON.stringify(
+          isEditing && activeOwnId
+            ? { id: activeOwnId, message, shape: "round", challenge, device }
+            : { message, shape: "round", challenge, device },
+        ),
       });
+
+      const payload = (await response.json().catch(() => null)) as TraceMutationResponse | null;
+      if (typeof payload?.challenge === "string" && payload.challenge) {
+        challengeRef.current = payload.challenge;
+      }
+      const errorCode = typeof payload?.code === "string" ? payload.code : "";
+      const errorText = typeof payload?.error === "string" ? payload.error : "";
+
+      if (response.status === 409 || errorCode === "DEVICE_ALREADY_COMMENTED") {
+        if (typeof payload?.ownMarkId === "string" && payload.ownMarkId) {
+          syncOwnMarkId(payload.ownMarkId);
+        }
+        if (posting.current === controller) posting.current = null;
+        void refresh();
+        setFeedback({
+          kind: "error",
+          text: "This device already left a note — you can edit it below.",
+        });
+        return;
+      }
+
+      if (
+        (response.status === 400 || response.status === 401 || response.status === 403)
+        && (/challenge/i.test(errorCode) || /challenge/i.test(errorText))
+      ) {
+        if (!payload?.challenge) challengeRef.current = null;
+        if (posting.current === controller) posting.current = null;
+        void refresh();
+        setFeedback({
+          kind: "error",
+          text: "Security check refreshed. Please send again.",
+        });
+        return;
+      }
+
+      if (response.status === 403) {
+        if (!payload?.challenge) {
+          if (posting.current === controller) posting.current = null;
+          void refresh();
+        }
+        setFeedback({ kind: "error", text: "You can only edit your own note." });
+        return;
+      }
+
+      if (response.status === 400 && /empty|deleted/i.test(errorText)) {
+        if (!payload?.challenge) {
+          if (posting.current === controller) posting.current = null;
+          void refresh();
+        }
+        setFeedback({ kind: "validation", text: EMPTY_EDIT_MESSAGE });
+        return;
+      }
+
+      if (response.status === 404 && isEditing) {
+        syncOwnMarkId(null);
+        if (posting.current === controller) posting.current = null;
+        void refresh();
+        setFeedback({
+          kind: "error",
+          text: errorText || "No existing note found for this device. Please post again.",
+        });
+        return;
+      }
+
       if (response.status === 429) {
+        if (!payload?.challenge) {
+          if (posting.current === controller) posting.current = null;
+          void refresh();
+        }
         setFeedback({ kind: "error", text: "Too many notes. Try again shortly." });
         return;
       }
-      if (!response.ok) throw new Error();
-      const { mark }: { mark: Note } = await response.json();
-      setMarks((current) => [mark, ...current.filter((note) => note.id !== mark.id)].slice(0, NOTE_LIMIT));
-      setSavedId(mark.id);
+
+      if (!response.ok || !payload?.mark) {
+        if (!payload?.challenge) {
+          if (posting.current === controller) posting.current = null;
+          void refresh();
+        }
+        setFeedback({
+          kind: "error",
+          text: errorText || (isEditing
+            ? "Couldn’t update your note. Please try again."
+            : "Couldn’t post your note. Please try again."),
+        });
+        return;
+      }
+
+      const { mark } = payload;
+      setMarks((current) => {
+        if (isEditing && current.some((note) => note.id === mark.id)) {
+          return current.map((note) => (note.id === mark.id ? mark : note));
+        }
+        return [mark, ...current.filter((note) => note.id !== mark.id)].slice(0, NOTE_LIMIT);
+      });
+      const resolvedOwnId =
+        typeof payload.ownMarkId === "string" && payload.ownMarkId
+          ? payload.ownMarkId
+          : mark.id;
+      syncOwnMarkId(resolvedOwnId);
       setLiveError(false);
-      submission.current = null;
       setDraft("");
-      setFeedback({ kind: "success", text: "Note posted." });
+      setFeedback({
+        kind: "success",
+        text: isEditing ? "Note updated." : "Note posted.",
+      });
       onNotePosted?.();
       if (window.matchMedia("(pointer: coarse)").matches || overlay.current?.dataset.typing === "true") {
         input.current?.blur();
       }
     } catch {
       if (!controller.signal.aborted || controller.signal.reason === "timeout") {
-        setFeedback({ kind: "error", text: "Couldn’t post your note. Please try again." });
+        setFeedback({
+          kind: "error",
+          text: isEditing
+            ? "Couldn’t update your note. Please try again."
+            : "Couldn’t post your note. Please try again.",
+        });
       }
     } finally {
       window.clearTimeout(timeout);
-      posting.current = null;
+      if (posting.current === controller) posting.current = null;
       setSubmitting(false);
     }
   }
 
   const hasText = draft.trim().length > 0;
+  const sendAriaLabel = activeOwnId
+    ? (submitting ? "Updating your note" : "Update your note")
+    : (submitting ? "Posting guestbook note" : "Post guestbook note");
 
   return (
     <div
@@ -361,17 +605,33 @@ export default function Guestbook({
     >
       {marks.length > 0 && (
         <ul ref={list} className={styles.list} aria-label="Recent notes">
-          {marks.map((note, index) => (
-            <li
-              key={note.id}
-              className={styles.lane}
-              style={{ "--bubble-index": Math.min(index, 8) } as CSSProperties}
-              data-own={savedId === note.id}
-              data-long-token={/[!-~]{48}/.test(note.message)}
-            >
-              <p className={styles.bubble}>{note.message}</p>
-            </li>
-          ))}
+          {marks.map((note, index) => {
+            const isOwn = activeOwnId !== null && activeOwnId === note.id;
+            return (
+              <li
+                key={note.id}
+                className={styles.lane}
+                style={{ "--bubble-index": Math.min(index, 8) } as CSSProperties}
+                data-own={isOwn}
+                data-long-token={/[!-~]{48}/.test(note.message)}
+              >
+                {isOwn ? (
+                  <button
+                    type="button"
+                    className={styles.bubble}
+                    data-own="true"
+                    tabIndex={revealed ? undefined : -1}
+                    aria-label={`Edit your note: ${note.message}`}
+                    onClick={() => selectOwnNote(note.message)}
+                  >
+                    {note.message}
+                  </button>
+                ) : (
+                  <p className={styles.bubble}>{note.message}</p>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       <div id="leave-a-trace" className={styles.dock} data-guestbook-obstacle data-hero-dock data-landing-dock>
@@ -411,7 +671,7 @@ export default function Guestbook({
             tabIndex={revealed ? undefined : -1}
             aria-describedby={feedback ? "guestbook-feedback" : undefined}
             aria-invalid={feedback?.kind === "validation"}
-            placeholder="Leave a note…"
+            placeholder={activeOwnId ? "Edit your note…" : "Leave a note…"}
             value={draft}
             readOnly={submitting}
             onChange={(event) => {
@@ -427,7 +687,7 @@ export default function Guestbook({
             tabIndex={revealed ? undefined : -1}
             aria-busy={submitting}
             data-ready={hasText && !submitting}
-            aria-label={submitting ? "Posting guestbook note" : "Post guestbook note"}
+            aria-label={sendAriaLabel}
           >
             <svg
               className={styles.sendIcon}

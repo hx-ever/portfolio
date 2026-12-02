@@ -41,7 +41,8 @@
   pointer-events: none;
 }
 
-.overlay[data-revealed="false"] .retry {
+.overlay[data-revealed="false"] .retry,
+.overlay[data-revealed="false"] .lane[data-own="true"] .bubble {
   pointer-events: none;
 }
 
@@ -49,27 +50,169 @@
   visibility: visible;
 }
 
+.lane[data-own="true"]:hover,
+.lane[data-own="true"]:focus-within {
+  z-index: 2;
+}
+
 .bubble {
-  --fill: color-mix(in srgb, var(--bg), var(--fg) 9%);
-  --edge: color-mix(in srgb, var(--fg) 10%, transparent);
+  --fill-top: color-mix(in srgb, #222228, var(--fg) 8%);
+  --fill-mid: color-mix(in srgb, #15151a, var(--fg) 4%);
+  --fill-bot: #0b0b0e;
+  --edge: color-mix(in srgb, var(--fg) 14%, transparent);
+  --rim-side: rgb(255 255 255 / 6%);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: block;
   max-width: 100%;
   padding: 10px 14px;
   border: 1px solid var(--edge);
   border-radius: 18px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--fill), var(--fg) 3%), var(--fill));
+  background:
+    linear-gradient(
+      166deg,
+      rgb(255 255 255 / 6%) 0%,
+      rgb(255 255 255 / 1.5%) 38%,
+      rgb(0 0 0 / 22%) 100%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--fill-top) 84%, transparent) 0%,
+      color-mix(in srgb, var(--fill-mid) 90%, transparent) 54%,
+      color-mix(in srgb, var(--fill-bot) 95%, transparent) 100%
+    );
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  backdrop-filter: blur(14px) saturate(145%);
+  box-shadow:
+    0 14px 28px -8px rgb(0 0 0 / 68%),
+    0 4px 10px -2px rgb(0 0 0 / 52%),
+    0 1px 0 rgb(255 255 255 / 5%),
+    inset 0 1px 1px rgb(255 255 255 / 16%),
+    inset 0 0 0 1px var(--rim-side),
+    inset 0 -3px 6px rgb(0 0 0 / 38%);
   color: var(--fg);
+  font: inherit;
   font-size: 0.875rem;
   line-height: 1.42;
   text-align: start;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 42%);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   pointer-events: none;
 }
 
+/* Tactile frosted mineral micro-grain + subtle micro-weave (CSP-safe data URI) */
+.bubble::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='128' height='128' filter='url(%23n)'/%3E%3C/svg%3E"),
+    repeating-linear-gradient(
+      125deg,
+      rgb(255 255 255 / 16%) 0px,
+      rgb(255 255 255 / 16%) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  background-size: 128px 128px, 6px 6px;
+  opacity: 0.14;
+  mix-blend-mode: overlay;
+}
+
+/* Directional studio top-left specular sheen */
+.bubble::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      120% 88% at 16% 0%,
+      rgb(255 255 255 / 12%) 0%,
+      rgb(255 255 255 / 3%) 42%,
+      transparent 72%
+    ),
+    linear-gradient(
+      135deg,
+      rgb(255 255 255 / 7%) 0%,
+      transparent 48%
+    );
+}
+
 .lane[data-own="true"] .bubble {
-  --fill: color-mix(in srgb, var(--bg), var(--signature) 16%);
-  --edge: color-mix(in srgb, var(--signature) 34%, transparent);
+  --fill-top: color-mix(in srgb, #261d17, var(--signature) 24%);
+  --fill-mid: color-mix(in srgb, #181310, var(--signature) 15%);
+  --fill-bot: color-mix(in srgb, #0d0a09, var(--signature) 8%);
+  --edge: color-mix(in srgb, var(--signature) 46%, rgb(255 255 255 / 14%));
+  --rim-side: color-mix(in srgb, var(--signature) 20%, transparent);
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow:
+    0 16px 32px -8px rgb(0 0 0 / 74%),
+    0 5px 12px -2px rgb(0 0 0 / 56%),
+    0 0 20px -4px rgb(var(--signature-rgb) / 24%),
+    0 0 0 1px rgb(var(--signature-rgb) / 14%),
+    inset 0 1px 1px color-mix(in srgb, var(--signature) 44%, rgb(255 255 255 / 38%)),
+    inset 0 0 0 1px var(--rim-side),
+    inset 0 -3px 7px rgb(0 0 0 / 44%);
+  transition:
+    translate 200ms var(--ease-spring),
+    border-color 180ms var(--ease-settle),
+    box-shadow 220ms var(--ease-settle);
+}
+
+.lane[data-own="true"] .bubble::after {
+  background:
+    radial-gradient(
+      125% 92% at 16% 0%,
+      color-mix(in srgb, var(--signature) 24%, transparent) 0%,
+      rgb(255 255 255 / 4%) 44%,
+      transparent 74%
+    ),
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--signature) 14%, rgb(255 255 255 / 8%)) 0%,
+      transparent 52%
+    );
+}
+
+.lane[data-own="true"] .bubble:hover {
+  --edge: color-mix(in srgb, var(--signature) 70%, rgb(255 255 255 / 22%));
+  translate: 0 -2px;
+  box-shadow:
+    0 20px 36px -8px rgb(0 0 0 / 78%),
+    0 7px 16px -3px rgb(0 0 0 / 62%),
+    0 0 26px -3px rgb(var(--signature-rgb) / 36%),
+    0 0 0 1px rgb(var(--signature-rgb) / 26%),
+    inset 0 1px 1px color-mix(in srgb, var(--signature) 56%, rgb(255 255 255 / 48%)),
+    inset 0 0 0 1px color-mix(in srgb, var(--signature) 28%, transparent),
+    inset 0 -3px 7px rgb(0 0 0 / 42%);
+}
+
+.lane[data-own="true"] .bubble:active {
+  translate: 0 0;
+  box-shadow:
+    0 12px 24px -6px rgb(0 0 0 / 72%),
+    0 3px 8px -2px rgb(0 0 0 / 54%),
+    0 0 16px -4px rgb(var(--signature-rgb) / 26%),
+    inset 0 1px 1px color-mix(in srgb, var(--signature) 38%, rgb(255 255 255 / 30%)),
+    inset 0 0 0 1px var(--rim-side),
+    inset 0 -2px 5px rgb(0 0 0 / 46%);
+}
+
+.lane[data-own="true"] .bubble:focus-visible {
+  border-radius: 18px;
+  outline: 2px solid var(--signature);
+  outline-offset: 3px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -336,5 +479,17 @@
     right: auto;
     transform: translateX(-50%);
     width: min(360px, calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .bubble {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: linear-gradient(180deg, var(--fill-top) 0%, var(--fill-mid) 56%, var(--fill-bot) 100%);
+  }
+
+  .bubble::before {
+    opacity: 0.06;
   }
 }

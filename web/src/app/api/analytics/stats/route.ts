@@ -1,5 +1,11 @@
-import { NextResponse } from "next/server";
 import { getRedis } from "@/lib/redis";
+import {
+  ANALYTICS_PATH_RE,
+  allowsSameOrigin,
+  checkRateLimit,
+  getClientIpHash,
+  jsonNoStore,
+} from "@/lib/apiSecurity";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,10 +19,25 @@ export const dynamic = "force-dynamic";
  * sorted-set workaround.
  */
 export async function GET(request: Request) {
+  if (!allowsSameOrigin(request)) {
+    return jsonNoStore({ error: true }, 403);
+  }
+
   const { searchParams } = new URL(request.url);
   const path = searchParams.get("path") ?? "/";
+  if (!ANALYTICS_PATH_RE.test(path)) {
+    return jsonNoStore({ error: true }, 400);
+  }
 
   try {
+    const ipHash = getClientIpHash(request);
+    const rate = await checkRateLimit("analytics-stats", ipHash, 60, 60);
+    if (!rate.allowed) {
+      return jsonNoStore({ error: true }, 429, {
+        "Retry-After": String(rate.retryAfter),
+      });
+    }
+
     const redis = getRedis();
 
     // Count non-expired session keys across the full cursor loop.
@@ -33,12 +54,15 @@ export async function GET(request: Request) {
       redis.get<number>(`pv:page:${encodeURIComponent(path)}`),
     ]);
 
-    return NextResponse.json({
-      online,
-      totalViews: Number(totalViews ?? 0),
-      currentPageViews: Number(currentPageViews ?? 0),
-    });
+    return jsonNoStore(
+      {
+        online,
+        totalViews: Number(totalViews ?? 0),
+        currentPageViews: Number(currentPageViews ?? 0),
+      },
+      200,
+    );
   } catch {
-    return NextResponse.json({ error: true });
+    return jsonNoStore({ error: true }, 200);
   }
 }

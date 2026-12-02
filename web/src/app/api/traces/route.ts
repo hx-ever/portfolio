@@ -1,149 +1,277 @@
-import { createHmac } from "node:crypto";
-import { isIP } from "node:net";
-import { readTraces, writeTrace, type TraceContent } from "@/lib/trace-storage";
+import {
+  allowsSameOrigin,
+  checkRateLimit,
+  getClientIpHash,
+  jsonNoStore,
+  readBoundedJson,
+  sanitizeMessage,
+} from "@/lib/apiSecurity";
+import {
+  buildDeviceCookieHeader,
+  computeHwIpLock,
+  issueChallenge,
+  mintDeviceId,
+  readDeviceIdFromRequest,
+  readHeaderKeyHash,
+  verifyDeviceProof,
+} from "@/lib/deviceAuth";
+import { createTrace, editTrace, readTraces } from "@/lib/trace-storage";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
-const maxBodyBytes = 4096;
-const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MAX_BODY_BYTES = 8192;
+const MARK_ID_RE = /^[0-9a-fA-Z_-]{1,64}$/;
 
-function json(body: object, status = 200, headers?: Record<string, string>) {
-  return Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
-}
-
-function error(message: string, status: number) {
-  return json({ error: message }, status);
+function errorResponse(
+  message: string,
+  status: number,
+  extra?: Record<string, unknown>,
+  headers?: Record<string, string>,
+) {
+  return jsonNoStore({ error: message, ...extra }, status, headers);
 }
 
 export async function GET(request: Request) {
+  if (!allowsSameOrigin(request)) {
+    return errorResponse("Requests must originate from this site.", 403);
+  }
+
   const { searchParams } = new URL(request.url);
-  const date = searchParams.get("date");
-  const cursor = searchParams.get("before");
-  const trace = searchParams.get("trace");
   const limits = searchParams.getAll("limit");
-  if (limits.length > 1 || (limits.length === 1 && !/^(?:[1-9]|1[0-2])$/.test(limits[0]))) {
-    return error("Use a single integer limit from 1 to 12.", 400);
+  if (
+    limits.length > 1 ||
+    (limits.length === 1 && !/^(?:[1-9]|1[0-2])$/.test(limits[0]))
+  ) {
+    return errorResponse("Use a single integer limit from 1 to 12.", 400);
   }
-  const limit = limits.length ? Number(limits[0]) : undefined;
-
-  if (trace !== null && (date !== null || cursor !== null)) {
-    return error("Use trace without date or before.", 400);
-  }
-  if (trace !== null && !/^[0-9a-f]{64}$/.test(trace)) {
-    return error("Trace not found.", 404);
-  }
-
-  let dateEnd: number | null = null;
-  if (date !== null) {
-    const lastMs = Date.parse(`${date}T23:59:59.999Z`);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(lastMs) ||
-        new Date(lastMs).toISOString().slice(0, 10) !== date) {
-      return error("Use a valid UTC date in YYYY-MM-DD format.", 400);
-    }
-    dateEnd = (lastMs + 1) * 1000;
-  }
-
-  const before = cursor === null ? null : Number(cursor);
-  if (cursor !== null && (!/^[1-9]\d{0,15}$/.test(cursor) || !Number.isSafeInteger(before))) {
-    return error("Invalid page cursor.", 400);
-  }
+  const limit = limits.length ? Number(limits[0]) : 12;
 
   try {
-    const page = await readTraces({ dateEnd, before, trace, limit });
-    return page === null ? error("Trace not found.", 404) : json(page);
-  } catch {
-    return error("Trace storage is temporarily unavailable.", 503);
-  }
-}
-
-function allowsOrigin(request: Request) {
-  if (request.headers.get("sec-fetch-site") === "cross-site") return false;
-  const origin = request.headers.get("origin");
-  if (origin === null) return true;
-
-  const url = new URL(request.url);
-  const host = request.headers.get("host") ?? url.host;
-  const protocol = process.env.VERCEL === "1" ? "https:" : url.protocol;
-  return origin === `${protocol}//${host}`;
-}
-
-function rateClient(request: Request) {
-  // Only Vercel can vouch for this header. Unidentified clients share a bucket.
-  const ip = process.env.VERCEL === "1" ? request.headers.get("x-vercel-forwarded-for") : null;
-  const secret = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
-  if (!ip || !isIP(ip) || !secret) return "unidentified";
-  return createHmac("sha256", secret).update(ip).digest("hex");
-}
-
-async function readJson(request: Request): Promise<unknown> {
-  const mediaType = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
-  if (mediaType !== "application/json") return error("Send application/json.", 415);
-  if (Number(request.headers.get("content-length")) > maxBodyBytes) {
-    return error("Request body is too large.", 413);
-  }
-
-  const reader = request.body?.getReader();
-  if (!reader) return error("Send a valid JSON body.", 400);
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let size = 0;
-  let body = "";
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxBodyBytes) {
-        void reader.cancel().catch(() => {});
-        return error("Request body is too large.", 413);
-      }
-      body += decoder.decode(value, { stream: true });
+    const ipHash = getClientIpHash(request);
+    const rate = await checkRateLimit("traces-get", ipHash, 120, 60);
+    if (!rate.allowed) {
+      return errorResponse("Too many requests. Try again shortly.", 429, undefined, {
+        "Retry-After": String(rate.retryAfter),
+      });
     }
-    return JSON.parse(body + decoder.decode());
+
+    const cookieDeviceId = readDeviceIdFromRequest(request);
+    const headerKeyHash = readHeaderKeyHash(request);
+
+    const { marks, ownMarkId } = await readTraces({
+      limit,
+      cookieDeviceId,
+      headerKeyHash,
+    });
+    const challenge = issueChallenge();
+
+    return jsonNoStore({ marks, ownMarkId, challenge }, 200);
   } catch {
-    return error("Send a valid JSON body.", 400);
-  } finally {
-    reader.releaseLock();
+    return errorResponse("Trace storage is temporarily unavailable.", 503);
   }
 }
 
 export async function POST(request: Request) {
-  if (!allowsOrigin(request)) return error("Submit a trace from this site.", 403);
+  if (!allowsSameOrigin(request, { requireOrigin: true })) {
+    return errorResponse("Submit a note from this site.", 403);
+  }
 
-  const input = await readJson(request);
-  if (input instanceof Response) return input;
+  const parsed = await readBoundedJson(request, MAX_BODY_BYTES);
+  if (!parsed.ok) return parsed.response;
+
+  const input = parsed.data;
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    return error("Send a JSON object.", 400);
+    return errorResponse("Send a JSON object.", 400);
   }
 
-  const { message, signature, shape, submissionId } = input as Record<string, unknown>;
-  const trimmedMessage = typeof message === "string" ? message.trim() : "";
-  if (!trimmedMessage || [...trimmedMessage].length > 180) {
-    return error("Message must be 1–180 characters.", 400);
+  const { message, shape, challenge, device } = input as Record<string, unknown>;
+
+  if (shape !== "round") {
+    return errorResponse("Choose a valid note shape.", 400);
   }
-  const trimmedSignature = typeof signature === "string" ? signature.trim() : "";
-  if ((signature !== undefined && typeof signature !== "string") || [...trimmedSignature].length > 32) {
-    return error("Signature must be at most 32 characters.", 400);
-  }
-  if (shape !== "round" && shape !== "square" && shape !== "diamond") {
-    return error("Choose a valid trace shape.", 400);
-  }
-  if (typeof submissionId !== "string" || !uuidV4.test(submissionId)) {
-    return error("Invalid submission ID.", 400);
+  if (typeof message !== "string") {
+    return errorResponse("Message must be 1–180 characters.", 400);
   }
 
-  const content: TraceContent = { message: trimmedMessage, signature: trimmedSignature || null, shape };
+  const sanitized = sanitizeMessage(message);
+  if (!sanitized.ok) {
+    return errorResponse("Message must be 1–180 characters.", 400);
+  }
+
   try {
-    const result = await writeTrace(submissionId.toLowerCase(), content, rateClient(request));
-    if (result.status === "conflict") {
-      return error("This submission ID already belongs to a different trace.", 409);
+    const proof = await verifyDeviceProof({
+      action: "create",
+      challenge,
+      message,
+      device,
+    });
+    if (!proof.ok) {
+      return errorResponse(proof.error, 403, { challenge: issueChallenge() });
     }
+
+    const cookieDeviceId = readDeviceIdFromRequest(request);
+    const newDeviceId = mintDeviceId();
+    const ipHash = getClientIpHash(request);
+    const hwIpLock = computeHwIpLock(proof.coreHardwareHash, ipHash);
+
+    const result = await createTrace({
+      message: sanitized.value,
+      shape: "round",
+      cookieDeviceId,
+      newDeviceId,
+      keyHash: proof.keyHash,
+      hwIpLock,
+      ipHash,
+    });
+
     if (result.status === "limited") {
-      return json({ error: "Too many traces. Try again shortly." }, 429, {
-        "Retry-After": String(Math.max(1, result.seconds)),
+      return errorResponse(
+        "Too many notes submitted. Try again shortly.",
+        429,
+        { challenge: issueChallenge() },
+        { "Retry-After": String(result.seconds) },
+      );
+    }
+
+    if (result.status === "already_commented") {
+      const headers: Record<string, string> = {};
+      if (result.deviceId && !cookieDeviceId) {
+        headers["Set-Cookie"] = buildDeviceCookieHeader(result.deviceId);
+      }
+      return jsonNoStore(
+        {
+          error:
+            "This device has already left a note. You can edit your existing note instead.",
+          code: "DEVICE_ALREADY_COMMENTED",
+          ownMarkId: result.ownMarkId,
+          challenge: issueChallenge(),
+        },
+        409,
+        headers,
+      );
+    }
+
+    const nextChallenge = issueChallenge();
+    return jsonNoStore(
+      {
+        mark: result.mark,
+        ownMarkId: result.mark.id,
+        challenge: nextChallenge,
+      },
+      201,
+      { "Set-Cookie": buildDeviceCookieHeader(result.deviceId) },
+    );
+  } catch {
+    return errorResponse("Trace storage is temporarily unavailable.", 503);
+  }
+}
+
+export async function PUT(request: Request) {
+  if (!allowsSameOrigin(request, { requireOrigin: true })) {
+    return errorResponse("Edit a note from this site.", 403);
+  }
+
+  const parsed = await readBoundedJson(request, MAX_BODY_BYTES);
+  if (!parsed.ok) return parsed.response;
+
+  const input = parsed.data;
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return errorResponse("Send a JSON object.", 400);
+  }
+
+  const { id, message, shape, challenge, device } = input as Record<
+    string,
+    unknown
+  >;
+
+  if (id !== undefined && (typeof id !== "string" || !MARK_ID_RE.test(id))) {
+    return errorResponse("Invalid note identifier.", 400);
+  }
+  if (shape !== "round") {
+    return errorResponse("Choose a valid note shape.", 400);
+  }
+
+  const sanitized = sanitizeMessage(message);
+  if (!sanitized.ok) {
+    if (sanitized.reason === "too_long") {
+      return errorResponse("Message must be 1–180 characters.", 400);
+    }
+    return errorResponse(
+      "Your note can’t be empty — notes can be edited, not deleted.",
+      400,
+    );
+  }
+
+  try {
+    const targetId = typeof id === "string" ? id : undefined;
+    const proof = await verifyDeviceProof({
+      action: "edit",
+      challenge,
+      message: message as string,
+      targetId,
+      device,
+    });
+    if (!proof.ok) {
+      return errorResponse(proof.error, 403, { challenge: issueChallenge() });
+    }
+
+    const cookieDeviceId = readDeviceIdFromRequest(request);
+    const ipHash = getClientIpHash(request);
+
+    const result = await editTrace({
+      targetId,
+      message: sanitized.value,
+      cookieDeviceId,
+      keyHash: proof.keyHash,
+      ipHash,
+    });
+
+    if (result.status === "limited") {
+      return errorResponse(
+        "Too many edits. Try again shortly.",
+        429,
+        { challenge: issueChallenge() },
+        { "Retry-After": String(result.seconds) },
+      );
+    }
+
+    if (result.status === "forbidden") {
+      return errorResponse("You can only edit your own note.", 403, {
+        challenge: issueChallenge(),
       });
     }
-    return json({ mark: result.mark }, result.status === "created" ? 201 : 200);
+
+    if (result.status === "not_found") {
+      return errorResponse("No note found for this device yet.", 404, {
+        challenge: issueChallenge(),
+      });
+    }
+
+    const nextChallenge = issueChallenge();
+    const headers: Record<string, string> = {};
+    if (result.deviceId && !cookieDeviceId) {
+      headers["Set-Cookie"] = buildDeviceCookieHeader(result.deviceId);
+    }
+
+    return jsonNoStore(
+      {
+        mark: result.mark,
+        ownMarkId: result.mark.id,
+        challenge: nextChallenge,
+      },
+      200,
+      headers,
+    );
   } catch {
-    return error("Trace storage is temporarily unavailable.", 503);
+    return errorResponse("Trace storage is temporarily unavailable.", 503);
   }
+}
+
+export async function DELETE() {
+  return jsonNoStore(
+    { error: "Comments cannot be deleted." },
+    405,
+    { Allow: "GET, POST, PUT" },
+  );
 }

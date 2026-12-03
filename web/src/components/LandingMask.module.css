@@ -86,18 +86,6 @@
   pointer-events: none;
 }
 
-.stageArt::after {
-  content: "";
-  position: absolute;
-  right: -8%;
-  bottom: 11%;
-  width: 25%;
-  height: 11%;
-  border-bottom: 3px solid var(--signature);
-  border-radius: 50%;
-  transform: rotate(-18deg);
-}
-
 .stageTitle {
   position: absolute;
   z-index: var(--z-content);
@@ -106,19 +94,31 @@
   max-width: 43%;
   transform: translateY(-50%);
   pointer-events: none;
+  visibility: hidden;
 }
 
-.stageArt,
-.stageTitle {
+.stageArt {
   opacity: 0;
   visibility: hidden;
   transition: opacity 500ms var(--ease-glide), visibility 0s linear 500ms;
 }
 
-.mask[data-stage="true"]:not([data-dropping="true"]) :is(.stageArt, .stageTitle) {
+.mask[data-stage="true"]:not([data-dropping="true"]) .stageArt {
   opacity: 1;
   visibility: visible;
   transition: opacity 500ms var(--ease-glide);
+}
+
+.mask[data-stage="true"] .stageTitle {
+  visibility: visible;
+}
+
+.mask[data-phase="revealing"] .stageTitle {
+  z-index: 4;
+}
+
+.stageTitle [data-title-part] {
+  transform-origin: top left;
 }
 
 .stageIntro,
@@ -134,9 +134,15 @@
   letter-spacing: -0.038em;
 }
 
-.stageName span { display: block; }
+.stageIntro span { display: inline-block; }
 
-.stageRole {
+.stageName span {
+  display: block;
+  width: max-content;
+}
+
+.stageRole,
+.roleMarker {
   display: inline-block;
   padding: 3px 10px 5px;
   border-radius: 5px;
@@ -149,20 +155,6 @@
   inset: 0;
   z-index: 4;
   pointer-events: none;
-  opacity: 1;
-  transform: scale(1);
-  transition:
-    opacity 680ms var(--ease-glide),
-    transform 680ms var(--ease-glide);
-}
-
-.typeViewport[data-dissolving="true"] {
-  opacity: 0;
-  transform: scale(0.94);
-}
-
-.typeViewport[data-dissolving="true"] .cameraRig {
-  filter: blur(14px);
 }
 
 /* The first server-rendered frame shows the caret at the tracking origin. */
@@ -185,8 +177,6 @@
   left: 0;
   transform-origin: 0 0;
   will-change: transform;
-  filter: blur(0);
-  transition: filter 680ms var(--ease-glide);
   opacity: 0;
 }
 
@@ -236,7 +226,6 @@
 .line2 {
   display: inline-flex;
   align-items: center;
-  gap: 18px;
   min-height: 1.32em;
   margin-top: clamp(16px, 2.4vw, 34px);
   font-family: var(--font-body), "Instrument Sans", sans-serif;
@@ -246,28 +235,26 @@
   white-space: nowrap;
 }
 
-.taglineBar {
-  width: clamp(34px, 4vw, 54px);
-  height: 4px;
-  border-radius: 2px;
-  background: var(--signature);
-  flex-shrink: 0;
-  transform-origin: left center;
+.roleMarker {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+}
+
+.roleMarker::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--lemon);
   transform: scaleX(0);
-  opacity: 0;
-  transition:
-    transform 380ms var(--ease-glide),
-    opacity 260ms ease;
+  transform-origin: left;
 }
 
-.line2[data-started="true"] .taglineBar {
+.roleMarker[data-highlighted="true"]::before {
   transform: scaleX(1);
-  opacity: 1;
-}
-
-.taglineText {
-  display: inline-flex;
-  align-items: baseline;
+  transition: transform 510ms var(--ease-glide);
 }
 
 .char {
@@ -277,10 +264,6 @@
 
 .typeLive .char {
   animation: charIn 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.taglineChar {
-  color: var(--signature-deep);
 }
 
 @keyframes charIn {
@@ -336,6 +319,15 @@
   position: absolute;
   inset: 0;
   z-index: 2;
+}
+
+.mask[data-phase="revealing"] .stageShell {
+  animation: revealCover 600ms var(--ease-glide) both;
+}
+
+@keyframes revealCover {
+  0%, 18% { opacity: 0; }
+  100% { opacity: 1; }
 }
 
 .characterLayer {
@@ -542,19 +534,16 @@
 
   .stageTitle {
     top: calc(max(14px, env(safe-area-inset-top)) + 51px);
-    left: 50%;
     max-width: calc(100% - 2 * var(--cover-gutter));
-    width: max-content;
-    text-align: center;
-    transform: translateX(-50%);
+    transform: none;
   }
 
-  .stageIntro { display: none; }
+  .stageIntro { font-size: 14px; }
   .stageName {
     margin-block: 0 4px;
     font-size: clamp(27px, 6.2vw, 48px);
   }
-  .stageName span { display: inline; }
+  .stageName span { display: inline-block; }
   .stageRole { font-size: 13px; }
   .stageArt { top: 47%; }
 
@@ -570,14 +559,8 @@
   }
 
   .line2 {
-    gap: 12px;
     margin-top: 14px;
     font-size: clamp(15px, 4.1vw, 24px);
-  }
-
-  .taglineBar {
-    width: clamp(22px, 6vw, 32px);
-    height: 3px;
   }
 }
 
@@ -613,8 +596,6 @@
     top: max(16px, env(safe-area-inset-top));
     left: calc(var(--cover-gutter) + 40px);
     max-width: 50%;
-    text-align: left;
-    transform: none;
   }
 
   .stageName { font-size: clamp(22px, 4.1vw, 34px); }
@@ -649,6 +630,10 @@
 
   .typeViewport {
     display: none;
+  }
+
+  .mask[data-phase="revealing"] .stageShell {
+    animation: none;
   }
 
   .typeLive .char,

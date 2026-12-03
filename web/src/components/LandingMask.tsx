@@ -29,10 +29,12 @@ const cameraPosition: [number, number, number] = [0, 0.15, 4.6];
 
 const LINE_0 = "Hi, I am";
 const LINE_1 = "Hsu Hsin-Wei.";
-const LINE_2 = "Let's design and engineer";
+const LINE_2 = "Design Engineer";
+const NAME_BREAK = LINE_1.indexOf(" ");
 const TOTAL_CHARS = LINE_0.length + LINE_1.length + LINE_2.length;
+const TITLE_SLIDE_MS = 720;
 
-type LandingPhase = "typing" | "dissolving" | "stage" | "cta";
+type LandingPhase = "typing" | "revealing" | "stage" | "cta";
 
 type TypeProgress = {
   line0: number;
@@ -104,15 +106,50 @@ function stepCriticalSpring(
   return [nextValue, nextVelocity];
 }
 
-function renderTitleCharacters(text: string, tagline = false) {
+function renderTitleCharacters(text: string) {
   return Array.from(text, (character, index) => (
     <span
       key={index}
-      className={tagline ? `${styles.char} ${styles.taglineChar}` : styles.char}
+      className={styles.char}
     >
       {character}
     </span>
   ));
+}
+
+function slideTitle(from: HTMLElement, to: HTMLElement) {
+  // Read all the boxes before starting animations. The final layout stays
+  // available to the mascot and note placer while only the lettering moves.
+  const parts = [...to.querySelectorAll<HTMLElement>("[data-title-part]")].map((part) => {
+    const key = part.dataset.titlePart;
+    const start = from.querySelector(`[data-title-part="${key}"]`)?.getBoundingClientRect();
+    return { key, part, start, end: part.getBoundingClientRect() };
+  });
+  const given = parts.find(({ key }) => key === "given");
+  for (const { key, part, start, end } of parts) {
+    if (!start?.width || !start.height || !end.width || !end.height || typeof part.animate !== "function") continue;
+    const startKeyframe = {
+      transform: `translate(${start.left - end.left}px, ${start.top - end.top}px) scale(${start.width / end.width}, ${start.height / end.height})`,
+    };
+    const keyframes: Keyframe[] = [startKeyframe, { transform: "none" }];
+    if (key === "family" && given?.start && end.top >= given.end.bottom - 1) {
+      // Clear the preceding word before sliding under it into the second line.
+      const offset = 0.36;
+      const afterGiven = given.start.right + (given.end.right - given.start.right) * offset;
+      const belowGiven = given.start.bottom + (given.end.bottom - given.start.bottom) * offset;
+      const scaleX = 1 + (start.width / end.width - 1) * (1 - offset);
+      const scaleY = 1 + (start.height / end.height - 1) * (1 - offset);
+      keyframes.splice(1, 0, {
+        offset,
+        transform: `translate(${afterGiven + 4 - end.left}px, ${belowGiven + 3 - end.top}px) scale(${scaleX}, ${scaleY})`,
+      });
+    }
+    part.animate(keyframes, {
+      duration: TITLE_SLIDE_MS,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      fill: "backwards",
+    });
+  }
 }
 
 class MascotBoundary extends Component<
@@ -148,6 +185,7 @@ function LandingMaskStage({
   const stageRef = useRef<HTMLElement>(null);
   const glowRef = useRef<HTMLDivElement>(null);
   const characterLayerRef = useRef<HTMLDivElement>(null);
+  const stageTitleRef = useRef<HTMLDivElement>(null);
   const cameraRigRef = useRef<HTMLDivElement>(null);
   const typeBlockRef = useRef<HTMLDivElement>(null);
   const typeLiveRef = useRef<HTMLDivElement>(null);
@@ -166,7 +204,7 @@ function LandingMaskStage({
   const [canMountModel, setCanMountModel] = useState<boolean | null>(null);
   const [placement, setPlacement] = useState<CharacterPlacement | null>(null);
   const [audioState, setAudioState] = useState<LandingAudioState>(INITIAL_AUDIO_STATE);
-  const showTypewriter = phase === "typing" || phase === "dissolving";
+  const showTypewriter = phase === "typing";
   const prepareStage = progress.done || !showTypewriter;
 
   const phaseRef = useRef<LandingPhase>(phase);
@@ -207,7 +245,7 @@ function LandingMaskStage({
     };
   }, []);
 
-  // Fetch the asset during the title hold, then initialize WebGL once typing has dissolved.
+  // Fetch the asset during the title hold and initialize WebGL at the reveal.
   useEffect(() => {
     if (prepareStage) {
       preload(MASCOT_MODEL_URL, { as: "fetch", crossOrigin: "anonymous", fetchPriority: "low" });
@@ -312,23 +350,26 @@ function LandingMaskStage({
         return;
       }
 
-      // Finished typing "Let's design and engineer": balanced hold beat, then silky dissolve -> stage -> CTA.
+      // Give the marker sweep a beat, then carry the same lettering into the cover.
       setNextProgress({ ...progressRef.current, done: true });
 
       scheduleTimer(() => {
         if (cancelled) return;
+        if (typeLiveRef.current && stageTitleRef.current && !prefersReducedMotion()) {
+          slideTitle(typeLiveRef.current, stageTitleRef.current);
+        }
         audioRef.current?.playCameraPullback();
-        enterPhase("dissolving");
+        audioRef.current?.playStageReveal();
+        enterPhase("revealing");
 
         scheduleTimer(() => {
           if (cancelled) return;
-          audioRef.current?.playStageReveal();
           enterPhase("stage");
-        }, 680);
+        }, TITLE_SLIDE_MS);
       }, 950);
     };
 
-    // Short initial breath so the eye lands calmly on the centered copper caret.
+    // Short initial breath so the eye lands on the centered caret.
     void document.fonts.ready.then(() => {
       if (!cancelled) scheduleTimer(() => stepCharacter(0, 0), 300);
     });
@@ -394,7 +435,6 @@ function LandingMaskStage({
 
         if (vw > 0 && vh > 0) {
           const prog = progressRef.current;
-          const curPhase = phaseRef.current;
 
           const isDesktop = vw >= 960;
           const isTablet = vw >= 600 && vw < 960;
@@ -443,10 +483,10 @@ function LandingMaskStage({
             const curveScale = startScale + (endScale - startScale) * easedU;
             targetScale = Math.min(curveScale, (vw - 24) / blockWidth, (vh - 24) / blockHeight);
           } else {
-            // Hold beat & dissolve: smoothly frame the complete 3-line lockup dead-center.
+            // Frame the complete lockup while the marker sweeps across the role.
             const baseHold = isDesktop ? 0.68 : isTablet ? 0.66 : 0.62;
             const holdScale = Math.min(baseHold, (vw - 48) / blockWidth, (vh - 48) / blockHeight);
-            targetScale = curPhase === "dissolving" ? holdScale * 0.94 : holdScale;
+            targetScale = holdScale;
             localFocusX = blockCenterX;
             localFocusY = blockCenterY;
           }
@@ -598,14 +638,14 @@ function LandingMaskStage({
     audioRef.current?.playPostSuccess();
   }, []);
 
-  const stageVisible = phase === "stage" || phase === "cta";
+  const stageVisible = phase !== "typing";
   const ctaVisible = phase === "cta";
   const isDropping = status === "dropping";
 
   const typedLine0 = LINE_0.slice(0, progress.line0);
   const typedLine1 = LINE_1.slice(0, progress.line1);
   const line1HasDot = typedLine1.endsWith(".");
-  const typedLine1Main = line1HasDot ? typedLine1.slice(0, -1) : typedLine1;
+  const typedFamilyName = typedLine1.slice(NAME_BREAK + 1, line1HasDot ? -1 : undefined);
   const typedLine2 = LINE_2.slice(0, progress.line2);
   const isWaitingBeforeFirstChar = progress.line0 === 0 && progress.activeLine === 0;
 
@@ -637,7 +677,7 @@ function LandingMaskStage({
       data-dropping={isDropping}
       onTransitionEnd={handleMaskTransitionEnd}
     >
-      <h1 className="sr-only">{"Hi, I am Hsu Hsin-Wei. Let's design and engineer."}</h1>
+      <h1 className="sr-only">{`${LINE_0} ${LINE_1} ${LINE_2}.`}</h1>
       <div ref={glowRef} className={styles.glow} aria-hidden="true" />
       <Image
         className={styles.brand}
@@ -648,10 +688,13 @@ function LandingMaskStage({
         data-guestbook-obstacle
       />
       <div className={styles.stageArt} aria-hidden="true" />
-      <div className={styles.stageTitle} data-hero-copy data-guestbook-obstacle aria-hidden="true">
-        <p className={styles.stageIntro}>Hi, I’m</p>
-        <p className={styles.stageName}>Hsu <span>Hsin-Wei.</span></p>
-        <p className={styles.stageRole}>Design Engineer</p>
+      <div ref={stageTitleRef} className={styles.stageTitle} data-hero-copy data-guestbook-obstacle aria-hidden="true">
+        <p className={styles.stageIntro}><span data-title-part="greeting">{LINE_0}</span></p>
+        <p className={styles.stageName}>
+          <span data-title-part="given">{LINE_1.slice(0, NAME_BREAK)}</span>{" "}
+          <span data-title-part="family">{LINE_1.slice(NAME_BREAK + 1)}</span>
+        </p>
+        <p className={styles.stageRole} data-title-part="role">{LINE_2}</p>
       </div>
 
       {/* Discreet top-right controls: Skip intro (typing only) + Sound toggle */}
@@ -722,7 +765,6 @@ function LandingMaskStage({
       {showTypewriter && (
         <div
           className={styles.typeViewport}
-          data-dissolving={phase === "dissolving"}
           aria-hidden="true"
         >
           <div ref={cameraRigRef} className={styles.cameraRig}>
@@ -739,9 +781,8 @@ function LandingMaskStage({
                   <span className={styles.caret} />
                 </div>
                 <div ref={line2Ref} className={styles.line2}>
-                  <span className={styles.taglineBar} />
                   <span className={styles.taglineGroup}>
-                    <span className={styles.taglineText}>{renderTitleCharacters(LINE_2)}</span>
+                    <span className={styles.roleMarker}>{renderTitleCharacters(LINE_2)}</span>
                     <span className={styles.caret} />
                   </span>
                 </div>
@@ -749,7 +790,7 @@ function LandingMaskStage({
               {/* Layer 2: live typed characters overlaid on identical grid cell */}
               <div ref={typeLiveRef} className={styles.typeLive}>
                 <div className={styles.line0}>
-                  <span>{renderTitleCharacters(typedLine0)}</span>
+                  <span data-title-part="greeting">{renderTitleCharacters(typedLine0)}</span>
                   {progress.activeLine === 0 && (
                     <span
                       ref={caretRef}
@@ -760,8 +801,14 @@ function LandingMaskStage({
                   )}
                 </div>
                 <div className={styles.line1}>
-                  <span>{renderTitleCharacters(typedLine1Main)}</span>
-                  {line1HasDot && <span className={`${styles.char} ${styles.dot}`}>.</span>}
+                  <span>
+                    <span data-title-part="given">{renderTitleCharacters(typedLine1.slice(0, NAME_BREAK))}</span>
+                    {typedLine1.length > NAME_BREAK && <span className={styles.char}> </span>}
+                    <span data-title-part="family">
+                      {renderTitleCharacters(typedFamilyName)}
+                      {line1HasDot && <span className={`${styles.char} ${styles.dot}`}>.</span>}
+                    </span>
+                  </span>
                   {progress.activeLine === 1 && (
                     <span
                       ref={caretRef}
@@ -771,11 +818,10 @@ function LandingMaskStage({
                     />
                   )}
                 </div>
-                <div className={styles.line2} data-started={progress.activeLine === 2}>
-                  <span className={styles.taglineBar} />
+                <div className={styles.line2}>
                   <span className={styles.taglineGroup}>
-                    <span className={styles.taglineText}>
-                      {renderTitleCharacters(typedLine2, true)}
+                    <span className={styles.roleMarker} data-title-part="role" data-highlighted={progress.done}>
+                      {renderTitleCharacters(typedLine2)}
                     </span>
                     {progress.activeLine === 2 && (
                       <span

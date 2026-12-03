@@ -10,7 +10,6 @@ import {
   type DeviceIdentitySummary,
   type DeviceProofPayload,
 } from "@/lib/deviceIdentity";
-import { generateSignatureAvatar } from "@/lib/signatureAvatar";
 import {
   packGuestbookScene, sceneHorizontalOverhead,
   type GuestbookLayout, type SceneRect,
@@ -62,6 +61,7 @@ const MAX_SIGNATURE_LENGTH = 40;
 const COMPACT_LONG_WEIGHT = 72;
 const SUCCESS_DISMISS_MS = 4_000;
 const SENT_FEEDBACK_MS = 1_100;
+const SIGNATURE_CONFIRM_MS = 1_450;
 const COPY_FEEDBACK_MS = 2_000;
 const SHARED_HIGHLIGHT_MS = 2_500;
 const LOAD_ERROR = "Couldn’t load notes. Please try again.";
@@ -170,6 +170,8 @@ export default function Guestbook({
   const list = useRef<HTMLUListElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const signatureInputRef = useRef<HTMLInputElement>(null);
+  const signButtonRef = useRef<HTMLButtonElement>(null);
+  const focusFrameRef = useRef<number>(0);
   const sentTimerRef = useRef<number>(0);
   const copyTimerRef = useRef<number>(0);
   const sharedHighlightTimerRef = useRef<number>(0);
@@ -187,6 +189,7 @@ export default function Guestbook({
   const [savedId, setSavedId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [signatureInput, setSignatureInput] = useState("");
+  const [signatureOpen, setSignatureOpen] = useState(false);
   const [signingSignature, setSigningSignature] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
@@ -215,6 +218,7 @@ export default function Guestbook({
       window.clearTimeout(sentTimerRef.current);
       window.clearTimeout(copyTimerRef.current);
       window.clearTimeout(sharedHighlightTimerRef.current);
+      cancelAnimationFrame(focusFrameRef.current);
     };
   }, []);
 
@@ -292,7 +296,7 @@ export default function Guestbook({
       window.clearTimeout(timeout);
       if (liveRead.current === controller) liveRead.current = null;
     }
-  }, [resolveDeviceSummary, syncOwnMarkId, normalizedSharedNoteId]);
+  }, [resolveDeviceSummary, syncOwnMarkId, normalizedSharedNoteId, setFeedback]);
 
   useEffect(() => {
     if (!revealed) return;
@@ -357,7 +361,7 @@ export default function Guestbook({
           : sharedMarkInWall.message,
       ),
     )
-    || marks.some((note) => Boolean(note.signature && !generateSignatureAvatar(note.signature).neutral))
+    || marks.some((note) => Boolean(note.signature))
     || Boolean(ownMark);
   useLayoutEffect(() => {
     const stage = stageRef.current;
@@ -393,15 +397,23 @@ export default function Guestbook({
   }, [feedback]);
 
   useEffect(() => {
+    if (!justSignedId) return;
+    const timer = window.setTimeout(() => {
+      setSignatureOpen(false);
+      setJustSignedId(null);
+    }, SIGNATURE_CONFIRM_MS);
+    return () => window.clearTimeout(timer);
+  }, [justSignedId]);
+
+  useEffect(() => {
     const stage = stageRef.current;
     const layer = overlay.current;
-    const field = input.current;
-    if (!stage || !layer || !field) return;
+    if (!stage || !layer) return;
     const viewport = window.visualViewport;
     function sync() {
       if (!stage || !layer) return;
       const active = document.activeElement;
-      const focused = active === field || active === signatureInputRef.current;
+      const focused = active === input.current || active === signatureInputRef.current;
       // Keep the dock under a tapping finger while focus moves to Send and
       // the keyboard is still animating out.
       const editing = focused || layer.dataset.typing === "true";
@@ -525,21 +537,39 @@ export default function Guestbook({
     };
   }, [stageRef, marks, characterBounds, notesReady, needsWideNotes, normalizedSharedNoteId, sharedMarkInWall, activeOwnId]);
 
+  function focusComposer(getTarget: () => HTMLElement | null) {
+    cancelAnimationFrame(focusFrameRef.current);
+    focusFrameRef.current = requestAnimationFrame(() => {
+      getTarget()?.focus({ preventScroll: true });
+    });
+  }
+
+  function openSignature() {
+    setSignatureOpen(true);
+    setFeedback(null);
+    focusComposer(() => signatureInputRef.current);
+  }
+
+  function skipSignature() {
+    setSignatureOpen(false);
+    setFeedback(null);
+    focusComposer(() => input.current);
+  }
+
   function selectOwnNote(fallbackMessage: string) {
     if (submitting || signingSignature) return;
     const text = ownMark?.message ?? fallbackMessage;
+    setSignatureOpen(false);
+    setJustSignedId(null);
     setDraft(text);
     if (sent) clearSent();
     if (feedback) setFeedback(null);
-    const field = input.current;
-    if (field) {
-      field.focus();
-      try {
-        field.setSelectionRange(text.length, text.length);
-      } catch {
-        // Selection range is optional on non-standard inputs.
-      }
-    }
+    const focusEdit = () => {
+      input.current?.setSelectionRange(text.length, text.length);
+      return input.current;
+    };
+    if (input.current) focusEdit()?.focus({ preventScroll: true });
+    else focusComposer(focusEdit);
   }
 
   async function handleSignNote() {
@@ -932,7 +962,13 @@ export default function Guestbook({
         kind: "success",
         text: isEditing ? "Note updated." : "Note posted.",
       });
-      triggerSent();
+      if (isEditing) {
+        triggerSent();
+      } else if (!mark.signature) {
+        const returnFocus = overlay.current?.contains(document.activeElement) || document.activeElement === document.body;
+        setSignatureOpen(true);
+        if (returnFocus) focusComposer(() => signButtonRef.current);
+      }
       onNotePosted?.();
       if (window.matchMedia("(pointer: coarse)").matches || overlay.current?.dataset.typing === "true") {
         input.current?.blur();
@@ -954,6 +990,8 @@ export default function Guestbook({
   }
 
   const hasText = draft.trim().length > 0;
+  const signatureConfirmed = Boolean(justSignedId && ownMark?.id === justSignedId);
+  const showSignature = signatureOpen && ownMark !== null && (!ownMark.signature || signatureConfirmed);
   const isSignatureInvalid = feedback?.kind === "validation" && feedback.target === "signature";
   const isMessageInvalid = feedback?.kind === "validation" && feedback.target !== "signature";
   const sendAriaLabel = activeOwnId
@@ -980,8 +1018,7 @@ export default function Guestbook({
             const isOwn = activeOwnId !== null && activeOwnId === note.id;
             const isSharedNote = matchesSharedRef(note, normalizedSharedNoteId);
             const isSharedHighlight = highlightedSharedId !== null && highlightedSharedId === note.id;
-            const avatarSpec = note.signature ? generateSignatureAvatar(note.signature) : null;
-            const hasAvatar = Boolean(note.signature && avatarSpec && !avatarSpec.neutral);
+            const hasAvatar = Boolean(note.signature);
             return (
               <li
                 key={note.id}
@@ -1026,6 +1063,16 @@ export default function Guestbook({
                       </button>
                     )}
                     <div className={styles.ownFooter}>
+                      {!note.signature && !showSignature && (
+                        <button
+                          type="button"
+                          className={styles.shareButton}
+                          aria-label="Sign your note"
+                          onClick={openSignature}
+                        >
+                          Sign
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={styles.shareButton}
@@ -1090,186 +1137,187 @@ export default function Guestbook({
         </div>
         <form
           className={styles.form}
-          data-state={isSignatureInvalid ? "idle" : (feedback?.kind ?? "idle")}
-          data-submitting={submitting}
-          onSubmit={postNote}
+          data-state={feedback?.kind ?? "idle"}
+          aria-busy={submitting || signingSignature}
+          onSubmit={(event) => {
+            if (!showSignature) {
+              void postNote(event);
+              return;
+            }
+            event.preventDefault();
+            if (!signatureConfirmed) void handleSignNote();
+          }}
           noValidate
         >
-          <input
-            ref={input}
-            className={styles.input}
-            aria-label="Guestbook note"
-            type="text"
-            enterKeyHint="send"
-            autoComplete="off"
-            tabIndex={revealed ? undefined : -1}
-            aria-describedby={feedback ? "guestbook-feedback" : undefined}
-            aria-invalid={isMessageInvalid}
-            placeholder={activeOwnId ? "Edit your note…" : "Leave a note…"}
-            value={draft}
-            readOnly={submitting}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              if (sent) clearSent();
-              if (feedback) setFeedback(null);
-              onInputTick?.();
-            }}
-          />
-          <button
-            className={styles.send}
-            type="submit"
-            disabled={submitting}
-            tabIndex={revealed ? undefined : -1}
-            aria-busy={submitting}
-            data-submitting={submitting}
-            data-ready={hasText && !submitting}
-            data-sent={sent && !submitting}
-            aria-label={sendAriaLabel}
-          >
-            <span className={styles.sendIcons} aria-hidden="true">
-              <svg
-                className={`${styles.sendIcon} ${styles.arrowIcon}`}
-                width="18"
-                height="18"
-                viewBox="0 0 20 20"
-                fill="none"
-                focusable="false"
-              >
-                <path
-                  d="M10 15.5V4.5M10 4.5L5.25 9.25M10 4.5L14.75 9.25"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              <svg
-                className={`${styles.sendIcon} ${styles.spinnerIcon}`}
-                width="18"
-                height="18"
-                viewBox="0 0 20 20"
-                fill="none"
-                focusable="false"
-              >
-                <circle
-                  cx="10"
-                  cy="10"
-                  r="6.25"
-                  stroke="currentColor"
-                  strokeOpacity="0.24"
-                  strokeWidth="2"
-                />
-                <path
-                  d="M10 3.75A6.25 6.25 0 0 1 16.25 10"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <svg
-                className={`${styles.sendIcon} ${styles.checkIcon}`}
-                width="18"
-                height="18"
-                viewBox="0 0 20 20"
-                fill="none"
-                focusable="false"
-              >
-                <path
-                  d="M5.5 10.5L8.75 13.75L14.75 7.25"
-                  stroke="currentColor"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </span>
-          </button>
-        </form>
-        {activeOwnId !== null && ownMark !== null ? (
-          ownMark.signature ? (
-            <div className={styles.signatureBar} data-locked="true">
-              <span className="sr-only">{ownMark.signature}</span>
-              <span className={styles.lockedSignatureBadge}>Signature locked</span>
+          {showSignature ? (
+            <div
+              key="signature"
+              className={styles.composerFields}
+              data-confirmed={signatureConfirmed || undefined}
+            >
+              {signatureConfirmed ? (
+                <>
+                  <span className={styles.signatureComplete} aria-hidden="true">Signature locked</span>
+                  <span className={styles.signatureCheck} aria-hidden="true">
+                    <svg width="28" height="28" viewBox="0 0 28 28" fill="none" focusable="false">
+                      <circle cx="14" cy="14" r="11" pathLength="1" stroke="currentColor" strokeWidth="1.8" />
+                      <path
+                        d="m8.5 14.2 3.5 3.5 7.5-7.5"
+                        pathLength="1"
+                        stroke="currentColor"
+                        strokeWidth="2.25"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </span>
+                </>
+              ) : (
+                <>
+                  <input
+                    ref={signatureInputRef}
+                    className={styles.input}
+                    aria-label="Signature"
+                    type="text"
+                    enterKeyHint="done"
+                    maxLength={MAX_SIGNATURE_LENGTH}
+                    autoComplete="off"
+                    tabIndex={revealed ? undefined : -1}
+                    aria-describedby={feedback ? "guestbook-feedback" : undefined}
+                    aria-invalid={isSignatureInvalid}
+                    placeholder="Signature (optional)"
+                    value={signatureInput}
+                    readOnly={signingSignature}
+                    onChange={(event) => {
+                      setSignatureInput(event.target.value);
+                      if (feedback) setFeedback(null);
+                      onInputTick?.();
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={styles.skipSignature}
+                    tabIndex={revealed ? undefined : -1}
+                    disabled={signingSignature}
+                    aria-label="Skip signing"
+                    onClick={skipSignature}
+                  >
+                    Skip
+                  </button>
+                  <button
+                    ref={signButtonRef}
+                    type="submit"
+                    className={styles.signButton}
+                    disabled={signingSignature}
+                    tabIndex={revealed ? undefined : -1}
+                  >
+                    {signingSignature ? (
+                      <span className={styles.signButtonContent}>
+                        <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">
+                          <circle cx="10" cy="10" r="6.5" stroke="currentColor" strokeOpacity="0.28" strokeWidth="2.4" />
+                          <path d="M10 3.5A6.5 6.5 0 0 1 16.5 10" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+                        </svg>
+                        Signing…
+                      </span>
+                    ) : "Sign"}
+                  </button>
+                </>
+              )}
             </div>
           ) : (
-            <div
-              className={styles.signatureBar}
-              data-state={isSignatureInvalid ? "validation" : undefined}
-            >
-              <div className={styles.signatureRow}>
-                <input
-                  ref={signatureInputRef}
-                  className={styles.signatureInput}
-                  aria-label="Signature"
-                  type="text"
-                  maxLength={MAX_SIGNATURE_LENGTH}
-                  autoComplete="off"
-                  tabIndex={revealed ? undefined : -1}
-                  aria-describedby={feedback ? "guestbook-feedback" : undefined}
-                  aria-invalid={isSignatureInvalid}
-                  placeholder="Signature (optional)"
-                  value={signatureInput}
-                  readOnly={submitting || signingSignature}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      void handleSignNote();
-                    }
-                  }}
-                  onChange={(event) => {
-                    setSignatureInput(event.target.value);
-                    if (feedback) setFeedback(null);
-                    onInputTick?.();
-                  }}
-                />
-                <button
-                  type="button"
-                  className={styles.signButton}
-                  disabled={submitting || signingSignature}
-                  aria-busy={signingSignature}
-                  data-signing={signingSignature}
-                  tabIndex={revealed ? undefined : -1}
-                  onClick={() => void handleSignNote()}
-                >
-                  {signingSignature ? (
-                    <span className={styles.signButtonContent}>
-                      <svg
-                        className={styles.signSpinner}
-                        width="12"
-                        height="12"
-                        viewBox="0 0 20 20"
-                        fill="none"
-                        aria-hidden="true"
-                        focusable="false"
-                      >
-                        <circle
-                          cx="10"
-                          cy="10"
-                          r="6.5"
-                          stroke="currentColor"
-                          strokeOpacity="0.28"
-                          strokeWidth="2.4"
-                        />
-                        <path
-                          d="M10 3.5A6.5 6.5 0 0 1 16.5 10"
-                          stroke="currentColor"
-                          strokeWidth="2.4"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                      <span>Signing…</span>
-                    </span>
-                  ) : (
-                    "Sign"
-                  )}
-                </button>
-              </div>
-              <p className={styles.signatureHint}>
-                Signing locks your signature for this comment.
-              </p>
+            <div key="note" className={styles.composerFields}>
+              <input
+                ref={input}
+                className={styles.input}
+                aria-label="Guestbook note"
+                type="text"
+                enterKeyHint="send"
+                autoComplete="off"
+                tabIndex={revealed ? undefined : -1}
+                aria-describedby={feedback ? "guestbook-feedback" : undefined}
+                aria-invalid={isMessageInvalid}
+                placeholder={activeOwnId ? "Edit your note…" : "Leave a note…"}
+                value={draft}
+                readOnly={submitting}
+                onChange={(event) => {
+                  setDraft(event.target.value);
+                  if (sent) clearSent();
+                  if (feedback) setFeedback(null);
+                  onInputTick?.();
+                }}
+              />
+              <button
+                className={styles.send}
+                type="submit"
+                disabled={submitting}
+                tabIndex={revealed ? undefined : -1}
+                aria-busy={submitting}
+                data-submitting={submitting}
+                data-ready={hasText && !submitting}
+                data-sent={sent && !submitting}
+                aria-label={sendAriaLabel}
+              >
+                <span className={styles.sendIcons} aria-hidden="true">
+                  <svg
+                    className={`${styles.sendIcon} ${styles.arrowIcon}`}
+                    width="18"
+                    height="18"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    focusable="false"
+                  >
+                    <path
+                      d="M10 15.5V4.5M10 4.5L5.25 9.25M10 4.5L14.75 9.25"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  <svg
+                    className={`${styles.sendIcon} ${styles.spinnerIcon}`}
+                    width="18"
+                    height="18"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    focusable="false"
+                  >
+                    <circle
+                      cx="10"
+                      cy="10"
+                      r="6.25"
+                      stroke="currentColor"
+                      strokeOpacity="0.24"
+                      strokeWidth="2"
+                    />
+                    <path
+                      d="M10 3.75A6.25 6.25 0 0 1 16.25 10"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <svg
+                    className={`${styles.sendIcon} ${styles.checkIcon}`}
+                    width="18"
+                    height="18"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    focusable="false"
+                  >
+                    <path
+                      d="M5.5 10.5L8.75 13.75L14.75 7.25"
+                      stroke="currentColor"
+                      strokeWidth="2.1"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </span>
+              </button>
             </div>
-          )
-        ) : null}
+          )}
+        </form>
       </div>
     </div>
   );

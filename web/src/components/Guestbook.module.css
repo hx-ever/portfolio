@@ -29,8 +29,7 @@
   opacity: 0;
 }
 
-.overlay[data-revealed="false"] .form,
-.overlay[data-revealed="false"] .signatureBar {
+.overlay[data-revealed="false"] .form {
   opacity: 0;
   transform: translateY(14px);
   pointer-events: none;
@@ -60,18 +59,17 @@
 
 .bubble {
   --bubble-surface: var(--surface);
-  --bubble-edge: var(--hairline);
+  --bubble-edge: var(--fg);
   position: relative;
   isolation: isolate;
   overflow: hidden;
   display: block;
   max-width: 100%;
   padding: 8px 12px;
-  border: 1px solid var(--bubble-edge);
-  border-radius: 14px;
+  border: 2px solid var(--bubble-edge);
+  border-radius: 13px 16px 12px 16px / 16px 12px 16px 13px;
   background: var(--matte-grain) repeat, var(--bubble-surface);
   backdrop-filter: blur(10px);
-  box-shadow: var(--shadow-small);
   color: var(--fg);
   font: inherit;
   font-size: 0.875rem;
@@ -87,6 +85,7 @@
   width: 100%;
   color: inherit;
   font: inherit;
+  font-weight: 700;
   line-height: inherit;
   text-align: start;
   white-space: pre-wrap;
@@ -127,6 +126,7 @@
 .ownFooter {
   display: flex;
   justify-content: flex-end;
+  gap: 4px;
   margin-top: 4px;
   padding-top: 4px;
   border-top: 1px solid var(--hairline);
@@ -134,7 +134,7 @@
 
 .lane[data-own="true"] .bubble {
   --bubble-surface: var(--mint-tint);
-  --bubble-edge: var(--control-line);
+  --bubble-edge: var(--success);
   pointer-events: auto;
   transition: border-color 180ms var(--ease-settle), box-shadow 220ms var(--ease-settle);
 }
@@ -208,98 +208,57 @@
   scroll-margin-block-end: var(--dock-gap);
 }
 
-.signatureBar {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  padding: 6px 8px 7px 12px;
-  border: 1px solid var(--control-line);
-  border-radius: 12px;
-  background: var(--glass);
-  backdrop-filter: blur(10px);
-  box-shadow: var(--shadow-small);
-  pointer-events: auto;
-  transition:
-    opacity 540ms var(--ease-glide),
-    transform 540ms var(--ease-glide),
-    border-color 180ms var(--ease-settle);
-}
-
-.signatureBar:focus-within {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.signatureBar[data-state="validation"] {
-  border-color: var(--error);
-}
-
-.signatureBar[data-locked="true"] {
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  padding: 7px 12px;
-  border-color: var(--hairline);
-}
-
-.signatureRow {
+.composerFields {
   display: flex;
   align-items: center;
+  width: 100%;
   gap: 6px;
-  min-width: 0;
+  animation: swapComposer 260ms var(--ease-glide) both;
 }
 
-.signatureInput {
-  flex: 1;
-  width: 0;
-  min-width: 0;
-  min-height: 44px;
-  padding-inline: 2px;
-  border: none;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  font-size: 0.8125rem;
-  line-height: 1.35;
+@keyframes swapComposer {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
-.signatureInput::placeholder {
-  color: var(--muted);
-  opacity: 1;
-}
-
-.signatureInput:focus-visible {
-  outline: none;
-}
-
-.signatureInput[aria-invalid="true"] {
-  color: var(--error);
-}
-
-.signButton {
+.signButton,
+.skipSignature {
   flex: none;
   min-width: 44px;
   min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--control-line);
-  border-radius: 8px;
-  background: var(--lemon);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+
+.skipSignature {
+  color: var(--muted);
+}
+
+.skipSignature:hover:not(:disabled) {
   color: var(--signature-deep);
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.25;
-  transition: border-color 180ms var(--ease-settle), background-color 180ms var(--ease-settle);
+  background: var(--raised);
+}
+
+.signButton {
+  padding-inline: 15px;
+  background: var(--signature);
+  color: var(--reading);
 }
 
 .signButton:hover:not(:disabled) {
-  border-color: var(--signature);
-  background: var(--raised);
+  background: var(--signature-deep);
 }
 
 .signButton:disabled {
   cursor: wait;
-  color: var(--dim);
+  background: var(--raised);
+  color: var(--signature-deep);
+}
+
+.signButton:focus-visible,
+.skipSignature:focus-visible {
+  border-radius: 999px;
 }
 
 .signButtonContent {
@@ -308,38 +267,47 @@
   gap: 5px;
 }
 
-.signSpinner {
-  display: block;
+.signButtonContent svg {
   flex: none;
   animation: sendSpin 750ms linear infinite;
 }
 
-.signButton:focus-visible {
-  outline: 2px solid var(--signature);
-  outline-offset: 2px;
-  border-radius: 9999px;
+.signatureComplete {
+  flex: 1;
+  padding-inline: 12px 4px;
+  color: var(--success);
+  font-weight: 650;
 }
 
-.signatureHint {
-  color: var(--muted);
-  font-size: 0.72rem;
-  line-height: 1.3;
-  overflow-wrap: break-word;
-}
-
-.lockedSignatureBadge {
+.signatureCheck {
+  display: grid;
+  place-items: center;
   flex: none;
-  color: var(--signature);
-  font-size: 0.72rem;
-  font-weight: 500;
-  line-height: 1.25;
-  letter-spacing: 0.02em;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--success);
+  background: var(--success-surface);
 }
 
-@media (pointer: coarse) {
-  .signatureInput {
-    font-size: max(1rem, 16px);
-  }
+.signatureCheck circle,
+.signatureCheck path {
+  stroke-dasharray: 1;
+  animation: drawSignatureCheck 330ms var(--ease-glide) both;
+}
+
+.signatureCheck circle {
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
+
+.signatureCheck path {
+  animation-delay: 180ms;
+}
+
+@keyframes drawSignatureCheck {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
 }
 
 .form {
@@ -365,7 +333,7 @@
   border-color: var(--signature);
 }
 
-.form:focus-within {
+.form:has(.input:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -662,16 +630,11 @@
     transform: translateX(-50%);
     width: min(360px, calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
   }
-
-  .signatureBar {
-    padding: 4px 8px 5px 10px;
-  }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .bubble,
-  .form,
-  .signatureBar {
+  .form {
     backdrop-filter: none;
     background: var(--reading);
   }
@@ -687,16 +650,17 @@
     box-shadow: var(--shadow-small), 0 0 0 1.5px var(--signature);
   }
 
-  .shareButton,
-  .signButton,
-  .signatureBar {
+  .shareButton {
     transition: none;
   }
 
   .send[data-submitting="true"] .spinnerIcon,
-  .signSpinner {
+  .signButtonContent svg,
+  .composerFields,
+  .signatureCheck circle,
+  .signatureCheck path {
     animation: none;
-    transform: none;
+    stroke-dashoffset: 0;
   }
 
   .send[data-sent="true"],

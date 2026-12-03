@@ -9,7 +9,7 @@
   z-index: var(--z-landing-mask, 200);
   overflow: clip;
   isolation: isolate;
-  background: #060607;
+  background: var(--matte-grain) repeat, var(--surface);
   overscroll-behavior: contain;
   transform: translate3d(0, 0, 0) scale(1);
   border-radius: 0;
@@ -36,7 +36,12 @@
   transition: opacity 280ms var(--ease-settle);
 }
 
-/* Deep obsidian ambient copper lighting — shifts from focused intro glow to stage aura */
+/* The cover becomes the same warm stage used for darker hardware. */
+.mask[data-stage="true"] {
+  background: var(--matte-grain) repeat,
+    radial-gradient(ellipse at 50% 40%, var(--stage-center), var(--stage-edge));
+}
+
 .glow {
   --mask-glow-x: 50%;
   --mask-glow-y: 48%;
@@ -55,7 +60,7 @@
   content: "";
   position: absolute;
   inset: -15%;
-  background: radial-gradient(640px 440px at 50% 50%, rgba(var(--signature-rgb), 0.14), transparent 68%);
+  background: radial-gradient(640px 440px at 50% 50%, rgba(var(--signature-rgb), 0.08), transparent 68%);
   transform: translate3d(calc(var(--mask-glow-x) - 50%), calc(var(--mask-glow-y) - 50%), 0);
 }
 
@@ -63,13 +68,13 @@
   opacity: 1;
 }
 
-/* Subtle architectural vignette for Apple keynote depth */
+/* Soft falloff at the edges of the model stage. */
 .vignette {
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse 82% 76% at 50% 48%, transparent 48%, rgba(0, 0, 0, 0.52) 100%);
+  background: radial-gradient(ellipse 82% 76% at 50% 48%, transparent 48%, rgb(87 63 39 / 9%) 100%);
 }
 
 /* Step 1: Zoomed-in camera-tracking typewriter viewport */
@@ -158,7 +163,6 @@
 
 .dot {
   color: var(--signature);
-  text-shadow: 0 0 28px rgba(var(--signature-rgb), 0.35);
 }
 
 .line2 {
@@ -178,7 +182,7 @@
   width: clamp(34px, 4vw, 54px);
   height: 4px;
   border-radius: 2px;
-  background: linear-gradient(90deg, #c98a4e, #ebc488);
+  background: var(--signature);
   flex-shrink: 0;
   transform-origin: left center;
   transform: scaleX(0);
@@ -208,8 +212,7 @@
 }
 
 .taglineChar {
-  color: var(--signature);
-  color: color-mix(in srgb, #c98a4e calc(100% - var(--char-pct, 50%)), #ebc488 var(--char-pct, 50%));
+  color: var(--signature-deep);
 }
 
 @keyframes charIn {
@@ -237,7 +240,7 @@
   margin-left: 4px;
   border-radius: 2px;
   background: var(--signature);
-  box-shadow: 0 0 18px rgba(var(--signature-rgb), 0.65);
+  box-shadow: 0 2px 9px rgba(var(--signature-rgb), 0.2);
   flex-shrink: 0;
   transition: opacity 280ms ease;
 }
@@ -310,16 +313,14 @@
   padding: 0 14px;
   border-radius: 9999px;
   font-family: var(--font-mono), monospace;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: rgba(245, 245, 247, 0.52);
-  background: rgba(12, 12, 15, 0.36);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: none;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  color: var(--muted);
+  background: var(--reading);
+  border: 1px solid var(--control-line);
+  box-shadow: var(--shadow-small);
   transition:
     color 180ms var(--ease-settle),
     border-color 180ms var(--ease-settle),
@@ -327,23 +328,15 @@
 }
 
 .controlBtn[data-sound-state="on"] {
-  color: rgba(245, 245, 247, 0.76);
-  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--signature-deep);
+  background: var(--signature-tint);
 }
 
-.controlBtn:hover {
-  color: rgba(245, 245, 247, 0.84);
-  border-color: rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.06);
-}
-
+.controlBtn:hover,
 .controlBtn:active {
-  background: rgba(255, 255, 255, 0.09);
-}
-
-.controlBtn:focus-visible {
-  outline: 2px solid rgba(245, 245, 247, 0.64);
-  outline-offset: 2px;
+  color: var(--fg);
+  border-color: var(--signature);
+  background: var(--raised);
 }
 
 .controlIcon {
@@ -384,22 +377,10 @@
   letter-spacing: 0.13em;
   text-transform: uppercase;
   white-space: nowrap;
-  color: #fffaf2;
-  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.35);
-  background: linear-gradient(
-    135deg,
-    rgba(235, 196, 136, 0.24) 0%,
-    rgba(216, 158, 100, 0.14) 55%,
-    rgba(28, 22, 18, 0.9) 100%
-  );
-  border: 1px solid rgba(var(--signature-rgb), 0.72);
-  box-shadow:
-    0 14px 36px rgba(0, 0, 0, 0.54),
-    0 0 28px rgba(var(--signature-rgb), 0.22),
-    0 0 1px rgba(235, 196, 136, 0.45),
-    inset 0 1px 0 rgba(255, 240, 214, 0.34);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  color: var(--reading);
+  background: var(--signature);
+  border: 1px solid var(--signature);
+  box-shadow: var(--shadow-small);
   opacity: 0;
   transform: translateY(18px) scale(0.92);
   filter: blur(6px);
@@ -456,19 +437,9 @@
 }
 
 .viewWork[data-visible="true"]:hover {
-  background: linear-gradient(
-    135deg,
-    rgba(235, 196, 136, 0.34) 0%,
-    rgba(216, 158, 100, 0.22) 55%,
-    rgba(38, 28, 20, 0.92) 100%
-  );
-  border-color: #ebc488;
-  color: #ffffff;
-  box-shadow:
-    0 18px 42px rgba(0, 0, 0, 0.58),
-    0 0 36px rgba(var(--signature-rgb), 0.34),
-    0 0 0 1px rgba(235, 196, 136, 0.32),
-    inset 0 1px 0 rgba(255, 246, 232, 0.48);
+  background: var(--signature-deep);
+  border-color: var(--signature-deep);
+  box-shadow: var(--shadow);
   transform: translateY(-2.5px) scale(1.015);
 }
 
@@ -483,7 +454,7 @@
 
 .arrow {
   display: inline-block;
-  color: #ebc488;
+  color: var(--inspection-text);
   transition: transform 220ms var(--ease-spring);
 }
 
@@ -537,7 +508,7 @@
 @media (orientation: landscape) and (max-height: 550px) {
   .mask {
     --landing-bottom: 6px;
-    --landing-cta-height: 42px;
+    --landing-cta-height: 44px;
     --landing-stack-gap: 10px;
   }
 

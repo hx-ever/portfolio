@@ -1188,7 +1188,7 @@ export default function Guestbook({
         {activeOwnId !== null && ownMark !== null ? (
           ownMark.signature ? (
             <div className={styles.signatureBar} data-locked="true">
-              <span className={styles.lockedSignatureValue}>{ownMark.signature}</span>
+              <span className="sr-only">{ownMark.signature}</span>
               <span className={styles.lockedSignatureBadge}>Signature locked</span>
             </div>
           ) : (

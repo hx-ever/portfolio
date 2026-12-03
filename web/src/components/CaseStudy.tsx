@@ -113,29 +113,29 @@ function AuraDiagram({ accent }: { accent: string }) {
     >
       <defs>
         <marker id="cs-arrow" viewBox="0 0 8 8" refX={7} refY={4} markerWidth={7} markerHeight={7} orient="auto-start-reverse">
-          <path d="M0,0.8 L7.2,4 L0,7.2 Z" fill="rgba(255,255,255,0.38)" />
+          <path d="M0,0.8 L7.2,4 L0,7.2 Z" fill="var(--diagram-stroke)" />
         </marker>
       </defs>
 
       {/* PIR gate: the whole machine only runs while the display is awake */}
-      <rect x={12} y={34} width={696} height={284} rx={20} fill="none" stroke="rgba(255,255,255,0.10)" strokeDasharray="5 7" />
+      <rect x={12} y={34} width={696} height={284} rx={20} fill="none" stroke="var(--hairline)" strokeDasharray="5 7" />
       <text x={30} y={22} className={styles.diagramNote}>
         PIR motion → display on · sleeps after 10 s without motion
       </text>
 
       {/* MAIN ↔ MENU */}
-      <path d="M 168 160 C 210 128, 250 128, 292 160" fill="none" stroke="rgba(255,255,255,0.28)" markerEnd="url(#cs-arrow)" />
-      <path d="M 292 192 C 250 224, 210 224, 168 192" fill="none" stroke="rgba(255,255,255,0.28)" markerEnd="url(#cs-arrow)" />
+      <path d="M 168 160 C 210 128, 250 128, 292 160" fill="none" stroke="var(--diagram-stroke)" markerEnd="url(#cs-arrow)" />
+      <path d="M 292 192 C 250 224, 210 224, 168 192" fill="none" stroke="var(--diagram-stroke)" markerEnd="url(#cs-arrow)" />
       <text x={230} y={118} textAnchor="middle" className={styles.diagramNote}>nav button</text>
       <text x={230} y={244} textAnchor="middle" className={styles.diagramNote}>nav button · recalls last page</text>
 
       {/* MENU -> sub-pages (encoder select), sub-pages -> MENU (encoder press) */}
-      <path d="M 420 160 C 470 120, 500 92, 534 78" fill="none" stroke="rgba(255,255,255,0.28)" markerEnd="url(#cs-arrow)" />
-      <path d="M 422 172 L 532 172" fill="none" stroke="rgba(255,255,255,0.28)" markerEnd="url(#cs-arrow)" />
-      <path d="M 420 184 C 470 224, 500 252, 534 266" fill="none" stroke="rgba(255,255,255,0.28)" markerEnd="url(#cs-arrow)" />
-      <path d="M 534 94 C 496 118, 466 140, 424 160" fill="none" stroke="rgba(255,255,255,0.18)" markerEnd="url(#cs-arrow)" />
-      <path d="M 532 186 C 500 196, 470 196, 426 186" fill="none" stroke="rgba(255,255,255,0.18)" markerEnd="url(#cs-arrow)" />
-      <path d="M 534 250 C 496 226, 466 204, 424 184" fill="none" stroke="rgba(255,255,255,0.18)" markerEnd="url(#cs-arrow)" />
+      <path d="M 420 160 C 470 120, 500 92, 534 78" fill="none" stroke="var(--diagram-stroke)" markerEnd="url(#cs-arrow)" />
+      <path d="M 422 172 L 532 172" fill="none" stroke="var(--diagram-stroke)" markerEnd="url(#cs-arrow)" />
+      <path d="M 420 184 C 470 224, 500 252, 534 266" fill="none" stroke="var(--diagram-stroke)" markerEnd="url(#cs-arrow)" />
+      <path d="M 534 94 C 496 118, 466 140, 424 160" fill="none" stroke="var(--control-line)" markerEnd="url(#cs-arrow)" />
+      <path d="M 532 186 C 500 196, 470 196, 426 186" fill="none" stroke="var(--control-line)" markerEnd="url(#cs-arrow)" />
+      <path d="M 534 250 C 496 226, 466 204, 424 184" fill="none" stroke="var(--control-line)" markerEnd="url(#cs-arrow)" />
       <text x={472} y={100} textAnchor="middle" className={styles.diagramNote}>encoder select</text>
       <text x={478} y={214} textAnchor="middle" className={styles.diagramNote}>encoder press · back</text>
 
@@ -212,32 +212,32 @@ function KeysDiagram({ accent }: { accent: string }) {
     >
       <defs>
         <marker id="cs-arrow2" viewBox="0 0 8 8" refX={7} refY={4} markerWidth={7} markerHeight={7} orient="auto-start-reverse">
-          <path d="M0,0.8 L7.2,4 L0,7.2 Z" fill="rgba(255,255,255,0.38)" />
+          <path d="M0,0.8 L7.2,4 L0,7.2 Z" fill="var(--diagram-stroke)" />
         </marker>
       </defs>
 
       {/* the whole loop lives on the module */}
-      <rect x={12} y={34} width={696} height={284} rx={20} fill="none" stroke="rgba(255,255,255,0.10)" strokeDasharray="5 7" />
+      <rect x={12} y={34} width={696} height={284} rx={20} fill="none" stroke="var(--hairline)" strokeDasharray="5 7" />
       <text x={30} y={22} className={styles.diagramNote}>
         Seeed XIAO RP2040 · KMK on CircuitPython
       </text>
 
       {/* inputs -> layers */}
-      <path d="M 172 108 C 220 108, 240 112, 288 118" fill="none" stroke="rgba(255,255,255,0.28)" markerEnd="url(#cs-arrow2)" />
+      <path d="M 172 108 C 220 108, 240 112, 288 118" fill="none" stroke="var(--diagram-stroke)" markerEnd="url(#cs-arrow2)" />
       <text x={228} y={96} textAnchor="middle" className={styles.diagramNote}>COL2ROW scan</text>
-      <path d="M 172 244 C 216 238, 236 190, 286 142" fill="none" stroke="rgba(255,255,255,0.18)" markerEnd="url(#cs-arrow2)" />
-      <path d="M 172 258 L 286 258" fill="none" stroke="rgba(255,255,255,0.28)" markerEnd="url(#cs-arrow2)" />
+      <path d="M 172 244 C 216 238, 236 190, 286 142" fill="none" stroke="var(--control-line)" markerEnd="url(#cs-arrow2)" />
+      <path d="M 172 258 L 286 258" fill="none" stroke="var(--diagram-stroke)" markerEnd="url(#cs-arrow2)" />
       <text x={228} y={186} textAnchor="middle" className={styles.diagramNote}>volume · mute</text>
       <text x={228} y={276} textAnchor="middle" className={styles.diagramNote}>hue · rgb toggle</text>
 
       {/* layer toggle */}
-      <path d="M 344 152 C 336 186, 336 202, 344 236" fill="none" stroke="rgba(255,255,255,0.28)" markerEnd="url(#cs-arrow2)" />
-      <path d="M 376 236 C 384 202, 384 186, 376 152" fill="none" stroke="rgba(255,255,255,0.28)" markerEnd="url(#cs-arrow2)" />
+      <path d="M 344 152 C 336 186, 336 202, 344 236" fill="none" stroke="var(--diagram-stroke)" markerEnd="url(#cs-arrow2)" />
+      <path d="M 376 236 C 384 202, 384 186, 376 152" fill="none" stroke="var(--diagram-stroke)" markerEnd="url(#cs-arrow2)" />
       <text x={360} y={200} textAnchor="middle" className={styles.diagramNote}>TG(1)</text>
 
       {/* layers -> HID */}
-      <path d="M 424 122 C 480 122, 510 148, 546 166" fill="none" stroke="rgba(255,255,255,0.28)" markerEnd="url(#cs-arrow2)" />
-      <path d="M 424 260 C 480 260, 510 216, 546 190" fill="none" stroke="rgba(255,255,255,0.28)" markerEnd="url(#cs-arrow2)" />
+      <path d="M 424 122 C 480 122, 510 148, 546 166" fill="none" stroke="var(--diagram-stroke)" markerEnd="url(#cs-arrow2)" />
+      <path d="M 424 260 C 480 260, 510 216, 546 190" fill="none" stroke="var(--diagram-stroke)" markerEnd="url(#cs-arrow2)" />
       <text x={492} y={112} textAnchor="middle" className={styles.diagramNote}>keys · media</text>
       <text x={492} y={248} textAnchor="middle" className={styles.diagramNote}>macros · rgb</text>
 
@@ -290,30 +290,30 @@ function BuggyDiagram({ accent }: { accent: string }) {
     >
       <defs>
         <marker id="cs-arrow3" viewBox="0 0 8 8" refX={7} refY={4} markerWidth={7} markerHeight={7} orient="auto-start-reverse">
-          <path d="M0,0.8 L7.2,4 L0,7.2 Z" fill="rgba(255,255,255,0.38)" />
+          <path d="M0,0.8 L7.2,4 L0,7.2 Z" fill="var(--diagram-stroke)" />
         </marker>
       </defs>
 
-      <rect x={12} y={34} width={696} height={284} rx={20} fill="none" stroke="rgba(255,255,255,0.10)" strokeDasharray="5 7" />
+      <rect x={12} y={34} width={696} height={284} rx={20} fill="none" stroke="var(--hairline)" strokeDasharray="5 7" />
       <text x={30} y={22} className={styles.diagramNote}>
         Nucleo STM32F401RE · Mbed C++
       </text>
 
       {/* forward path: sensors -> position PID -> wheel PIs -> motors */}
-      <path d="M 157 130 L 221 130" fill="none" stroke="rgba(255,255,255,0.28)" markerEnd="url(#cs-arrow3)" />
+      <path d="M 157 130 L 221 130" fill="none" stroke="var(--diagram-stroke)" markerEnd="url(#cs-arrow3)" />
       <text x={189} y={116} textAnchor="middle" className={styles.diagramNote}>±17 mm</text>
-      <path d="M 347 130 L 411 130" fill="none" stroke="rgba(255,255,255,0.28)" markerEnd="url(#cs-arrow3)" />
+      <path d="M 347 130 L 411 130" fill="none" stroke="var(--diagram-stroke)" markerEnd="url(#cs-arrow3)" />
       <text x={379} y={116} textAnchor="middle" className={styles.diagramNote}>speed demands</text>
-      <path d="M 537 130 L 576 130" fill="none" stroke="rgba(255,255,255,0.28)" markerEnd="url(#cs-arrow3)" />
+      <path d="M 537 130 L 576 130" fill="none" stroke="var(--diagram-stroke)" markerEnd="url(#cs-arrow3)" />
       <text x={557} y={116} textAnchor="middle" className={styles.diagramNote}>PWM</text>
 
       {/* inner loop: motors -> encoders -> wheel PIs */}
-      <path d="M 630 152 C 620 200, 580 240, 539 252" fill="none" stroke="rgba(255,255,255,0.18)" markerEnd="url(#cs-arrow3)" />
-      <path d="M 413 250 C 450 236, 462 200, 470 154" fill="none" stroke="rgba(255,255,255,0.28)" markerEnd="url(#cs-arrow3)" />
+      <path d="M 630 152 C 620 200, 580 240, 539 252" fill="none" stroke="var(--control-line)" markerEnd="url(#cs-arrow3)" />
+      <path d="M 413 250 C 450 236, 462 200, 470 154" fill="none" stroke="var(--diagram-stroke)" markerEnd="url(#cs-arrow3)" />
       <text x={432} y={210} textAnchor="middle" className={styles.diagramNote}>measured speed</text>
 
       {/* outer loop: the buggy moves, the line shifts under the array */}
-      <path d="M 640 156 C 640 300, 130 300, 96 156" fill="none" stroke="rgba(255,255,255,0.14)" strokeDasharray="4 6" markerEnd="url(#cs-arrow3)" />
+      <path d="M 640 156 C 640 300, 130 300, 96 156" fill="none" stroke="var(--control-line)" strokeDasharray="4 6" markerEnd="url(#cs-arrow3)" />
       <text x={368} y={310} textAnchor="middle" className={styles.diagramNote}>the buggy moves · the line shifts under the array</text>
 
       <DiagramNode x={95} y={130} label="SENSOR ARRAY" />
@@ -346,9 +346,9 @@ function DiagramNode({
         width={124}
         height={42}
         rx={12}
-        fill="rgba(255,255,255,0.045)"
-        stroke={accent ?? "rgba(255,255,255,0.16)"}
-        strokeOpacity={accent ? 0.65 : 1}
+        fill="var(--reading)"
+        stroke={accent ?? "var(--diagram-stroke)"}
+        strokeWidth={accent ? 1.5 : 1}
       />
       <text x={x} y={y + 4} textAnchor="middle" className={styles.diagramLabel}>
         {label}

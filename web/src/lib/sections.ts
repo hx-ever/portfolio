@@ -36,9 +36,8 @@ export interface ShowcaseSection {
   accent: string;
   glow: string; // rgba glow color used behind the model
   layout: Layout;
-  /** background gradient this section fades from -> to, threading into the next section */
-  gradientFrom: string;
-  gradientTo: string;
+  /** Deeper stage for pale enclosures. */
+  stage?: "pale-hardware";
   motion: string;
 }
 
@@ -61,8 +60,7 @@ export const SHOWCASES: ShowcaseSection[] = [
     accent: SECTION_COLORS.auraeyez.accent,
     glow: SECTION_COLORS.auraeyez.rgb,
     layout: "model-left",
-    gradientFrom: "#060607",
-    gradientTo: "#140D07",
+    stage: "pale-hardware",
     motion: "AuraEyez device rotates with scroll · eyes track cursor · knob hover glow",
   },
   {
@@ -82,8 +80,6 @@ export const SHOWCASES: ShowcaseSection[] = [
     accent: SECTION_COLORS.landrover.accent,
     glow: SECTION_COLORS.landrover.rgb,
     layout: "model-right",
-    gradientFrom: "#140D06",
-    gradientTo: "#0A1309",
     motion: "buggy drives in from the right and brakes to a stop · one-time per session",
   },
   {
@@ -102,8 +98,6 @@ export const SHOWCASES: ShowcaseSection[] = [
     accent: SECTION_COLORS.hxkeysair.accent,
     glow: SECTION_COLORS.hxkeysair.rgb,
     layout: "model-center",
-    gradientFrom: "#0A1309",
-    gradientTo: "#0C0E15",
     motion: "keyboard explodes into keycaps mid-section → reassembles on exit",
   },
   {
@@ -122,8 +116,7 @@ export const SHOWCASES: ShowcaseSection[] = [
     accent: SECTION_COLORS.corelink.accent,
     glow: SECTION_COLORS.corelink.rgb,
     layout: "model-left",
-    gradientFrom: "#0C0E15",
-    gradientTo: "#100C16",
+    stage: "pale-hardware",
     motion: "hub boots, then link pulses connect each submodule in turn · slow ambient ring while idle · scroll-scrub rotation",
   },
   {
@@ -142,8 +135,6 @@ export const SHOWCASES: ShowcaseSection[] = [
     accent: SECTION_COLORS.arx.accent,
     glow: SECTION_COLORS.arx.rgb,
     layout: "model-right",
-    gradientFrom: "#100C16",
-    gradientTo: "#140913",
     motion: "flies in from above and wobble-corrects into a perpetual hover · props never stop",
   },
 ];

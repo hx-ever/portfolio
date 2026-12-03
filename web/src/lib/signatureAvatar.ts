@@ -14,19 +14,19 @@ export interface AvatarPalette {
 }
 
 export const AVATAR_PALETTES: readonly AvatarPalette[] = [
-  { id: "graphite", face: "#23252A", text: "#ECEEF2", rim: "#787E8C" },
-  { id: "slate-blue", face: "#1E2633", text: "#E5EDF8", rim: "#6B85A8" },
-  { id: "oxide-copper", face: "#2C2019", text: "#F6E9DA", rim: "#D89E64" },
-  { id: "moss", face: "#1E2922", text: "#E4F0E7", rim: "#6E9478" },
-  { id: "plum", face: "#2B202C", text: "#F1E6F2", rim: "#9A749E" },
-  { id: "warm-stone", face: "#2A2622", text: "#F0ECE4", rim: "#A49888" },
+  { id: "graphite", face: "#352F29", text: "#F4EBDD", rim: "#8A765E" },
+  { id: "slate-blue", face: "#2E3C49", text: "#EDF2F5", rim: "#8295A0" },
+  { id: "oxide-copper", face: "#573822", text: "#F6E9DA", rim: "#BA895B" },
+  { id: "moss", face: "#344438", text: "#EAF0E3", rim: "#8A9B7F" },
+  { id: "plum", face: "#48384A", text: "#F3E8EF", rim: "#9D8292" },
+  { id: "warm-stone", face: "#4A3D32", text: "#F5EBDD", rim: "#AC947B" },
 ] as const;
 
 export const NEUTRAL_AVATAR_PALETTE: AvatarPalette = {
   id: "neutral",
-  face: "#1D1E22",
-  text: "#B8BBC2",
-  rim: "#4E525C",
+  face: "#342D25",
+  text: "#EEE8DD",
+  rim: "#8A765E",
 };
 
 export const AVATAR_NOTCHES = [12, 3, 6, 9] as const;

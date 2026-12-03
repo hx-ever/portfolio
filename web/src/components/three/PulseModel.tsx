@@ -17,8 +17,8 @@ const LIGHT_MODEL = "/lightmodule.glb";
 // The section's soft periwinkle-violet — one of the five matched jewel hues.
 // Drives every accent point: knobs, dome/LED emissives, submodule lids, the
 // screen rings, and the broadcast ripples.
-const ACCENT = SECTION_COLORS.corelink.accent;
-const ACCENT_RGB = SECTION_COLORS.corelink.rgb;
+const ACCENT = SECTION_COLORS.corelink.modelAccent;
+const ACCENT_RGB = SECTION_COLORS.corelink.modelRgb;
 const TARGET_WIDTH = 1.5; // world units the hub's footprint is scaled to fill
 
 // The GLB lies on its back: the interface face (knobs, domes, screen inlay)

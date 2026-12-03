@@ -1,6 +1,6 @@
 .rail {
   position: fixed;
-  right: clamp(6px, 2.5vw, 32px);
+  right: clamp(2px, 1.4vw, 24px);
   top: 50%;
   transform: translateY(-50%);
   z-index: var(--z-rail);
@@ -20,8 +20,8 @@
 .dot {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 44px;
+  height: 44px;
 }
 
 .dot::before {
@@ -40,11 +40,10 @@
   height: 22px;
   border-radius: 999px;
   background: var(--dot-color, var(--signature));
-  box-shadow: 0 0 12px color-mix(in oklab, var(--dot-color, var(--signature)) 65%, transparent);
 }
 
-@media (max-width: 860px) {
+@media (max-width: 880px) {
   .rail {
-    right: 4px;
+    right: 2px;
   }
 }

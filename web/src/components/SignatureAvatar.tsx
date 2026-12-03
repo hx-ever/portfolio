@@ -82,9 +82,9 @@ export function SignatureAvatar({
     >
       <defs>
         <linearGradient id={sheenId} x1="20%" y1="0%" x2="80%" y2="100%">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity={spec.neutral ? 0.06 : 0.1} />
-          <stop offset="46%" stopColor="#ffffff" stopOpacity="0.015" />
-          <stop offset="100%" stopColor="#000000" stopOpacity="0.24" />
+          <stop offset="0%" stopColor="#fcf7ee" stopOpacity={spec.neutral ? 0.04 : 0.07} />
+          <stop offset="46%" stopColor="#fcf7ee" stopOpacity="0.015" />
+          <stop offset="100%" stopColor="#1b1713" stopOpacity="0.18" />
         </linearGradient>
       </defs>
 
@@ -94,7 +94,7 @@ export function SignatureAvatar({
         cx={center}
         cy={center}
         r={innerRadius}
-        stroke="#ffffff"
+        stroke="#fcf7ee"
         strokeOpacity="0.06"
         strokeWidth="0.75"
       />

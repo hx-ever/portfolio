@@ -1,7 +1,7 @@
 .section {
   width: min(100%, 1000px);
   margin: 0 auto;
-  padding: clamp(116px, 16vh, 170px) clamp(20px, 5vw, 56px) 80px;
+  padding: clamp(112px, 15svh, 152px) var(--page-gutter) 80px;
 }
 
 .header {
@@ -28,7 +28,7 @@
   font-family: var(--font-display), sans-serif;
   font-size: clamp(36px, 6vw, 60px);
   line-height: 1.05;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.035em;
 }
 
 .header h1 span {
@@ -40,8 +40,8 @@
   --thumb-size: 20px;
   padding: clamp(14px, 3vw, 24px);
   border: 1px solid var(--hairline);
-  border-radius: 20px;
-  background: #16171b;
+  border-radius: 16px;
+  background: var(--matte-grain) repeat, var(--raised);
 }
 
 .scrubberHeader {
@@ -58,7 +58,7 @@
 .readout {
   color: var(--fg);
   font: 600 clamp(28px, 5vw, 42px)/1 var(--font-mono), monospace;
-  letter-spacing: -0.06em;
+  letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -100,7 +100,7 @@
   top: 50%;
   height: var(--rail-height);
   border-radius: 999px;
-  background: #3e4048;
+  background: var(--control-line);
   transform: translateY(-50%);
   pointer-events: none;
 }
@@ -125,7 +125,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #93939b;
+  background: var(--diagram-stroke);
   transform: translate(-50%, -50%);
 }
 
@@ -141,7 +141,7 @@
   display: block;
   width: var(--thumb-size);
   height: var(--thumb-size);
-  border: 3px solid #16171b;
+  border: 3px solid var(--reading);
   border-radius: 50%;
   background: var(--signature);
   box-shadow: 0 0 0 1px var(--signature);
@@ -152,7 +152,7 @@
 .slider[data-thumb-hovered="true"] .thumb,
 .range:focus-visible + .visualTrack .thumb {
   transform: scale(1.25);
-  box-shadow: 0 0 0 1px var(--signature), 0 0 16px rgba(var(--signature-rgb), 0.48);
+  box-shadow: 0 0 0 1px var(--signature), 0 3px 8px rgba(var(--signature-rgb), 0.3);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -195,7 +195,7 @@
 .ticks button:hover,
 .ticks button[aria-pressed="true"] {
   color: var(--signature);
-  background: rgba(var(--signature-rgb), 0.09);
+  background: var(--signature-tint);
 }
 
 .result {
@@ -213,7 +213,7 @@
   padding: clamp(16px, 3vw, 24px);
   border: 1px solid var(--hairline);
   border-radius: 16px;
-  background: #141518;
+  background: var(--reading);
 }
 
 .entry h2 {
@@ -221,13 +221,14 @@
   font-family: var(--font-display), sans-serif;
   font-size: clamp(20px, 3vw, 25px);
   line-height: 1.15;
+  text-wrap: balance;
 }
 
 .org,
 .description {
   color: var(--muted);
-  font-size: 15px;
-  line-height: 1.55;
+  font-size: 16px;
+  line-height: 1.6;
 }
 
 .description {

@@ -7,7 +7,7 @@
   justify-content: center;
   text-align: center;
   padding: 120px 24px;
-  background: var(--bg);
+  background: var(--matte-grain) repeat, var(--surface);
   overflow: hidden;
 }
 
@@ -54,16 +54,21 @@
 
 .home {
   position: relative;
-  display: inline-block;
-  margin-top: 36px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 32px;
   font-size: 16px;
   font-weight: 600;
   color: var(--signature);
-  border-bottom: 1.5px solid rgba(var(--signature-rgb), 0.45);
-  padding-bottom: 3px;
-  transition: border-color 0.2s ease;
+  padding: 0 16px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: var(--reading);
+  transition: border-color 200ms ease, background-color 200ms ease;
 }
 
 .home:hover {
-  border-bottom-color: var(--signature);
+  border-color: var(--signature);
+  background: var(--signature-tint);
 }

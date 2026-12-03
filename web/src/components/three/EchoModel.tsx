@@ -10,7 +10,7 @@ import { useFitClamp } from "./useFitClamp";
 import { SECTION_COLORS } from "@/lib/palette";
 
 const MODEL = "/arx.glb";
-const ACCENT = SECTION_COLORS.arx.accent; // soft warm rose
+const ACCENT = SECTION_COLORS.arx.modelAccent; // soft warm rose
 const TARGET_WIDTH = 1.6; // world units the frame's footprint is scaled to fill
 // Worst-case half-extents of the assembled drone as presented (diagonal
 // footprint under scroll yaw + tilt + hover jitter), used by the live

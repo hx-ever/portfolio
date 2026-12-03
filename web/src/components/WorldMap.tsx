@@ -19,11 +19,10 @@ const GAUSS_K = 1 / (2 * SIGMA * SIGMA);
 const LOC_RADIUS_FRAC = 0.009; // highlight cluster radius as fraction of width
 const PULSE_MS = 4000; // breathing period for highlighted clusters
 
-const DIM = { r: 148, g: 160, b: 178 }; // resting dot tint
-// Highlight tones — the site signature (copper) and a deeper copper, so the
-// map's active clusters stay in the single chrome family. (= SIGNATURE)
-const SIG = { r: 216, g: 158, b: 100 }; // #D89E64 — signature copper
-const SIG_DEEP = { r: 198, g: 122, b: 66 }; // #C67A42 — deeper copper for cluster depth
+const DIM = { r: 120, g: 102, b: 80 }; // warm ink for the resting landmass
+// Copper ink and its deeper tone, matching the interface accents.
+const SIG = { r: 137, g: 82, b: 30 };
+const SIG_DEEP = { r: 98, g: 55, b: 26 };
 
 const LOCATIONS = [
   { label: "SINGAPORE", lon: 103.82, lat: 1.35, dx: 16, dy: 16 },
@@ -76,7 +75,7 @@ const rgba = (c: { r: number; g: number; b: number }, a: number) =>
 // The rest alpha keeps the whole map clearly readable with no cursor at all.
 const BASE_LUT = Array.from({ length: STEPS + 1 }, (_, i) => {
   const t = i / STEPS;
-  return rgba(mix(DIM, SIG, t), 0.24 + 0.7 * t);
+  return rgba(mix(DIM, SIG, t), 0.34 + 0.6 * t);
 });
 // Highlight clusters: a copper blend within the signature family, never dim.
 const LOC_LUT = Array.from({ length: STEPS + 1 }, (_, i) => {
@@ -263,7 +262,7 @@ export default function WorldMap() {
       setLabels(
         LOCATIONS.map((l) => {
           const p = project(l.lon, l.lat);
-          // ~8px per character at 10px mono + 0.18em tracking; flip labels
+          // Allow 8px per character for the 12px mono label; flip labels
           // that would run past the map's right edge (they'd be clipped at
           // narrow viewports since the sites are all in east Asia)
           const flip = p.x + l.dx + l.label.length * 8 + 8 > W;
@@ -321,7 +320,7 @@ export default function WorldMap() {
       }
 
       // Tick lines from each highlighted cluster toward its label.
-      ctx.strokeStyle = "rgba(160, 170, 190, 0.35)";
+      ctx.strokeStyle = "rgba(103, 86, 73, 0.62)";
       ctx.lineWidth = 1;
       for (let i = 0; i < locPoints.length; i++) {
         const { x, y } = locPoints[i];

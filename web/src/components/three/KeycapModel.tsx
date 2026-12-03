@@ -11,7 +11,7 @@ import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { useFitClamp, worstCaseHalfExtents } from "./useFitClamp";
 import { SECTION_COLORS } from "@/lib/palette";
 
-const ACCENT = SECTION_COLORS.hxkeysair.accent; // soft teal
+const ACCENT = SECTION_COLORS.hxkeysair.modelAccent; // soft teal
 const MODEL = "/hxkeysair.glb";
 const TARGET_LONG = 1.62; // world units the board's long axis is scaled to fill
 

@@ -14,7 +14,7 @@ import { useFitClamp, worstCaseHalfExtents } from "./useFitClamp";
 import type { SectionPointer } from "@/lib/useSectionPointer";
 
 const MODEL = "/auraeyez.glb";
-const ACCENT = SECTION_COLORS.auraeyez.accent; // warm amber — the palette anchor
+const ACCENT = SECTION_COLORS.auraeyez.modelAccent; // warm amber — the palette anchor
 const TARGET_WIDTH = 1.55; // world units the 80mm device face is scaled to fill
 
 // GLB mesh names (GLTFLoader strips the dots from Blender's "Body1.008" etc.)

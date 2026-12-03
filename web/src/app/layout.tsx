@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { PAPER } from "@/lib/palette";
 import { Bricolage_Grotesque, IBM_Plex_Mono, Instrument_Sans } from "next/font/google";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Analytics } from "@vercel/analytics/next";
@@ -59,12 +60,12 @@ export const metadata: Metadata = {
 };
 
 // Split out of `metadata` per Next 16: theme-color tints the mobile browser
-// chrome to the site's own near-black; the viewport line is the framework
+// chrome to the site's warm paper; the viewport line is the framework
 // default, restated so it's explicit.
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#060607",
+  themeColor: PAPER,
 };
 
 // Person schema for richer search results; rendered once in the root layout.

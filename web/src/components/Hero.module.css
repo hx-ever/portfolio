@@ -10,7 +10,7 @@
   height: 100dvh;
   overflow: clip;
   isolation: isolate;
-  background: #060607;
+  background: var(--matte-grain) repeat, radial-gradient(ellipse at var(--hero-glow-x) 44%, var(--stage-center), var(--stage-edge));
   scroll-snap-align: start;
 }
 
@@ -91,18 +91,12 @@
   width: 36px;
   height: 3px;
   border-radius: 2px;
-  /* a warm-metal sheen within the single signature family (copper → amber) */
-  background: linear-gradient(90deg, #c98a4e, #ebc488);
+  background: var(--signature-deep);
   flex-shrink: 0;
 }
 
 .taglineText {
-  /* single signature colour, given depth by a copper → amber sheen rather
-     than the old multi-hue sweep of the (now retired) section palette */
-  background: linear-gradient(93deg, #c98a4e 0%, var(--signature) 45%, #ebc488 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--signature-deep);
 }
 
 .viewWork {
@@ -119,8 +113,8 @@
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--fg);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--reading);
+  border: 1px solid var(--control-line);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   text-decoration: none;
@@ -132,9 +126,9 @@
 }
 
 .viewWork:hover {
-  background: rgba(var(--signature-rgb), 0.14);
+  background: var(--signature-tint);
   border-color: var(--signature);
-  color: #ffffff;
+  color: var(--signature-deep);
   transform: translateY(-2px);
 }
 

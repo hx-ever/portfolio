@@ -7,7 +7,7 @@
   aspect-ratio: 1 / 1;
   flex: 0 0 auto;
   border-radius: 50%;
-  overflow: visible;
+  overflow: hidden;
   user-select: none;
   transform-origin: center;
 }

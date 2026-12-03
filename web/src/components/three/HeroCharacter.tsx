@@ -5,14 +5,14 @@ import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import SceneLights from "./SceneLights";
-import { SIGNATURE } from "@/lib/palette";
+import { SIGNATURE_LIGHT } from "@/lib/palette";
 import { hasHover, prefersReducedMotion } from "@/lib/reducedMotion";
 import { useSectionPointer } from "@/lib/useSectionPointer";
 import { MASCOT_MODEL_URL } from "@/m7/config";
 import type { SceneRect } from "../guestbookLayout";
 import { fitHeroFrame } from "./heroFraming";
 
-const ACCENT = SIGNATURE; // signature copper rim light — the hero is chrome
+const ACCENT = SIGNATURE_LIGHT; // signature copper rim light — the hero is chrome
 const TARGET_HEIGHT = 2.15; // world units the base model is scaled to fill
 
 // The jacket is baked into a shared palette-atlas texture (one mesh, one

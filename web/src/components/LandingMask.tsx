@@ -6,7 +6,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type CSSProperties,
   type ReactNode,
   type TransitionEvent,
 } from "react";
@@ -104,12 +103,11 @@ function stepCriticalSpring(
   return [nextValue, nextVelocity];
 }
 
-function renderTitleCharacters(text: string, gradient = false) {
+function renderTitleCharacters(text: string, tagline = false) {
   return Array.from(text, (character, index) => (
     <span
       key={index}
-      className={gradient ? `${styles.char} ${styles.taglineChar}` : styles.char}
-      style={gradient ? { "--char-pct": `${(index / (LINE_2.length - 1)) * 100}%` } as CSSProperties : undefined}
+      className={tagline ? `${styles.char} ${styles.taglineChar}` : styles.char}
     >
       {character}
     </span>

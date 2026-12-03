@@ -11,7 +11,7 @@ import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { useFitClamp, worstCaseHalfExtents } from "./useFitClamp";
 import { SECTION_COLORS } from "@/lib/palette";
 
-const ACCENT = SECTION_COLORS.landrover.accent; // soft moss green
+const ACCENT = SECTION_COLORS.landrover.modelAccent; // soft moss green
 const MODEL = "/buggy.glb";
 const TARGET_LENGTH = 1.55; // world units the buggy's wheelbase axis fills (+15%)
 

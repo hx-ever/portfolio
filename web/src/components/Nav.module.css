@@ -1,29 +1,26 @@
 .nav {
   position: fixed;
-  top: 20px;
+  top: 16px;
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--z-nav);
-  width: min(1200px, calc(100vw - 32px));
-  height: 60px;
+  width: min(var(--content-width), calc(100% - 2 * var(--page-gutter)));
+  height: 58px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 clamp(16px, 3vw, 30px);
-  border-radius: 999px;
+  border-radius: 12px;
   overflow: hidden; /* clips the oversized specular layer and edge distortion */
-  background: rgba(24, 24, 27, 0.14);
-  /* glass edge catching light */
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
+  background: var(--glass);
+  border: 1px solid var(--hairline);
+  -webkit-backdrop-filter: blur(12px) saturate(115%);
+  backdrop-filter: blur(12px) saturate(115%);
   /* refraction: noise-displaced backdrop; browsers that can't do url()
      in backdrop-filter keep the plain blur declaration above */
-  backdrop-filter: blur(20px) saturate(180%) url(#lg-distortion);
+  backdrop-filter: blur(12px) saturate(115%) url(#lg-distortion);
   /* floating above the page */
-  box-shadow:
-    0 12px 40px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  box-shadow: var(--shadow-small);
   transition:
     box-shadow 400ms ease,
     opacity 420ms var(--ease-glide),
@@ -37,17 +34,13 @@
 }
 
 .nav.scrolled {
-  box-shadow:
-    0 20px 60px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  box-shadow: var(--shadow);
 }
 
 /* "Thicker" glass while a link is hovered: deeper shadow + brighter
    specular (the blur increase itself is local to the hover pill). */
 .nav[data-thick="true"] {
-  box-shadow:
-    0 22px 68px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: var(--shadow);
 }
 
 /* Specular highlight: an angled sheen plus a soft top-edge hotspot that
@@ -93,6 +86,10 @@
   justify-content: center;
 }
 
+.brand img {
+  filter: brightness(0.42) saturate(0.8);
+}
+
 .links {
   position: relative;
   display: flex;
@@ -109,7 +106,7 @@
   display: flex;
   align-items: center;
   min-height: 44px;
-  border-radius: 999px;
+  border-radius: 7px;
   color: var(--muted); /* solid color, full contrast */
   transition: color 0.25s ease;
   white-space: nowrap;
@@ -117,7 +114,15 @@
 
 .links a:hover,
 .links a.active {
-  color: var(--signature); /* signature copper marks hover + current page */
+  color: var(--signature);
+}
+
+.links a.active::after {
+  content: "";
+  position: absolute;
+  inset: auto 14px 6px;
+  height: 1px;
+  background: var(--signature);
 }
 
 /* Hover pill: one continuous glass shape that slides and resizes between
@@ -128,14 +133,10 @@
   top: 50%;
   height: 38px;
   margin-top: -19px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  -webkit-backdrop-filter: blur(26px) saturate(200%);
-  backdrop-filter: blur(26px) saturate(200%);
-  box-shadow:
-    0 6px 20px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  background: var(--signature-tint);
+  border: 1px solid var(--hairline);
+  backdrop-filter: blur(14px);
   opacity: 0;
   scale: 0.85;
   pointer-events: none;
@@ -188,7 +189,7 @@
 /* Reduced transparency / increased contrast: solid bar, no glass tricks. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .nav {
-    background: rgba(24, 24, 27, 0.97);
+    background: var(--reading);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -198,6 +199,6 @@
   .pill {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
-    background: rgba(255, 255, 255, 0.14);
+    background: var(--signature-tint);
   }
 }

@@ -5,20 +5,16 @@
   background: var(--bg);
 }
 
-/* Frosted glass — same material tokens as the Contact dock. */
+/* Same warm surface as the contact dock. */
 .card {
   display: flex;
   align-items: center;
   gap: clamp(16px, 3vw, 28px);
   padding: 16px clamp(20px, 3vw, 30px);
   border-radius: 999px;
-  background: rgba(28, 28, 32, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  -webkit-backdrop-filter: blur(20px) saturate(170%);
-  backdrop-filter: blur(20px) saturate(170%);
-  box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: var(--reading);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-small);
 }
 
 .online {
@@ -45,7 +41,7 @@
 
 .label {
   font-family: var(--font-mono), monospace;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -56,7 +52,7 @@
 .divider {
   width: 1px;
   height: 26px;
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--hairline);
   flex-shrink: 0;
 }
 
@@ -73,9 +69,7 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  /* blue family, never green */
   background: var(--accent);
-  box-shadow: 0 0 8px color-mix(in oklab, var(--accent) 70%, transparent);
 }
 
 /* Blurred duplicate behind the dot, breathing slowly — "alive", not "alert". */

@@ -1,6 +1,6 @@
 type Point = { x: number; y: number };
 type Box = { left: number; top: number; right: number; bottom: number };
-type NoteSize = { id: string; width: number; height: number };
+type NoteSize = { id: string; slug?: string; width: number; height: number };
 export type SceneRect = { x: number; y: number; width: number; height: number };
 
 export type GuestbookLayout = {
@@ -301,15 +301,20 @@ export function packGuestbookScene({
   });
 
   const normalizedPriorityId = typeof priorityId === "string" ? priorityId.trim() : "";
+  const normalizedPriorityLower = normalizedPriorityId.toLowerCase();
   const priorityNote = normalizedPriorityId
-    ? candidates.find((note) => note.id === normalizedPriorityId) ?? null
+    ? candidates.find(
+        (note) =>
+          note.id === normalizedPriorityId ||
+          (typeof note.slug === "string" && note.slug.trim().toLowerCase() === normalizedPriorityLower),
+      ) ?? null
     : null;
   const orderedCandidates = priorityNote
     ? [priorityNote, ...candidates.filter((note) => note !== priorityNote)]
     : candidates;
 
   function weight(note: NoteSize) {
-    const noteAreaPerSlot = width <= 520 ? 16_000 : 7_200;
+    const noteAreaPerSlot = width <= 520 ? 20_000 : 26_000;
     return Math.min(capacity, Math.max(1, note.width * note.height / noteAreaPerSlot));
   }
 

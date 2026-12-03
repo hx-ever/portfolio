@@ -1,12 +1,14 @@
 import "server-only";
 
 import { randomBytes } from "node:crypto";
+import { deriveNoteSlugCandidates } from "@/lib/noteSlug";
 import { getRedis } from "@/lib/redis";
 
 export type TraceShape = "round";
 
 export interface TraceMark {
   id: string;
+  slug: string;
   message: string;
   signature?: string;
   createdAt: string;
@@ -14,6 +16,7 @@ export interface TraceMark {
 }
 
 interface StoredTraceRecord {
+  slug?: string;
   message: string;
   signature?: string;
   shape: TraceShape;
@@ -34,6 +37,7 @@ const V2_RECORDS_KEY = `${V2_NAMESPACE}:records`;
 const V2_BY_DEVICE_KEY = `${V2_NAMESPACE}:by-device`;
 const V2_BY_KEY_KEY = `${V2_NAMESPACE}:by-key`;
 const V2_BY_HWIP_KEY = `${V2_NAMESPACE}:by-hwip`;
+const V2_BY_SLUG_KEY = `${V2_NAMESPACE}:by-slug`;
 
 let v1PurgedInProcess = false;
 
@@ -71,9 +75,14 @@ function parseStoredRecord(raw: unknown): StoredTraceRecord {
   return raw as StoredTraceRecord;
 }
 
-function toPublicMark(id: string, record: StoredTraceRecord): TraceMark {
+function toPublicMark(
+  id: string,
+  record: StoredTraceRecord,
+  resolvedSlug: string,
+): TraceMark {
   const mark: TraceMark = {
     id,
+    slug: resolvedSlug,
     message: record.message,
     createdAt: record.createdAt,
   };
@@ -86,11 +95,56 @@ function toPublicMark(id: string, record: StoredTraceRecord): TraceMark {
   return mark;
 }
 
+const backfillSlugScript = `
+local markId = ARGV[1]
+local candidatesJson = ARGV[2]
+
+local raw = redis.call("HGET", KEYS[1], markId)
+if not raw then
+  return ""
+end
+
+local rec = cjson.decode(raw)
+if type(rec.slug) == "string" and rec.slug ~= "" then
+  if redis.call("HEXISTS", KEYS[2], rec.slug) == 0 then
+    redis.call("HSET", KEYS[2], rec.slug, markId)
+  end
+  return rec.slug
+end
+
+local candidates = cjson.decode(candidatesJson)
+local slug = candidates[1]
+for i = 1, #candidates do
+  local cand = candidates[i]
+  local existing = redis.call("HGET", KEYS[2], cand)
+  if not existing or existing == markId then
+    slug = cand
+    break
+  end
+end
+
+rec.slug = slug
+redis.call("HSET", KEYS[1], markId, cjson.encode(rec))
+redis.call("HSET", KEYS[2], slug, markId)
+return slug
+`;
+
+async function ensureStoredSlug(markId: string): Promise<string> {
+  const redis = getTraceRedis();
+  const candidates = deriveNoteSlugCandidates(markId);
+  const slug = await redis.eval<string[], string>(
+    backfillSlugScript,
+    [V2_RECORDS_KEY, V2_BY_SLUG_KEY],
+    [markId, JSON.stringify(candidates)],
+  );
+  return slug ? String(slug) : candidates[0];
+}
+
 const readScript = `
 local limit = tonumber(ARGV[1])
 local deviceId = ARGV[2]
 local keyHash = ARGV[3]
-local sharedMarkId = ARGV[4]
+local sharedRef = ARGV[4]
 
 local ownMarkId = false
 if deviceId ~= "" then
@@ -106,6 +160,26 @@ if not ownMarkId and keyHash ~= "" then
   end
 end
 
+local sharedMarkId = false
+local sharedRaw = false
+if sharedRef ~= "" then
+  local bySlug = redis.call("HGET", KEYS[5], string.lower(sharedRef))
+  if bySlug then
+    local bySlugRaw = redis.call("HGET", KEYS[2], bySlug)
+    if bySlugRaw then
+      sharedMarkId = bySlug
+      sharedRaw = bySlugRaw
+    end
+  end
+  if not sharedRaw then
+    local byIdRaw = redis.call("HGET", KEYS[2], sharedRef)
+    if byIdRaw then
+      sharedMarkId = sharedRef
+      sharedRaw = byIdRaw
+    end
+  end
+end
+
 local ids = redis.call("ZREVRANGE", KEYS[1], 0, limit - 1)
 local rows = {}
 local ownIncluded = false
@@ -118,7 +192,7 @@ for i = 1, #ids do
     if ownMarkId and id == ownMarkId then
       ownIncluded = true
     end
-    if sharedMarkId ~= "" and id == sharedMarkId then
+    if sharedMarkId and id == sharedMarkId then
       sharedIncluded = true
     end
   end
@@ -132,7 +206,7 @@ if ownMarkId and not ownIncluded and limit > 0 then
     else
       local replaced = false
       for i = #rows, 1, -1 do
-        if sharedMarkId == "" or rows[i][1] ~= sharedMarkId then
+        if not sharedMarkId or rows[i][1] ~= sharedMarkId then
           rows[i] = {ownMarkId, ownRaw}
           replaced = true
           break
@@ -140,48 +214,42 @@ if ownMarkId and not ownIncluded and limit > 0 then
       end
       if not replaced then
         rows[#rows] = {ownMarkId, ownRaw}
-        if sharedMarkId ~= "" then
+        if sharedMarkId then
           sharedIncluded = false
         end
       end
     end
-    if sharedMarkId ~= "" and ownMarkId == sharedMarkId then
+    if sharedMarkId and ownMarkId == sharedMarkId then
       sharedIncluded = true
     end
   end
 end
 
-local sharedRaw = false
-if sharedMarkId ~= "" then
-  local fetched = redis.call("HGET", KEYS[2], sharedMarkId)
-  if fetched then
-    sharedRaw = fetched
-    if not sharedIncluded and limit > 0 then
-      if #rows < limit then
-        rows[#rows + 1] = {sharedMarkId, fetched}
-      else
-        local replaced = false
-        for i = #rows, 1, -1 do
-          if not ownMarkId or rows[i][1] ~= ownMarkId then
-            rows[i] = {sharedMarkId, fetched}
-            replaced = true
-            break
-          end
-        end
-        if not replaced then
-          rows[#rows] = {sharedMarkId, fetched}
-        end
+if sharedRaw and sharedMarkId and not sharedIncluded and limit > 0 then
+  if #rows < limit then
+    rows[#rows + 1] = {sharedMarkId, sharedRaw}
+  else
+    local replaced = false
+    for i = #rows, 1, -1 do
+      if not ownMarkId or rows[i][1] ~= ownMarkId then
+        rows[i] = {sharedMarkId, sharedRaw}
+        replaced = true
+        break
       end
+    end
+    if not replaced then
+      rows[#rows] = {sharedMarkId, sharedRaw}
     end
   end
 end
 
-return {ownMarkId or "", rows, sharedRaw or ""}
+return {ownMarkId or "", rows, sharedMarkId or "", sharedRaw or ""}
 `;
 
 type ReadScriptResult = [
   ownMarkId: string,
   rows: Array<[id: string, raw: unknown]>,
+  sharedMarkId: string,
   sharedRaw: unknown,
 ];
 
@@ -199,26 +267,54 @@ export async function readTraces(params: {
   await ensureV1Purged();
 
   const redis = getTraceRedis();
-  const sharedMarkId = params.sharedMarkId ?? "";
-  const [ownMarkIdRaw, rows, sharedRaw] = await redis.eval<string[], ReadScriptResult>(
+  const sharedRef = params.sharedMarkId ?? "";
+  const [ownMarkIdRaw, rows, resolvedSharedIdRaw, sharedRaw] = await redis.eval<
+    string[],
+    ReadScriptResult
+  >(
     readScript,
-    [V2_ORDER_KEY, V2_RECORDS_KEY, V2_BY_DEVICE_KEY, V2_BY_KEY_KEY],
+    [V2_ORDER_KEY, V2_RECORDS_KEY, V2_BY_DEVICE_KEY, V2_BY_KEY_KEY, V2_BY_SLUG_KEY],
     [
       String(limit),
       params.cookieDeviceId ?? "",
       params.headerKeyHash ?? "",
-      sharedMarkId,
+      sharedRef,
     ],
   );
 
-  const marks = (rows ?? []).map(([id, raw]) =>
-    toPublicMark(id, parseStoredRecord(raw)),
+  const slugCache = new Map<string, string>();
+  async function resolveSlug(id: string, record: StoredTraceRecord): Promise<string> {
+    if (typeof record.slug === "string" && record.slug.length > 0) {
+      return record.slug;
+    }
+    const cached = slugCache.get(id);
+    if (cached) return cached;
+    const slug = await ensureStoredSlug(id);
+    slugCache.set(id, slug);
+    return slug;
+  }
+
+  const parsedRows = (rows ?? []).map(([id, raw]) => ({
+    id,
+    record: parseStoredRecord(raw),
+  }));
+
+  const marks = await Promise.all(
+    parsedRows.map(async ({ id, record }) =>
+      toPublicMark(id, record, await resolveSlug(id, record)),
+    ),
   );
 
-  const sharedMark =
-    sharedMarkId && sharedRaw
-      ? toPublicMark(sharedMarkId, parseStoredRecord(sharedRaw))
-      : null;
+  const resolvedSharedId = resolvedSharedIdRaw ? String(resolvedSharedIdRaw) : "";
+  let sharedMark: TraceMark | null = null;
+  if (resolvedSharedId && sharedRaw) {
+    const sharedRecord = parseStoredRecord(sharedRaw);
+    sharedMark = toPublicMark(
+      resolvedSharedId,
+      sharedRecord,
+      await resolveSlug(resolvedSharedId, sharedRecord),
+    );
+  }
 
   return {
     marks,
@@ -236,6 +332,8 @@ local newDeviceId = ARGV[5]
 local keyHash = ARGV[6]
 local hwIpLock = ARGV[7]
 local createdAt = ARGV[8]
+local signature = ARGV[9]
+local slugCandidatesJson = ARGV[10]
 
 local count = tonumber(redis.call("GET", KEYS[6]) or "0")
 if count >= 10 then
@@ -289,27 +387,43 @@ if latest[2] then
 end
 local score = string.format("%.0f", order)
 
-local record = cjson.encode({
+local candidates = cjson.decode(slugCandidatesJson)
+local slug = candidates[1]
+for i = 1, #candidates do
+  local cand = candidates[i]
+  if redis.call("HEXISTS", KEYS[7], cand) == 0 then
+    slug = cand
+    break
+  end
+end
+
+local recordTable = {
+  slug = slug,
   message = message,
   shape = shape,
   createdAt = createdAt,
   ownerDeviceId = deviceId,
   ownerKeyHash = keyHash,
-})
+}
+if signature ~= "" then
+  recordTable.signature = signature
+end
+local record = cjson.encode(recordTable)
 
 redis.call("HSET", KEYS[2], markId, record)
 redis.call("ZADD", KEYS[1], score, markId)
 redis.call("HSET", KEYS[3], deviceId, markId)
 redis.call("HSET", KEYS[4], keyHash, markId)
 redis.call("HSET", KEYS[5], hwIpLock, markId)
+redis.call("HSET", KEYS[7], slug, markId)
 
-return {"created", markId, deviceId, createdAt}
+return {"created", markId, deviceId, createdAt, slug}
 `;
 
 type CreateScriptResult =
   | ["limited", seconds: number]
   | ["already_commented", existingMarkId: string, deviceId: string]
-  | ["created", markId: string, deviceId: string, createdAt: string];
+  | ["created", markId: string, deviceId: string, createdAt: string, slug: string];
 
 export type CreateTraceResult =
   | { status: "limited"; seconds: number }
@@ -318,6 +432,7 @@ export type CreateTraceResult =
 
 export async function createTrace(params: {
   message: string;
+  signature?: string | null;
   shape: TraceShape;
   cookieDeviceId: string | null;
   newDeviceId: string;
@@ -331,6 +446,8 @@ export async function createTrace(params: {
   const markId = randomBytes(16).toString("hex");
   const createdAt = new Date().toISOString();
   const rateKey = `${V2_NAMESPACE}:rate:create:${params.ipHash}`;
+  const slugCandidates = deriveNoteSlugCandidates(markId);
+  const signature = params.signature ?? "";
 
   const result = await redis.eval<string[], CreateScriptResult>(
     createScript,
@@ -341,6 +458,7 @@ export async function createTrace(params: {
       V2_BY_KEY_KEY,
       V2_BY_HWIP_KEY,
       rateKey,
+      V2_BY_SLUG_KEY,
     ],
     [
       markId,
@@ -351,6 +469,8 @@ export async function createTrace(params: {
       params.keyHash,
       params.hwIpLock,
       createdAt,
+      signature,
+      JSON.stringify(slugCandidates),
     ],
   );
 
@@ -366,24 +486,29 @@ export async function createTrace(params: {
     };
   }
 
+  const mark: TraceMark = {
+    id: String(result[1]),
+    slug: String(result[4]),
+    message: params.message,
+    createdAt: String(result[3]),
+  };
+  if (signature) {
+    mark.signature = signature;
+  }
+
   return {
     status: "created",
     deviceId: String(result[2]),
-    mark: {
-      id: String(result[1]),
-      message: params.message,
-      createdAt: String(result[3]),
-    },
+    mark,
   };
 }
 
 const editScript = `
-local mode = ARGV[1]
-local targetId = ARGV[2]
-local value = ARGV[3]
-local cookieDeviceId = ARGV[4]
-local keyHash = ARGV[5]
-local updatedAt = ARGV[6]
+local targetId = ARGV[1]
+local message = ARGV[2]
+local cookieDeviceId = ARGV[3]
+local keyHash = ARGV[4]
+local updatedAt = ARGV[5]
 
 local count = tonumber(redis.call("GET", KEYS[4]) or "0")
 if count >= 20 then
@@ -448,15 +573,7 @@ if not (ownsByDevice or ownsByKey) then
   return {"forbidden"}
 end
 
-if mode == "signature" then
-  if value ~= "" then
-    rec.signature = value
-  else
-    rec.signature = nil
-  end
-else
-  rec.message = value
-end
+rec.message = message
 rec.updatedAt = updatedAt
 redis.call("HSET", KEYS[1], ownedMarkId, cjson.encode(rec))
 
@@ -466,7 +583,8 @@ if ownsByKey and cookieDeviceId == "" and effectiveDeviceId ~= "" then
 end
 
 local sig = type(rec.signature) == "string" and rec.signature or ""
-return {"updated", ownedMarkId, effectiveDeviceId, rec.message or "", rec.createdAt or updatedAt, updatedAt, sig}
+local slug = type(rec.slug) == "string" and rec.slug or ""
+return {"updated", ownedMarkId, effectiveDeviceId, rec.createdAt or updatedAt, updatedAt, sig, slug}
 `;
 
 type EditScriptResult =
@@ -477,10 +595,10 @@ type EditScriptResult =
       "updated",
       markId: string,
       deviceId: string,
-      message: string,
       createdAt: string,
       updatedAt: string,
       signature: string,
+      slug: string,
     ];
 
 export type EditTraceResult =
@@ -489,10 +607,9 @@ export type EditTraceResult =
   | { status: "not_found" }
   | { status: "updated"; mark: TraceMark; deviceId: string | null };
 
-async function runTraceUpdate(params: {
-  mode: "message" | "signature";
+export async function editTrace(params: {
   targetId?: string;
-  value: string;
+  message: string;
   cookieDeviceId: string | null;
   keyHash: string;
   ipHash: string;
@@ -507,9 +624,8 @@ async function runTraceUpdate(params: {
     editScript,
     [V2_RECORDS_KEY, V2_BY_DEVICE_KEY, V2_BY_KEY_KEY, rateKey],
     [
-      params.mode,
       params.targetId ?? "",
-      params.value,
+      params.message,
       params.cookieDeviceId ?? "",
       params.keyHash,
       updatedAt,
@@ -526,14 +642,18 @@ async function runTraceUpdate(params: {
     return { status: "not_found" };
   }
 
+  const markId = String(result[1]);
+  const slug = result[6] ? String(result[6]) : await ensureStoredSlug(markId);
+
   const mark: TraceMark = {
-    id: String(result[1]),
-    message: String(result[3]),
-    createdAt: String(result[4]),
-    updatedAt: String(result[5]),
+    id: markId,
+    slug,
+    message: params.message,
+    createdAt: String(result[3]),
+    updatedAt: String(result[4]),
   };
-  if (result[6]) {
-    mark.signature = String(result[6]);
+  if (result[5]) {
+    mark.signature = String(result[5]);
   }
 
   return {
@@ -541,38 +661,4 @@ async function runTraceUpdate(params: {
     deviceId: result[2] ? String(result[2]) : null,
     mark,
   };
-}
-
-export async function editTrace(params: {
-  targetId?: string;
-  message: string;
-  cookieDeviceId: string | null;
-  keyHash: string;
-  ipHash: string;
-}): Promise<EditTraceResult> {
-  return runTraceUpdate({
-    mode: "message",
-    targetId: params.targetId,
-    value: params.message,
-    cookieDeviceId: params.cookieDeviceId,
-    keyHash: params.keyHash,
-    ipHash: params.ipHash,
-  });
-}
-
-export async function updateTraceSignature(params: {
-  targetId: string;
-  signature: string | null;
-  cookieDeviceId: string | null;
-  keyHash: string;
-  ipHash: string;
-}): Promise<EditTraceResult> {
-  return runTraceUpdate({
-    mode: "signature",
-    targetId: params.targetId,
-    value: params.signature ?? "",
-    cookieDeviceId: params.cookieDeviceId,
-    keyHash: params.keyHash,
-    ipHash: params.ipHash,
-  });
 }

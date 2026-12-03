@@ -163,9 +163,10 @@ export type VerifiedDeviceProof =
  * one-time challenge nonce in Redis so replays are rejected.
  */
 export async function verifyDeviceProof(params: {
-  action: "create" | "edit" | "sign";
+  action: "create" | "edit";
   challenge: unknown;
   message: string;
+  signature?: string;
   targetId?: string;
   device: unknown;
   namespace?: string;
@@ -174,6 +175,7 @@ export async function verifyDeviceProof(params: {
     action,
     challenge,
     message,
+    signature: traceSignature,
     targetId,
     device,
     namespace = "leave-a-trace:v2",
@@ -276,7 +278,8 @@ export async function verifyDeviceProof(params: {
   }
 
   const msgHash = sha256Hex(message);
-  const canonical = `${action}|${challenge as string}|${timestamp}|${hardwareHash}|${coreHardwareHash}|${targetId ?? ""}|${msgHash}`;
+  const sigHash = sha256Hex(traceSignature ?? "");
+  const canonical = `${action}|${challenge as string}|${timestamp}|${hardwareHash}|${coreHardwareHash}|${targetId ?? ""}|${msgHash}|${sigHash}`;
 
   let sigValid = false;
   try {

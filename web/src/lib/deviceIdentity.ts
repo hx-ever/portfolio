@@ -557,20 +557,22 @@ export async function getDeviceSummary(): Promise<DeviceIdentitySummary> {
 }
 
 export async function signTraceRequest(params: {
-  action: "create" | "edit" | "sign";
+  action: "create" | "edit";
   challenge: string;
   message: string;
+  signature?: string;
   targetId?: string;
 }): Promise<DeviceProofPayload> {
   const subtle = getSubtleCrypto();
-  const [keyState, hw, msgHash] = await Promise.all([
+  const [keyState, hw, msgHash, sigHash] = await Promise.all([
     getKeyState(),
     getHardwareEntropy(),
     sha256Hex(params.message),
+    sha256Hex(params.signature ?? ""),
   ]);
 
   const timestamp = Date.now();
-  const canonical = `${params.action}|${params.challenge}|${timestamp}|${hw.hardwareHash}|${hw.coreHardwareHash}|${params.targetId ?? ""}|${msgHash}`;
+  const canonical = `${params.action}|${params.challenge}|${timestamp}|${hw.hardwareHash}|${hw.coreHardwareHash}|${params.targetId ?? ""}|${msgHash}|${sigHash}`;
   const payloadBytes = new TextEncoder().encode(canonical);
 
   const signatureBuffer = await subtle.sign(

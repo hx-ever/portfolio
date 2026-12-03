@@ -276,6 +276,8 @@ export type SanitizeSignatureResult =
 
 /**
  * Sanitize an optional public signature (up to 40 Unicode code points).
+ * Preserves exact capitalization, diacritics, and internal spacing while
+ * stripping dangerous control chars, bidi overrides, and invisible BOM/ZW spam.
  * Undefined/null or blank inputs resolve to `{ ok: true, value: null }`.
  */
 export function sanitizeSignature(raw: unknown): SanitizeSignatureResult {
@@ -289,14 +291,14 @@ export function sanitizeSignature(raw: unknown): SanitizeSignatureResult {
   const cleaned = raw
     // Strip ASCII control chars except \t (0x09), \n (0x0A), and \r (0x0D)
     .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+    // Normalize newlines and tabs to a single space without altering inner spaces
+    .replace(/[\r\n\t]+/g, " ")
     // Strip Unicode bidirectional override / isolate / directional marks
     .replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "")
     // Strip invisible spacing/BOM chars that have no legitimate display role
     .replace(/[\u200B\u2060\uFEFF]+/g, "")
     // Collapse repeated ZWNJ/ZWJ runs to a single character (preserves emoji ZWJ)
     .replace(/([\u200C\u200D]){2,}/g, "$1")
-    // Collapse whitespace and newlines to single spaces and trim
-    .replace(/\s+/g, " ")
     .trim();
 
   const visible = cleaned.replace(/[\u200C\u200D\s]/g, "");

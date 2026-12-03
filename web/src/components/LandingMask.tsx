@@ -58,8 +58,18 @@ const DONE_PROGRESS: TypeProgress = {
   done: true,
 };
 
+const SHARED_NOTE_PATH_RE = /^\/n\/([^/]+)\/?$/;
+
 function hasClientSharedNote(): boolean {
   if (typeof window === "undefined") return false;
+  const pathMatch = SHARED_NOTE_PATH_RE.exec(window.location.pathname);
+  if (pathMatch) {
+    try {
+      if (decodeURIComponent(pathMatch[1]).trim().length > 0) return true;
+    } catch {
+      if (pathMatch[1].trim().length > 0) return true;
+    }
+  }
   const raw = new URLSearchParams(window.location.search).get("note");
   return Boolean(raw && raw.trim().length > 0);
 }

@@ -89,6 +89,21 @@ function getServerSearchSnapshot() {
   return "";
 }
 
+const SHARED_NOTE_PATH_RE = /^\/n\/([^/]+)\/?$/;
+
+function parseSharedNoteFromPathname(pathname: string): string | null {
+  const match = SHARED_NOTE_PATH_RE.exec(pathname);
+  if (!match) return null;
+  let raw = match[1];
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    // Keep raw segment if malformed percent-encoding.
+  }
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 function parseSharedNoteId(search: string): string | null {
   if (!search) return null;
   const raw = new URLSearchParams(search).get("note");
@@ -104,17 +119,20 @@ export function LandingMaskProvider({ children }: { children: React.ReactNode })
     getClientSearchSnapshot,
     getServerSearchSnapshot,
   );
-  const sharedNoteId = useMemo(() => parseSharedNoteId(search), [search]);
+  const pathSharedNoteId = useMemo(() => parseSharedNoteFromPathname(pathname), [pathname]);
+  const querySharedNoteId = useMemo(() => parseSharedNoteId(search), [search]);
+  const sharedNoteId = pathSharedNoteId ?? querySharedNoteId;
+  const isSharedRoute = pathSharedNoteId !== null || (pathname === "/" && querySharedNoteId !== null);
   const [prevRoute, setPrevRoute] = useState({ pathname, search });
   const [status, setStatus] = useState<LandingMaskStatus>(() =>
-    pathname === "/" || pathname === "/designs" ? "active" : "dismissed",
+    pathname === "/" || pathname === "/designs" || pathSharedNoteId !== null ? "active" : "dismissed",
   );
 
-  // Keep the cover active when arriving on / with ?note=, and dismiss an active
-  // introduction if a history navigation moves off the entry route without ?note=.
+  // Keep the cover active when arriving on /n/<slug> or /?note=, and dismiss an active
+  // introduction if a history navigation moves off the entry route without a shared note.
   if (pathname !== prevRoute.pathname || search !== prevRoute.search) {
     setPrevRoute({ pathname, search });
-    if (pathname === "/" && sharedNoteId !== null) {
+    if (isSharedRoute) {
       if (status !== "active") setStatus("active");
     } else if (pathname !== prevRoute.pathname && status !== "dismissed") {
       setStatus("dismissed");

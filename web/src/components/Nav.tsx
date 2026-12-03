@@ -14,7 +14,7 @@ const THICK_DISPLACE = 4.5;
 export default function Nav() {
   const pathname = usePathname();
   const { status, isVisible } = useLandingMask();
-  const designsActive = pathname === "/" || pathname === "/designs";
+  const designsActive = pathname === "/" || pathname === "/designs" || pathname.startsWith("/n/");
   const [scrolled, setScrolled] = useState(false);
 
   const navRef = useRef<HTMLElement | null>(null);

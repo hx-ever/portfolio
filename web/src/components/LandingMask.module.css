@@ -1,5 +1,7 @@
 .mask {
   --hero-stacked: 0;
+  --cover-art-x: 73%;
+  --cover-gutter: max(6%, calc((100% - var(--content-width)) / 2 + 34px));
   --landing-bottom: clamp(12px, 2.5svh, 32px);
   --landing-cta-height: 54px;
   --landing-stack-gap: 16px;
@@ -9,7 +11,7 @@
   z-index: var(--z-landing-mask, 200);
   overflow: clip;
   isolation: isolate;
-  background: var(--matte-grain) repeat, var(--surface);
+  background: var(--bg);
   overscroll-behavior: contain;
   transform: translate3d(0, 0, 0) scale(1);
   border-radius: 0;
@@ -31,15 +33,12 @@
 
 .mask[data-dropping="true"] .stageShell,
 .mask[data-dropping="true"] .controls,
-.mask[data-dropping="true"] .ctaAnchor {
+.mask[data-dropping="true"] .ctaAnchor,
+.mask[data-dropping="true"] .stageArt,
+.mask[data-dropping="true"] .stageTitle,
+.mask[data-dropping="true"] .brand {
   opacity: 0;
   transition: opacity 280ms var(--ease-settle);
-}
-
-/* The cover becomes the same warm stage used for darker hardware. */
-.mask[data-stage="true"] {
-  background: var(--matte-grain) repeat,
-    radial-gradient(ellipse at 50% 40%, var(--stage-center), var(--stage-edge));
 }
 
 .glow {
@@ -49,9 +48,6 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background:
-    radial-gradient(560px 460px at 8% 96%, rgba(var(--signature-rgb), 0.09), transparent 64%),
-    radial-gradient(520px 420px at 94% 10%, rgba(var(--signature-rgb), 0.06), transparent 62%);
   opacity: 0.72;
   transition: opacity 900ms var(--ease-glide);
 }
@@ -65,16 +61,86 @@
 }
 
 .mask[data-stage="true"] .glow {
-  opacity: 1;
+  opacity: 0;
 }
 
-/* Soft falloff at the edges of the model stage. */
-.vignette {
+.brand {
   position: absolute;
-  inset: 0;
-  z-index: 0;
+  top: max(26px, env(safe-area-inset-top));
+  left: max(var(--cover-gutter), env(safe-area-inset-left));
+  z-index: 5;
+  object-fit: contain;
   pointer-events: none;
-  background: radial-gradient(ellipse 82% 76% at 50% 48%, transparent 48%, rgb(87 63 39 / 9%) 100%);
+}
+
+.stageArt {
+  position: absolute;
+  z-index: 1;
+  top: 44%;
+  left: var(--cover-art-x);
+  width: clamp(190px, 34vw, 465px);
+  height: clamp(154px, 54svh, 430px);
+  border-radius: 48% 52% 32% 42% / 44% 51% 49% 56%;
+  background: var(--mint);
+  transform: translate(-50%, -50%) rotate(-9deg);
+  pointer-events: none;
+}
+
+.stageArt::after {
+  content: "";
+  position: absolute;
+  right: -8%;
+  bottom: 11%;
+  width: 25%;
+  height: 11%;
+  border-bottom: 3px solid var(--signature);
+  border-radius: 50%;
+  transform: rotate(-18deg);
+}
+
+.stageTitle {
+  position: absolute;
+  z-index: var(--z-content);
+  top: 45%;
+  left: max(var(--cover-gutter), env(safe-area-inset-left));
+  max-width: 43%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.stageArt,
+.stageTitle {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 500ms var(--ease-glide), visibility 0s linear 500ms;
+}
+
+.mask[data-stage="true"]:not([data-dropping="true"]) :is(.stageArt, .stageTitle) {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 500ms var(--ease-glide);
+}
+
+.stageIntro,
+.stageRole {
+  font-size: clamp(17px, 2.1vw, 27px);
+  font-weight: 650;
+}
+
+.stageName {
+  margin-block: 8px 18px;
+  color: var(--signature);
+  font: 800 clamp(54px, 7.6vw, 112px)/0.94 var(--font-display), sans-serif;
+  letter-spacing: -0.038em;
+}
+
+.stageName span { display: block; }
+
+.stageRole {
+  display: inline-block;
+  padding: 3px 10px 5px;
+  border-radius: 5px;
+  background: var(--lemon);
 }
 
 /* Step 1: Zoomed-in camera-tracking typewriter viewport */
@@ -160,6 +226,8 @@
   color: var(--fg);
   white-space: nowrap;
 }
+
+.line1 { color: var(--signature); }
 
 .dot {
   color: var(--signature);
@@ -404,7 +472,7 @@
   background: linear-gradient(
     108deg,
     transparent 24%,
-    rgba(255, 242, 220, 0.36) 50%,
+    rgb(244 250 115 / 45%) 50%,
     transparent 76%
   );
   transform: translateX(-140%);
@@ -466,7 +534,29 @@
 @media (max-width: 860px), (max-height: 530px) {
   .mask {
     --hero-stacked: 1;
+    --cover-art-x: 50%;
+    --cover-gutter: 16px;
   }
+
+  .brand { top: max(18px, env(safe-area-inset-top)); }
+
+  .stageTitle {
+    top: calc(max(14px, env(safe-area-inset-top)) + 51px);
+    left: 50%;
+    max-width: calc(100% - 2 * var(--cover-gutter));
+    width: max-content;
+    text-align: center;
+    transform: translateX(-50%);
+  }
+
+  .stageIntro { display: none; }
+  .stageName {
+    margin-block: 0 4px;
+    font-size: clamp(27px, 6.2vw, 48px);
+  }
+  .stageName span { display: inline; }
+  .stageRole { font-size: 13px; }
+  .stageArt { top: 47%; }
 
   .controls {
     top: max(14px, env(safe-area-inset-top));
@@ -504,6 +594,13 @@
   }
 }
 
+@media (max-width: 520px) and (orientation: portrait) {
+  .mask[data-guestbook-compact-long="true"] .stageArt {
+    left: 79%;
+    width: 38%;
+  }
+}
+
 /* Short landscape: tighter vertical rhythm so hxever, dock, and CTA stack cleanly without overlap */
 @media (orientation: landscape) and (max-height: 550px) {
   .mask {
@@ -511,6 +608,17 @@
     --landing-cta-height: 44px;
     --landing-stack-gap: 10px;
   }
+
+  .stageTitle {
+    top: max(16px, env(safe-area-inset-top));
+    left: calc(var(--cover-gutter) + 40px);
+    max-width: 50%;
+    text-align: left;
+    transform: none;
+  }
+
+  .stageName { font-size: clamp(22px, 4.1vw, 34px); }
+  .stageArt { height: clamp(92px, 42svh, 230px); }
 
   .viewWork {
     padding: 0 20px;

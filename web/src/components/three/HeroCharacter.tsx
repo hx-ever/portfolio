@@ -12,16 +12,12 @@ import { MASCOT_MODEL_URL } from "@/m7/config";
 import type { SceneRect } from "../guestbookLayout";
 import { fitHeroFrame } from "./heroFraming";
 
-const ACCENT = SIGNATURE_LIGHT; // signature copper rim light — the hero is chrome
+const ACCENT = SIGNATURE_LIGHT;
 const TARGET_HEIGHT = 2.15; // world units the base model is scaled to fill
 
-// The jacket is baked into a shared palette-atlas texture (one mesh, one
-// material), so recolor just its swatch. The requested colour is #B7AC99;
-// the texel is written a little lighter (#C8C4B0) to compensate for the
-// scene's ACES tone mapping so the jacket reads on-screen as that greige
-// rather than a muted dark brown.
+// Colour the coat swatch in the existing atlas and keep the rig and face.
 const JACKET_FROM = [0xde, 0x33, 0x00] as const;
-const JACKET_TO = [0xc8, 0xc4, 0xb0] as const;
+const JACKET_TO = [0x26, 0x79, 0xff] as const;
 
 // Authored A-pose (== bind pose) arm rotations — the natural "relaxed arms"
 // reference we ease toward in idle, since the Idle clip holds the arms raised.
@@ -92,7 +88,7 @@ export default function HeroCharacter({
     feedback: Element | null;
   }>(null);
   const needsMeasure = useRef(true);
-  const lastSize = useRef<object>(null);
+  const lastSize = useRef<{ width: number; height: number }>(null);
   const framing = useRef<ReturnType<typeof fitHeroFrame>>(null);
   useEffect(() => {
     const stage = stageRef.current;
@@ -223,7 +219,9 @@ export default function HeroCharacter({
     const stage = stageRef.current;
     const measured = obstacles.current;
     if (!stage || !measured) return;
-    const resized = needsMeasure.current || lastSize.current !== state.size;
+    const viewportChanged =
+      lastSize.current?.width !== state.size.width || lastSize.current?.height !== state.size.height;
+    const resized = needsMeasure.current || viewportChanged;
     if (resized) {
       needsMeasure.current = false;
       lastSize.current = state.size;
@@ -258,7 +256,7 @@ export default function HeroCharacter({
     const targetY = frame.position.y + ctaLift + ctaBreath;
     const targetScale = frame.scale * (isCtaActive && !isReduced ? 1.012 : 1);
 
-    if (!hasPositioned.current || isReduced) {
+    if (!hasPositioned.current || viewportChanged || isReduced) {
       currentScale.current = targetScale;
       g.scale.setScalar(targetScale);
       g.position.set(frame.position.x, targetY, frame.position.z);
@@ -302,8 +300,7 @@ export default function HeroCharacter({
   return (
     <>
       <SceneLights accent={ACCENT} accentIntensity={1.1} />
-      {/* Neutral front fill so the coat's camera-facing surfaces catch light
-          and the greige jacket reads as brightly as the light rig allows. */}
+      {/* Neutral front fill keeps the jacket color readable under the blue rim light. */}
       <directionalLight position={[0, 1, 7]} intensity={0.9} color="#ffffff" />
       <group ref={root} visible={false}>
         <primitive

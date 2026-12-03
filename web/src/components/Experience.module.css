@@ -29,6 +29,7 @@
   font-size: clamp(36px, 6vw, 60px);
   line-height: 1.05;
   letter-spacing: -0.035em;
+  color: var(--signature);
 }
 
 .header h1 span {
@@ -41,7 +42,7 @@
   padding: clamp(14px, 3vw, 24px);
   border: 1px solid var(--hairline);
   border-radius: 16px;
-  background: var(--matte-grain) repeat, var(--raised);
+  background: var(--mint-tint);
 }
 
 .scrubberHeader {
@@ -194,8 +195,9 @@
 
 .ticks button:hover,
 .ticks button[aria-pressed="true"] {
-  color: var(--signature);
-  background: var(--signature-tint);
+  color: var(--fg);
+  background: var(--lemon);
+  font-weight: 700;
 }
 
 .result {

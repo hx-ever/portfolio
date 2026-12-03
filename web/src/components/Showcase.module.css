@@ -1,28 +1,12 @@
 .section {
-  --model-center: var(--stage-center);
-  --model-edge: var(--stage-edge);
   position: relative;
   height: 100vh;
   height: max(100svh, 520px);
   overflow: hidden;
   scroll-snap-align: start;
   color: var(--fg);
-  background: var(--surface);
+  background: var(--bg);
   border-bottom: 1px solid var(--hairline);
-}
-
-.section[data-stage="pale-hardware"] {
-  --model-center: var(--stage-pale-center);
-  --model-edge: var(--stage-pale-edge);
-}
-
-.glow {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: var(--glow-opacity, 1);
-  background: radial-gradient(ellipse at 50% 47%, rgba(var(--glow-rgb), 0.09), transparent 66%);
 }
 
 .ghostNumeral {
@@ -31,7 +15,7 @@
   bottom: 24px;
   font: 700 clamp(64px, 10vw, 144px)/1 var(--font-display), sans-serif;
   letter-spacing: -0.04em;
-  color: color-mix(in srgb, var(--fg) 6%, var(--surface));
+  color: color-mix(in srgb, var(--accent) 12%, var(--bg));
   pointer-events: none;
 }
 
@@ -79,23 +63,6 @@
   height: min(68svh, 640px);
   min-width: 0;
   min-height: 0;
-  border: 1px solid color-mix(in srgb, var(--model-edge) 68%, var(--control-line));
-  border-radius: 16px;
-  background: var(--matte-grain) repeat,
-    radial-gradient(ellipse at 48% 40%, var(--model-center), var(--model-edge));
-  box-shadow: var(--shadow);
-}
-
-.stage::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: auto 23% 12%;
-  height: 9%;
-  border-radius: 50%;
-  background: rgb(68 49 27 / 21%);
-  filter: blur(22px);
-  pointer-events: none;
 }
 
 /* Arx enters from above its stage. Keep the canvas headroom in sync with EchoModel. */
@@ -128,6 +95,7 @@
   font-size: clamp(42px, 5.5vw, 76px);
   line-height: 1;
   letter-spacing: -0.035em;
+  color: var(--accent);
 }
 
 .description {
@@ -146,9 +114,9 @@
   min-height: 44px;
   margin-top: 24px;
   padding: 0 16px;
-  border: 1px solid var(--control-line);
-  border-radius: 8px;
-  background: var(--reading);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: transparent;
   color: var(--accent);
   font-size: 15px;
   font-weight: 600;

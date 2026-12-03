@@ -59,7 +59,7 @@
 }
 
 .bubble {
-  --bubble-surface: var(--glass);
+  --bubble-surface: var(--surface);
   --bubble-edge: var(--hairline);
   position: relative;
   isolation: isolate;
@@ -133,7 +133,7 @@
 }
 
 .lane[data-own="true"] .bubble {
-  --bubble-surface: var(--signature-tint);
+  --bubble-surface: var(--mint-tint);
   --bubble-edge: var(--control-line);
   pointer-events: auto;
   transition: border-color 180ms var(--ease-settle), box-shadow 220ms var(--ease-settle);
@@ -148,7 +148,8 @@
   box-shadow: var(--shadow-small);
 }
 
-.bubble[data-shared-highlight="true"] {
+.lane[data-shared="true"] .bubble[data-shared-highlight="true"] {
+  --bubble-surface: var(--lemon);
   border-color: var(--signature);
   animation: sharedHighlightPulse 2.4s var(--ease-settle) both;
 }
@@ -283,7 +284,7 @@
   padding: 0 12px;
   border: 1px solid var(--control-line);
   border-radius: 8px;
-  background: var(--signature-tint);
+  background: var(--lemon);
   color: var(--signature-deep);
   font-size: 0.75rem;
   font-weight: 600;

@@ -452,7 +452,7 @@ export default function Guestbook({
       const { width, height, left, top } = stage.getBoundingClientRect();
       const stacked = width <= 860 || height <= 530;
       const compactLong = needsWideNotes && width <= 520 && height > width;
-      const ceilingTarget = stacked ? (copy ?? controls) : (copy ? nav : controls);
+      const ceilingTarget = stacked ? (copy ?? controls) : (controls ?? nav);
       const ceilingRect = ceilingTarget?.getBoundingClientRect();
       const ceiling =
         ceilingRect && ceilingRect.width > 0 && ceilingRect.height > 0

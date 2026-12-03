@@ -64,10 +64,10 @@ export function fitHeroFrame(
   // cannot mix the new projection with the previous canvas DOM dimensions.
   const viewport: SceneRect = { x: 0, y: 0, width: size.width, height: size.height };
   const stacked = getComputedStyle(stage).getPropertyValue("--hero-stacked").trim() === "1";
-  const openStage = copy === null;
   const compactLong = stage.dataset.guestbookCompactLong === "true" && stageBox.width <= 520 && stageBox.height > stageBox.width;
   const copyBox = copy?.getBoundingClientRect();
   const resolvedControls = controls ?? stage.querySelector("[data-landing-controls]");
+  const openStage = copy === null || resolvedControls !== null;
   const resolvedCta = cta ?? stage.querySelector("[data-landing-cta]");
   const resolvedDock = dock ?? stage.querySelector("[data-landing-dock], [data-hero-dock]");
   const resolvedFeedback = feedback ?? stage.querySelector('#guestbook-feedback, [role="status"]');
@@ -100,7 +100,11 @@ export function fitHeroFrame(
       ? feedbackBox.top - stageBox.top
       : stageBox.height;
   const top = openStage
-    ? Math.max(controlsBottom > 0 ? controlsBottom + 12 : 44, SAFE_BOUNDS.navMarginPx + 16)
+    ? Math.max(
+        controlsBottom > 0 ? controlsBottom + 12 : 44,
+        SAFE_BOUNDS.navMarginPx + 16,
+        stacked && copyBox ? copyBox.bottom - stageBox.top + 10 : 0,
+      )
     : Math.max(
         navBottom + SAFE_BOUNDS.navMarginPx,
         stacked && copyBox ? copyBox.bottom - stageBox.top + 10 : 0,
@@ -113,14 +117,14 @@ export function fitHeroFrame(
     ? Math.round(stageBox.width * 0.62)
     : stacked
       ? 12
-      : openStage
+      : openStage && !copyBox
         ? sideInset
         : Math.max(stageBox.width * 0.51, (copyBox?.right ?? stageBox.left) - stageBox.left + 16);
   const right = compactLong
     ? stageBox.width - 8
     : stacked
       ? stageBox.width - 12
-      : openStage
+      : openStage && !copyBox
         ? stageBox.width - sideInset
         : stageBox.width - Math.min(72, stageBox.width * 0.06);
   if (bottom - top < 2 * PADDING || right - left < 2 * PADDING) return null;

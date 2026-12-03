@@ -34,10 +34,7 @@ export interface ShowcaseSection {
       repo link only — no PCB/firmware assets exist for them yet). */
   caseStudy?: boolean;
   accent: string;
-  glow: string; // rgba glow color used behind the model
   layout: Layout;
-  /** Deeper stage for pale enclosures. */
-  stage?: "pale-hardware";
   motion: string;
 }
 
@@ -58,9 +55,7 @@ export const SHOWCASES: ShowcaseSection[] = [
     cta: "View case study",
     caseStudy: true,
     accent: SECTION_COLORS.auraeyez.accent,
-    glow: SECTION_COLORS.auraeyez.rgb,
     layout: "model-left",
-    stage: "pale-hardware",
     motion: "AuraEyez device rotates with scroll · eyes track cursor · knob hover glow",
   },
   {
@@ -78,7 +73,6 @@ export const SHOWCASES: ShowcaseSection[] = [
     // view); no public repo for this group project
     caseStudy: true,
     accent: SECTION_COLORS.landrover.accent,
-    glow: SECTION_COLORS.landrover.rgb,
     layout: "model-right",
     motion: "buggy drives in from the right and brakes to a stop · one-time per session",
   },
@@ -96,7 +90,6 @@ export const SHOWCASES: ShowcaseSection[] = [
     // lives inside it as the secondary footer link
     caseStudy: true,
     accent: SECTION_COLORS.hxkeysair.accent,
-    glow: SECTION_COLORS.hxkeysair.rgb,
     layout: "model-center",
     motion: "keyboard explodes into keycaps mid-section → reassembles on exit",
   },
@@ -114,9 +107,7 @@ export const SHOWCASES: ShowcaseSection[] = [
     // the study's footer rather than as a direct external card link
     caseStudy: true,
     accent: SECTION_COLORS.corelink.accent,
-    glow: SECTION_COLORS.corelink.rgb,
     layout: "model-left",
-    stage: "pale-hardware",
     motion: "hub boots, then link pulses connect each submodule in turn · slow ambient ring while idle · scroll-scrub rotation",
   },
   {
@@ -133,7 +124,6 @@ export const SHOWCASES: ShowcaseSection[] = [
     // minimal in-site case study (description + repo link)
     caseStudy: true,
     accent: SECTION_COLORS.arx.accent,
-    glow: SECTION_COLORS.arx.rgb,
     layout: "model-right",
     motion: "flies in from above and wobble-corrects into a perpetual hover · props never stop",
   },

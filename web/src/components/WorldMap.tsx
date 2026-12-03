@@ -19,10 +19,9 @@ const GAUSS_K = 1 / (2 * SIGMA * SIGMA);
 const LOC_RADIUS_FRAC = 0.009; // highlight cluster radius as fraction of width
 const PULSE_MS = 4000; // breathing period for highlighted clusters
 
-const DIM = { r: 120, g: 102, b: 80 }; // warm ink for the resting landmass
-// Copper ink and its deeper tone, matching the interface accents.
-const SIG = { r: 137, g: 82, b: 30 };
-const SIG_DEEP = { r: 98, g: 55, b: 26 };
+const DIM = { r: 83, g: 103, b: 154 };
+const SIG = { r: 40, g: 63, b: 244 };
+const SIG_DEEP = { r: 25, g: 44, b: 194 };
 
 const LOCATIONS = [
   { label: "SINGAPORE", lon: 103.82, lat: 1.35, dx: 16, dy: 16 },
@@ -71,13 +70,13 @@ const mix = (
 const rgba = (c: { r: number; g: number; b: number }, a: number) =>
   `rgba(${c.r.toFixed(0)}, ${c.g.toFixed(0)}, ${c.b.toFixed(0)}, ${a.toFixed(3)})`;
 
-// Base dots: always-visible muted tint at rest, ramping to the copper accent.
+// Base dots are visible at rest and ramp to the signature blue.
 // The rest alpha keeps the whole map clearly readable with no cursor at all.
 const BASE_LUT = Array.from({ length: STEPS + 1 }, (_, i) => {
   const t = i / STEPS;
   return rgba(mix(DIM, SIG, t), 0.34 + 0.6 * t);
 });
-// Highlight clusters: a copper blend within the signature family, never dim.
+// Highlight clusters use a darker blue for legibility.
 const LOC_LUT = Array.from({ length: STEPS + 1 }, (_, i) => {
   const t = i / STEPS;
   return rgba(mix(mix(SIG, SIG_DEEP, 0.4), mix(SIG, SIG_DEEP, 0.15), t), 0.3 + 0.7 * t);
@@ -320,7 +319,7 @@ export default function WorldMap() {
       }
 
       // Tick lines from each highlighted cluster toward its label.
-      ctx.strokeStyle = "rgba(103, 86, 73, 0.62)";
+      ctx.strokeStyle = "rgba(75, 94, 139, 0.62)";
       ctx.lineWidth = 1;
       for (let i = 0; i < locPoints.length; i++) {
         const { x, y } = locPoints[i];

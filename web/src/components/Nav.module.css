@@ -86,10 +86,6 @@
   justify-content: center;
 }
 
-.brand img {
-  filter: brightness(0.42) saturate(0.8);
-}
-
 .links {
   position: relative;
   display: flex;
@@ -106,23 +102,19 @@
   display: flex;
   align-items: center;
   min-height: 44px;
-  border-radius: 7px;
+  border-radius: 999px;
   color: var(--muted); /* solid color, full contrast */
   transition: color 0.25s ease;
   white-space: nowrap;
 }
 
-.links a:hover,
-.links a.active {
+.links a:hover {
   color: var(--signature);
 }
 
-.links a.active::after {
-  content: "";
-  position: absolute;
-  inset: auto 14px 6px;
-  height: 1px;
+.links a.active {
   background: var(--signature);
+  color: var(--reading);
 }
 
 /* Hover pill: one continuous glass shape that slides and resizes between
@@ -133,8 +125,8 @@
   top: 50%;
   height: 38px;
   margin-top: -19px;
-  border-radius: 7px;
-  background: var(--signature-tint);
+  border-radius: 999px;
+  background: var(--mint-tint);
   border: 1px solid var(--hairline);
   backdrop-filter: blur(14px);
   opacity: 0;

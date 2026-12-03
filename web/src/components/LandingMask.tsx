@@ -10,6 +10,7 @@ import {
   type TransitionEvent,
 } from "react";
 import { preload } from "react-dom";
+import Image from "next/image";
 import {
   getLandingAudio,
   type LandingAudioController,
@@ -638,7 +639,20 @@ function LandingMaskStage({
     >
       <h1 className="sr-only">{"Hi, I am Hsu Hsin-Wei. Let's design and engineer."}</h1>
       <div ref={glowRef} className={styles.glow} aria-hidden="true" />
-      <div className={styles.vignette} aria-hidden="true" />
+      <Image
+        className={styles.brand}
+        src="/hankhsu_logo_icon.svg"
+        alt=""
+        width={29}
+        height={32}
+        data-guestbook-obstacle
+      />
+      <div className={styles.stageArt} aria-hidden="true" />
+      <div className={styles.stageTitle} data-hero-copy data-guestbook-obstacle aria-hidden="true">
+        <p className={styles.stageIntro}>Hi, I’m</p>
+        <p className={styles.stageName}>Hsu <span>Hsin-Wei.</span></p>
+        <p className={styles.stageRole}>Design Engineer</p>
+      </div>
 
       {/* Discreet top-right controls: Skip intro (typing only) + Sound toggle */}
       <div className={styles.controls} data-landing-controls data-guestbook-obstacle>

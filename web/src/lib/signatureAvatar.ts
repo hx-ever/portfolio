@@ -1,10 +1,10 @@
 export type AvatarPaletteId =
-  | "graphite"
-  | "slate-blue"
-  | "oxide-copper"
-  | "moss"
-  | "plum"
-  | "warm-stone";
+  | "cobalt"
+  | "mint"
+  | "lemon"
+  | "pink"
+  | "sky"
+  | "violet";
 
 export interface AvatarPalette {
   id: AvatarPaletteId | "neutral";
@@ -14,19 +14,19 @@ export interface AvatarPalette {
 }
 
 export const AVATAR_PALETTES: readonly AvatarPalette[] = [
-  { id: "graphite", face: "#352F29", text: "#F4EBDD", rim: "#8A765E" },
-  { id: "slate-blue", face: "#2E3C49", text: "#EDF2F5", rim: "#8295A0" },
-  { id: "oxide-copper", face: "#573822", text: "#F6E9DA", rim: "#BA895B" },
-  { id: "moss", face: "#344438", text: "#EAF0E3", rim: "#8A9B7F" },
-  { id: "plum", face: "#48384A", text: "#F3E8EF", rim: "#9D8292" },
-  { id: "warm-stone", face: "#4A3D32", text: "#F5EBDD", rim: "#AC947B" },
+  { id: "cobalt", face: "#283FF4", text: "#FFFFFF", rim: "#192CC2" },
+  { id: "mint", face: "#61EBC6", text: "#14234D", rim: "#00785E" },
+  { id: "lemon", face: "#F4FA73", text: "#14234D", rim: "#798900" },
+  { id: "pink", face: "#FF71BB", text: "#14234D", rim: "#BC1A6A" },
+  { id: "sky", face: "#68CCFF", text: "#14234D", rim: "#006E9E" },
+  { id: "violet", face: "#824BFF", text: "#FFFFFF", rim: "#5830C8" },
 ] as const;
 
 export const NEUTRAL_AVATAR_PALETTE: AvatarPalette = {
   id: "neutral",
-  face: "#342D25",
-  text: "#EEE8DD",
-  rim: "#8A765E",
+  face: "#DCE6FF",
+  text: "#14234D",
+  rim: "#717FAD",
 };
 
 export const AVATAR_NOTCHES = [12, 3, 6, 9] as const;

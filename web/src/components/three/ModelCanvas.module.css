@@ -1,6 +1,4 @@
-/* Loading state shown while a section's GLB is still fetching/parsing when
-   the stage is already on screen — a soft breathing glow in the stage's
-   centre, in the site's ambient language rather than a spinner. */
+/* Keep the canvas clear while its model is prepared. */
 .loading {
   position: absolute;
   inset: 0;
@@ -17,15 +15,10 @@
 
 .loading::after {
   content: "";
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    rgba(var(--signature-rgb), 0.12),
-    rgba(var(--signature-rgb), 0.04) 55%,
-    transparent 72%
-  );
+  width: 34px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--signature);
   animation: model-loading-pulse 1.6s ease-in-out infinite;
 }
 

@@ -1,32 +1,33 @@
 :root {
-  --bg: #eee8dd;
-  --surface: #f7f1e6;
-  --reading: #fcf7ee;
-  --raised: #f2eade;
-  --stage-center: #e1d7c6;
-  --stage-edge: #cfc2ae;
-  --stage-pale-center: #c5b6a1;
-  --stage-pale-edge: #b4a592;
-  --inspection: #1b1713;
-  --inspection-text: #f2e4ce;
-  --fg: #2b241e;
-  --muted: #55483a;
-  --dim: #675649;
-  --hairline: #d6cbbb;
-  --control-line: #8a765e;
-  --diagram-stroke: #786650;
-  --signature: #89521e;
-  --signature-rgb: 137, 82, 30;
-  --signature-deep: #62371a;
+  --bg: #eff4ff;
+  --surface: #f7f9ff;
+  --reading: #fff;
+  --raised: #e6edff;
+  --stage-center: #eff4ff;
+  --stage-edge: #dfe8ff;
+  --inspection: #101d43;
+  --inspection-text: #f1f6ff;
+  --fg: #14234d;
+  --muted: #384872;
+  --dim: #4b5e8b;
+  --hairline: #c3ceef;
+  --control-line: #7182b4;
+  --diagram-stroke: #526697;
+  --signature: #283ff4;
+  --signature-rgb: 40, 63, 244;
+  --signature-deep: #192cc2;
+  --mint: #61ebc6;
+  --mint-tint: #d9fff3;
+  --lemon: #f4fa73;
   --focus: var(--signature);
-  --focus-dark: #e6b67f;
-  --success: #315835;
-  --success-surface: #e6ecdf;
-  --error: #873d2d;
-  --glass: rgb(252 247 238 / 94%);
-  --signature-tint: color-mix(in srgb, var(--signature) 12%, var(--reading));
-  --shadow: 0 12px 28px rgb(68 49 27 / 12%);
-  --shadow-small: 0 5px 14px rgb(68 49 27 / 11%);
+  --focus-dark: #a3b6ff;
+  --success: #00664e;
+  --success-surface: var(--mint-tint);
+  --error: #af2052;
+  --glass: rgb(247 250 255 / 94%);
+  --signature-tint: #e1e7ff;
+  --shadow: 0 12px 28px rgb(20 35 77 / 13%);
+  --shadow-small: 0 5px 14px rgb(20 35 77 / 11%);
   --matte-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'%3E%3Cfilter id='grain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='128' height='128' filter='url(%23grain)' opacity='.03'/%3E%3C/svg%3E");
   --page-gutter: 32px;
   --content-width: 1280px;
@@ -169,7 +170,7 @@ summary:focus-visible,
 }
 
 ::selection {
-  background: var(--signature-tint);
+  background: var(--lemon);
   color: var(--fg);
 }
 

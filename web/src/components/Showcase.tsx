@@ -39,13 +39,7 @@ export default function Showcase({
       ref={ref}
       className={styles.section}
       data-layout={section.layout}
-      data-stage={section.stage}
-      style={
-        {
-          "--accent": section.accent,
-          "--glow-rgb": section.glow,
-        } as React.CSSProperties
-      }
+      style={{ "--accent": section.accent } as React.CSSProperties}
     >
       <span className={styles.ghostNumeral} aria-hidden="true">
         {section.index}
@@ -53,7 +47,6 @@ export default function Showcase({
 
       <div className={styles.layout}>
         <div className={styles.stage}>
-          <div className={styles.glow} aria-hidden="true" />
           {/* the drone (arx) flies in from above: its canvas bleeds upward so
               the entry happens at the section's top edge, never mid-stage —
               EchoModel compensates the composition for the extra headroom */}

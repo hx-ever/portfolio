@@ -504,11 +504,12 @@ export async function createTrace(params: {
 }
 
 const editScript = `
-local targetId = ARGV[1]
-local message = ARGV[2]
-local cookieDeviceId = ARGV[3]
-local keyHash = ARGV[4]
-local updatedAt = ARGV[5]
+local mode = ARGV[1]
+local targetId = ARGV[2]
+local value = ARGV[3]
+local cookieDeviceId = ARGV[4]
+local keyHash = ARGV[5]
+local updatedAt = ARGV[6]
 
 local count = tonumber(redis.call("GET", KEYS[4]) or "0")
 if count >= 20 then
@@ -573,7 +574,14 @@ if not (ownsByDevice or ownsByKey) then
   return {"forbidden"}
 end
 
-rec.message = message
+if mode == "sign" then
+  if type(rec.signature) == "string" and rec.signature ~= "" then
+    return {"already_signed"}
+  end
+  rec.signature = value
+else
+  rec.message = value
+end
 rec.updatedAt = updatedAt
 redis.call("HSET", KEYS[1], ownedMarkId, cjson.encode(rec))
 
@@ -584,17 +592,19 @@ end
 
 local sig = type(rec.signature) == "string" and rec.signature or ""
 local slug = type(rec.slug) == "string" and rec.slug or ""
-return {"updated", ownedMarkId, effectiveDeviceId, rec.createdAt or updatedAt, updatedAt, sig, slug}
+return {"updated", ownedMarkId, effectiveDeviceId, rec.message or "", rec.createdAt or updatedAt, updatedAt, sig, slug}
 `;
 
 type EditScriptResult =
   | ["limited", seconds: number]
   | ["forbidden"]
   | ["not_found"]
+  | ["already_signed"]
   | [
       "updated",
       markId: string,
       deviceId: string,
+      message: string,
       createdAt: string,
       updatedAt: string,
       signature: string,
@@ -607,13 +617,18 @@ export type EditTraceResult =
   | { status: "not_found" }
   | { status: "updated"; mark: TraceMark; deviceId: string | null };
 
-export async function editTrace(params: {
+export type SignTraceOnceResult =
+  | EditTraceResult
+  | { status: "already_signed" };
+
+async function runTraceUpdate(params: {
+  mode: "message" | "sign";
   targetId?: string;
-  message: string;
+  value: string;
   cookieDeviceId: string | null;
   keyHash: string;
   ipHash: string;
-}): Promise<EditTraceResult> {
+}): Promise<SignTraceOnceResult> {
   await ensureV1Purged();
 
   const redis = getTraceRedis();
@@ -624,8 +639,9 @@ export async function editTrace(params: {
     editScript,
     [V2_RECORDS_KEY, V2_BY_DEVICE_KEY, V2_BY_KEY_KEY, rateKey],
     [
+      params.mode,
       params.targetId ?? "",
-      params.message,
+      params.value,
       params.cookieDeviceId ?? "",
       params.keyHash,
       updatedAt,
@@ -641,19 +657,22 @@ export async function editTrace(params: {
   if (result[0] === "not_found") {
     return { status: "not_found" };
   }
+  if (result[0] === "already_signed") {
+    return { status: "already_signed" };
+  }
 
   const markId = String(result[1]);
-  const slug = result[6] ? String(result[6]) : await ensureStoredSlug(markId);
+  const slug = result[7] ? String(result[7]) : await ensureStoredSlug(markId);
 
   const mark: TraceMark = {
     id: markId,
     slug,
-    message: params.message,
-    createdAt: String(result[3]),
-    updatedAt: String(result[4]),
+    message: String(result[3]),
+    createdAt: String(result[4]),
+    updatedAt: String(result[5]),
   };
-  if (result[5]) {
-    mark.signature = String(result[5]);
+  if (result[6]) {
+    mark.signature = String(result[6]);
   }
 
   return {
@@ -661,4 +680,39 @@ export async function editTrace(params: {
     deviceId: result[2] ? String(result[2]) : null,
     mark,
   };
+}
+
+export async function editTrace(params: {
+  targetId?: string;
+  message: string;
+  cookieDeviceId: string | null;
+  keyHash: string;
+  ipHash: string;
+}): Promise<EditTraceResult> {
+  const res = await runTraceUpdate({
+    mode: "message",
+    targetId: params.targetId,
+    value: params.message,
+    cookieDeviceId: params.cookieDeviceId,
+    keyHash: params.keyHash,
+    ipHash: params.ipHash,
+  });
+  return res as EditTraceResult;
+}
+
+export async function signTraceOnce(params: {
+  targetId: string;
+  signature: string;
+  cookieDeviceId: string | null;
+  keyHash: string;
+  ipHash: string;
+}): Promise<SignTraceOnceResult> {
+  return runTraceUpdate({
+    mode: "sign",
+    targetId: params.targetId,
+    value: params.signature,
+    cookieDeviceId: params.cookieDeviceId,
+    keyHash: params.keyHash,
+    ipHash: params.ipHash,
+  });
 }

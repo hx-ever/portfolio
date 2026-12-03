@@ -10,6 +10,7 @@ import {
   type DeviceIdentitySummary,
   type DeviceProofPayload,
 } from "@/lib/deviceIdentity";
+import { generateSignatureAvatar } from "@/lib/signatureAvatar";
 import {
   packGuestbookScene, sceneHorizontalOverhead,
   type GuestbookLayout, type SceneRect,
@@ -175,6 +176,7 @@ export default function Guestbook({
   const previousLayout = useRef<GuestbookLayout | undefined>(undefined);
   const liveRead = useRef<AbortController | null>(null);
   const posting = useRef<AbortController | null>(null);
+  const signingRef = useRef<AbortController | null>(null);
   const highlightedSharedKeyRef = useRef<string | null>(null);
   const missingSharedKeyRef = useRef<string | null>(null);
   const deviceSummaryRef = useRef<Promise<DeviceIdentitySummary | null> | null>(null);
@@ -185,12 +187,12 @@ export default function Guestbook({
   const [savedId, setSavedId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [signatureInput, setSignatureInput] = useState("");
-  const [lockedSignature, setLockedSignature] = useState<string | null>(null);
+  const [signingSignature, setSigningSignature] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null);
-  const [justPublishedId, setJustPublishedId] = useState<string | null>(null);
+  const [justSignedId, setJustSignedId] = useState<string | null>(null);
   const [highlightedSharedId, setHighlightedSharedId] = useState<string | null>(null);
 
   const clearSent = useCallback(() => {
@@ -232,7 +234,7 @@ export default function Guestbook({
   }, []);
 
   const refresh = useCallback(async () => {
-    if (liveRead.current || posting.current) return;
+    if (liveRead.current || posting.current || signingRef.current) return;
     const controller = new AbortController();
     liveRead.current = controller;
     const timeout = window.setTimeout(() => controller.abort("timeout"), POLL_INTERVAL);
@@ -331,6 +333,7 @@ export default function Guestbook({
       liveRead.current?.abort();
       liveRead.current = null;
       posting.current?.abort();
+      signingRef.current?.abort();
     };
   }, [stageRef, refresh, revealed]);
 
@@ -354,7 +357,7 @@ export default function Guestbook({
           : sharedMarkInWall.message,
       ),
     )
-    || marks.some((note) => Boolean(note.signature))
+    || marks.some((note) => Boolean(note.signature && !generateSignatureAvatar(note.signature).neutral))
     || Boolean(ownMark);
   useLayoutEffect(() => {
     const stage = stageRef.current;
@@ -523,7 +526,7 @@ export default function Guestbook({
   }, [stageRef, marks, characterBounds, notesReady, needsWideNotes, normalizedSharedNoteId, sharedMarkInWall, activeOwnId]);
 
   function selectOwnNote(fallbackMessage: string) {
-    if (submitting) return;
+    if (submitting || signingSignature) return;
     const text = ownMark?.message ?? fallbackMessage;
     setDraft(text);
     if (sent) clearSent();
@@ -539,14 +542,17 @@ export default function Guestbook({
     }
   }
 
-  function handleLockSignature() {
-    if (submitting || activeOwnId !== null || lockedSignature !== null) return;
+  async function handleSignNote() {
+    if (posting.current || signingRef.current) return;
+    const targetNote = ownMark;
+    if (!targetNote || targetNote.signature) return;
+
     const trimmed = signatureInput.trim();
     if (!trimmed) {
       setFeedback({
         kind: "validation",
         target: "signature",
-        text: "Write a signature before signing, or post without one.",
+        text: "Enter a signature before locking.",
       });
       signatureInputRef.current?.focus();
       return;
@@ -560,10 +566,162 @@ export default function Guestbook({
       signatureInputRef.current?.focus();
       return;
     }
-    setLockedSignature(trimmed);
-    setSignatureInput(trimmed);
-    if (feedback) setFeedback(null);
-    input.current?.focus({ preventScroll: true });
+
+    liveRead.current?.abort();
+    const controller = new AbortController();
+    signingRef.current = controller;
+    const timeout = window.setTimeout(() => controller.abort("timeout"), POLL_INTERVAL);
+    setSigningSignature(true);
+    setFeedback(null);
+    try {
+      let challenge = challengeRef.current;
+      if (!challenge) {
+        const summary = await resolveDeviceSummary();
+        const latestData = await getNotes(controller.signal, summary?.keyFingerprint, normalizedSharedNoteId);
+        if (Array.isArray(latestData.marks)) {
+          setMarks(latestData.marks);
+        }
+        if (typeof latestData.ownMarkId === "string" && latestData.ownMarkId) {
+          syncOwnMarkId(latestData.ownMarkId);
+        }
+        if (typeof latestData.challenge === "string" && latestData.challenge) {
+          challengeRef.current = latestData.challenge;
+          challenge = latestData.challenge;
+        }
+      }
+      if (!challenge) {
+        throw new Error("Missing challenge");
+      }
+
+      let device: DeviceProofPayload;
+      try {
+        device = await signTraceRequest({
+          action: "sign",
+          challenge,
+          message: "",
+          signature: trimmed,
+          targetId: targetNote.id,
+        });
+      } catch {
+        setFeedback({
+          kind: "error",
+          text: "Couldn’t verify this device to lock your signature.",
+        });
+        return;
+      }
+
+      const response = await fetch("/api/traces", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          id: targetNote.id,
+          signature: trimmed,
+          challenge,
+          device,
+        }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as TraceMutationResponse | null;
+      if (typeof payload?.challenge === "string" && payload.challenge) {
+        challengeRef.current = payload.challenge;
+      }
+      const errorCode = typeof payload?.code === "string" ? payload.code : "";
+      const errorText = typeof payload?.error === "string" ? payload.error : "";
+
+      if (
+        (response.status === 400 || response.status === 401 || response.status === 403)
+        && (/challenge/i.test(errorCode) || /challenge/i.test(errorText))
+      ) {
+        if (!payload?.challenge) challengeRef.current = null;
+        if (signingRef.current === controller) signingRef.current = null;
+        void refresh();
+        setFeedback({
+          kind: "error",
+          text: "Security check refreshed. Please sign again.",
+        });
+        return;
+      }
+
+      if (response.status === 403 && /immutable/i.test(errorText)) {
+        if (signingRef.current === controller) signingRef.current = null;
+        void refresh();
+        setFeedback({
+          kind: "error",
+          text: "Published signatures are immutable.",
+        });
+        return;
+      }
+
+      if (response.status === 403) {
+        if (!payload?.challenge) {
+          if (signingRef.current === controller) signingRef.current = null;
+          void refresh();
+        }
+        setFeedback({ kind: "error", text: "You can only sign your own note." });
+        return;
+      }
+
+      if (response.status === 404) {
+        syncOwnMarkId(null);
+        if (signingRef.current === controller) signingRef.current = null;
+        void refresh();
+        setFeedback({
+          kind: "error",
+          text: errorText || "No existing note found for this device.",
+        });
+        return;
+      }
+
+      if (response.status === 429) {
+        if (!payload?.challenge) {
+          if (signingRef.current === controller) signingRef.current = null;
+          void refresh();
+        }
+        setFeedback({ kind: "error", text: "Too many updates. Try again shortly." });
+        return;
+      }
+
+      if (!response.ok || !payload?.mark) {
+        if (!payload?.challenge) {
+          if (signingRef.current === controller) signingRef.current = null;
+          void refresh();
+        }
+        setFeedback({
+          kind: "error",
+          text: errorText || "Couldn’t lock your signature. Please try again.",
+        });
+        return;
+      }
+
+      const { mark } = payload;
+      setMarks((current) =>
+        current.some((note) => note.id === mark.id)
+          ? current.map((note) => (note.id === mark.id ? mark : note))
+          : [mark, ...current].slice(0, NOTE_LIMIT),
+      );
+      if (typeof payload.ownMarkId === "string" && payload.ownMarkId) {
+        syncOwnMarkId(payload.ownMarkId);
+      }
+      setJustSignedId(mark.id);
+      setSignatureInput("");
+      setLiveError(false);
+      setFeedback({
+        kind: "success",
+        text: "Signature locked.",
+      });
+    } catch {
+      if (!controller.signal.aborted || controller.signal.reason === "timeout") {
+        setFeedback({
+          kind: "error",
+          text: "Couldn’t lock your signature. Please try again.",
+        });
+      }
+    } finally {
+      window.clearTimeout(timeout);
+      if (signingRef.current === controller) signingRef.current = null;
+      setSigningSignature(false);
+    }
   }
 
   async function handleShareNote(note: Note) {
@@ -587,7 +745,7 @@ export default function Guestbook({
 
   async function postNote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (posting.current) return;
+    if (posting.current || signingRef.current) return;
     const isEditing = Boolean(activeOwnId);
     const message = draft.trim();
     if (!message) {
@@ -608,15 +766,6 @@ export default function Guestbook({
       input.current?.focus();
       return;
     }
-    if (!isEditing && !lockedSignature && signatureInput.trim().length > 0) {
-      setFeedback({
-        kind: "validation",
-        target: "signature",
-        text: "Select Sign to lock your signature, or clear it to post unsigned.",
-      });
-      signatureInputRef.current?.focus();
-      return;
-    }
     liveRead.current?.abort();
     const controller = new AbortController();
     posting.current = controller;
@@ -624,7 +773,6 @@ export default function Guestbook({
     setSubmitting(true);
     clearSent();
     setFeedback(null);
-    const outgoingSignature = !isEditing && lockedSignature ? lockedSignature : undefined;
     try {
       let challenge = challengeRef.current;
       if (!challenge) {
@@ -658,7 +806,6 @@ export default function Guestbook({
               action: "create",
               challenge,
               message,
-              signature: outgoingSignature,
             });
       } catch {
         setFeedback({
@@ -677,13 +824,7 @@ export default function Guestbook({
         body: JSON.stringify(
           isEditing && activeOwnId
             ? { id: activeOwnId, message, shape: "round", challenge, device }
-            : {
-                message,
-                shape: "round",
-                ...(outgoingSignature ? { signature: outgoingSignature } : {}),
-                challenge,
-                device,
-              },
+            : { message, shape: "round", challenge, device },
         ),
       });
 
@@ -785,11 +926,6 @@ export default function Guestbook({
           ? payload.ownMarkId
           : mark.id;
       syncOwnMarkId(resolvedOwnId);
-      if (!isEditing) {
-        setJustPublishedId(mark.id);
-        setSignatureInput("");
-        setLockedSignature(null);
-      }
       setLiveError(false);
       setDraft("");
       setFeedback({
@@ -844,6 +980,8 @@ export default function Guestbook({
             const isOwn = activeOwnId !== null && activeOwnId === note.id;
             const isSharedNote = matchesSharedRef(note, normalizedSharedNoteId);
             const isSharedHighlight = highlightedSharedId !== null && highlightedSharedId === note.id;
+            const avatarSpec = note.signature ? generateSignatureAvatar(note.signature) : null;
+            const hasAvatar = Boolean(note.signature && avatarSpec && !avatarSpec.neutral);
             return (
               <li
                 key={note.id}
@@ -856,28 +994,38 @@ export default function Guestbook({
                   <div
                     className={styles.bubble}
                     data-own="true"
+                    data-signed={hasAvatar ? "true" : undefined}
                     data-shared-highlight={isSharedHighlight ? "true" : undefined}
                   >
-                    <button
-                      type="button"
-                      className={styles.messageButton}
-                      tabIndex={revealed ? undefined : -1}
-                      aria-label={`Edit your note: ${note.message}`}
-                      onClick={() => selectOwnNote(note.message)}
-                    >
-                      {note.message}
-                    </button>
-                    <div className={styles.bylineRow}>
-                      <div className={styles.byline}>
+                    {hasAvatar ? (
+                      <div className={styles.signedRow}>
                         <SignatureAvatar
-                          signature={note.signature ?? null}
+                          signature={note.signature}
                           size={32}
-                          reveal={justPublishedId === note.id}
+                          reveal={justSignedId === note.id}
                         />
-                        {note.signature ? (
-                          <span className={styles.signatureName}>{note.signature}</span>
-                        ) : null}
+                        <button
+                          type="button"
+                          className={styles.messageButton}
+                          tabIndex={revealed ? undefined : -1}
+                          aria-label={`Edit your note (${note.signature}): ${note.message}`}
+                          onClick={() => selectOwnNote(note.message)}
+                        >
+                          {note.message}
+                        </button>
                       </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className={styles.messageButton}
+                        tabIndex={revealed ? undefined : -1}
+                        aria-label={`Edit your note: ${note.message}`}
+                        onClick={() => selectOwnNote(note.message)}
+                      >
+                        {note.message}
+                      </button>
+                    )}
+                    <div className={styles.ownFooter}>
                       <button
                         type="button"
                         className={styles.shareButton}
@@ -892,19 +1040,26 @@ export default function Guestbook({
                 ) : (
                   <div
                     className={styles.bubble}
+                    data-signed={hasAvatar ? "true" : undefined}
                     data-shared-highlight={isSharedHighlight ? "true" : undefined}
                   >
-                    <p className={styles.message}>{note.message}</p>
-                    <div className={styles.byline}>
-                      <SignatureAvatar
-                        signature={note.signature ?? null}
-                        size={32}
-                        reveal={justPublishedId === note.id}
-                      />
-                      {note.signature ? (
-                        <span className={styles.signatureName}>{note.signature}</span>
-                      ) : null}
-                    </div>
+                    {hasAvatar ? (
+                      <div className={styles.signedRow}>
+                        <SignatureAvatar
+                          signature={note.signature}
+                          size={32}
+                          reveal={justSignedId === note.id}
+                        />
+                        <p
+                          className={styles.message}
+                          aria-label={`${note.signature}: ${note.message}`}
+                        >
+                          {note.message}
+                        </p>
+                      </div>
+                    ) : (
+                      <p className={styles.message}>{note.message}</p>
+                    )}
                   </div>
                 )}
               </li>
@@ -1030,10 +1185,10 @@ export default function Guestbook({
             </span>
           </button>
         </form>
-        {!activeOwnId ? (
-          lockedSignature ? (
+        {activeOwnId !== null && ownMark !== null ? (
+          ownMark.signature ? (
             <div className={styles.signatureBar} data-locked="true">
-              <span className={styles.lockedSignatureValue}>{lockedSignature}</span>
+              <span className={styles.lockedSignatureValue}>{ownMark.signature}</span>
               <span className={styles.lockedSignatureBadge}>Signature locked</span>
             </div>
           ) : (
@@ -1054,11 +1209,11 @@ export default function Guestbook({
                   aria-invalid={isSignatureInvalid}
                   placeholder="Signature (optional)"
                   value={signatureInput}
-                  readOnly={submitting}
+                  readOnly={submitting || signingSignature}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
                       event.preventDefault();
-                      handleLockSignature();
+                      void handleSignNote();
                     }
                   }}
                   onChange={(event) => {
@@ -1070,11 +1225,43 @@ export default function Guestbook({
                 <button
                   type="button"
                   className={styles.signButton}
-                  disabled={submitting}
+                  disabled={submitting || signingSignature}
+                  aria-busy={signingSignature}
+                  data-signing={signingSignature}
                   tabIndex={revealed ? undefined : -1}
-                  onClick={handleLockSignature}
+                  onClick={() => void handleSignNote()}
                 >
-                  Sign
+                  {signingSignature ? (
+                    <span className={styles.signButtonContent}>
+                      <svg
+                        className={styles.signSpinner}
+                        width="12"
+                        height="12"
+                        viewBox="0 0 20 20"
+                        fill="none"
+                        aria-hidden="true"
+                        focusable="false"
+                      >
+                        <circle
+                          cx="10"
+                          cy="10"
+                          r="6.5"
+                          stroke="currentColor"
+                          strokeOpacity="0.28"
+                          strokeWidth="2.4"
+                        />
+                        <path
+                          d="M10 3.5A6.5 6.5 0 0 1 16.5 10"
+                          stroke="currentColor"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      <span>Signing…</span>
+                    </span>
+                  ) : (
+                    "Sign"
+                  )}
                 </button>
               </div>
               <p className={styles.signatureHint}>
@@ -1082,11 +1269,6 @@ export default function Guestbook({
               </p>
             </div>
           )
-        ) : ownMark?.signature ? (
-          <div className={styles.signatureBar} data-locked="true">
-            <span className={styles.lockedSignatureValue}>{ownMark.signature}</span>
-            <span className={styles.lockedSignatureBadge}>Signature locked</span>
-          </div>
         ) : null}
       </div>
     </div>

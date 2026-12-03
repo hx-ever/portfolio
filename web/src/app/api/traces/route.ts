@@ -17,7 +17,13 @@ import {
   verifyDeviceProof,
 } from "@/lib/deviceAuth";
 import { NOTE_SLUG_RE } from "@/lib/noteSlug";
-import { createTrace, editTrace, readTraces } from "@/lib/trace-storage";
+import {
+  createTrace,
+  editTrace,
+  readTraces,
+  signTraceOnce,
+  type SignTraceOnceResult,
+} from "@/lib/trace-storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -209,6 +215,55 @@ export async function POST(request: Request) {
   }
 }
 
+function formatTraceUpdateResponse(
+  result: SignTraceOnceResult,
+  cookieDeviceId: string | null,
+  forbiddenMessage: string,
+) {
+  if (result.status === "limited") {
+    return errorResponse(
+      "Too many edits. Try again shortly.",
+      429,
+      { challenge: issueChallenge() },
+      { "Retry-After": String(result.seconds) },
+    );
+  }
+
+  if (result.status === "already_signed") {
+    return errorResponse("Published signatures are immutable.", 403, {
+      challenge: issueChallenge(),
+    });
+  }
+
+  if (result.status === "forbidden") {
+    return errorResponse(forbiddenMessage, 403, {
+      challenge: issueChallenge(),
+    });
+  }
+
+  if (result.status === "not_found") {
+    return errorResponse("No note found for this device yet.", 404, {
+      challenge: issueChallenge(),
+    });
+  }
+
+  const nextChallenge = issueChallenge();
+  const headers: Record<string, string> = {};
+  if (result.deviceId && !cookieDeviceId) {
+    headers["Set-Cookie"] = buildDeviceCookieHeader(result.deviceId);
+  }
+
+  return jsonNoStore(
+    {
+      mark: result.mark,
+      ownMarkId: result.mark.id,
+      challenge: nextChallenge,
+    },
+    200,
+    headers,
+  );
+}
+
 export async function PUT(request: Request) {
   if (!allowsSameOrigin(request, { requireOrigin: true })) {
     return errorResponse("Edit a note from this site.", 403);
@@ -227,10 +282,60 @@ export async function PUT(request: Request) {
     unknown
   >;
 
-  if (signature !== undefined) {
+  if (signature !== undefined && message !== undefined) {
     return errorResponse("Published signatures are immutable.", 403, {
       challenge: issueChallenge(),
     });
+  }
+
+  if (signature !== undefined && message === undefined) {
+    if (typeof id !== "string" || !MARK_ID_RE.test(id)) {
+      return errorResponse("Invalid note identifier.", 400);
+    }
+
+    const sanitizedSig = sanitizeSignature(signature);
+    if (!sanitizedSig.ok) {
+      if (sanitizedSig.reason === "too_long") {
+        return errorResponse("Signature must be 40 characters or fewer.", 400);
+      }
+      return errorResponse("Invalid signature.", 400);
+    }
+    if (sanitizedSig.value === null) {
+      return errorResponse("Enter a signature before locking.", 400);
+    }
+
+    try {
+      const proof = await verifyDeviceProof({
+        action: "sign",
+        challenge,
+        message: "",
+        signature: signature as string,
+        targetId: id,
+        device,
+      });
+      if (!proof.ok) {
+        return errorResponse(proof.error, 403, { challenge: issueChallenge() });
+      }
+
+      const cookieDeviceId = readDeviceIdFromRequest(request);
+      const ipHash = getClientIpHash(request);
+
+      const result = await signTraceOnce({
+        targetId: id,
+        signature: sanitizedSig.value,
+        cookieDeviceId,
+        keyHash: proof.keyHash,
+        ipHash,
+      });
+
+      return formatTraceUpdateResponse(
+        result,
+        cookieDeviceId,
+        "You can only sign your own note.",
+      );
+    } catch {
+      return errorResponse("Trace storage is temporarily unavailable.", 503);
+    }
   }
 
   if (id !== undefined && (typeof id !== "string" || !MARK_ID_RE.test(id))) {
@@ -275,41 +380,10 @@ export async function PUT(request: Request) {
       ipHash,
     });
 
-    if (result.status === "limited") {
-      return errorResponse(
-        "Too many edits. Try again shortly.",
-        429,
-        { challenge: issueChallenge() },
-        { "Retry-After": String(result.seconds) },
-      );
-    }
-
-    if (result.status === "forbidden") {
-      return errorResponse("You can only edit your own note.", 403, {
-        challenge: issueChallenge(),
-      });
-    }
-
-    if (result.status === "not_found") {
-      return errorResponse("No note found for this device yet.", 404, {
-        challenge: issueChallenge(),
-      });
-    }
-
-    const nextChallenge = issueChallenge();
-    const headers: Record<string, string> = {};
-    if (result.deviceId && !cookieDeviceId) {
-      headers["Set-Cookie"] = buildDeviceCookieHeader(result.deviceId);
-    }
-
-    return jsonNoStore(
-      {
-        mark: result.mark,
-        ownMarkId: result.mark.id,
-        challenge: nextChallenge,
-      },
-      200,
-      headers,
+    return formatTraceUpdateResponse(
+      result,
+      cookieDeviceId,
+      "You can only edit your own note.",
     );
   } catch {
     return errorResponse("Trace storage is temporarily unavailable.", 503);

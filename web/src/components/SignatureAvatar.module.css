@@ -1,6 +1,12 @@
 .root {
   display: block;
-  flex-shrink: 0;
+  width: var(--avatar-size, 32px);
+  height: var(--avatar-size, 32px);
+  min-width: var(--avatar-size, 32px);
+  min-height: var(--avatar-size, 32px);
+  aspect-ratio: 1 / 1;
+  flex: 0 0 auto;
+  border-radius: 50%;
   overflow: visible;
   user-select: none;
   transform-origin: center;

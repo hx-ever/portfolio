@@ -163,7 +163,7 @@ export type VerifiedDeviceProof =
  * one-time challenge nonce in Redis so replays are rejected.
  */
 export async function verifyDeviceProof(params: {
-  action: "create" | "edit";
+  action: "create" | "edit" | "sign";
   challenge: unknown;
   message: string;
   signature?: string;

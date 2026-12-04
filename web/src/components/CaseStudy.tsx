@@ -7,6 +7,8 @@ import {
   useRef,
   useState,
   type ComponentType,
+  type MouseEvent,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
@@ -30,6 +32,12 @@ interface Capability {
   snippet?: string;
 }
 
+interface FlowStep {
+  label: string;
+  detail: string;
+  alternatives?: { label: string; detail: string }[];
+}
+
 interface CaseStudyConfig {
   /** secondary footer link — omitted when there's no public repository */
   repo?: string;
@@ -46,6 +54,7 @@ interface CaseStudyConfig {
   };
   firmwareNote?: string;
   Diagram?: ComponentType<{ accent: string }>;
+  mobileFlow?: FlowStep[];
   capabilities?: Capability[];
 }
 
@@ -374,6 +383,12 @@ const CASE_STUDIES: Record<string, CaseStudyConfig> = {
     firmwareNote:
       "One loop, five screens: a small state machine moves between them, gated by a PIR presence check.",
     Diagram: AuraDiagram,
+    mobileFlow: [
+      { label: "PIR wake gate", detail: "Motion wakes the display. It sleeps after 10 seconds without motion." },
+      { label: "Main · RoboEyes", detail: "The navigation button switches between the face and the menu or last page." },
+      { label: "Menu", detail: "Turn the encoder to highlight a page and press to open it." },
+      { label: "Temperature · Humidity · About", detail: "Press the encoder on any page to return to the menu." },
+    ],
     capabilities: AURA_CAPABILITIES,
   },
   landrover: {
@@ -391,6 +406,12 @@ const CASE_STUDIES: Record<string, CaseStudyConfig> = {
     firmwareNote:
       "Two nested loops in Mbed C++ on a Nucleo STM32F401RE: an outer position PID reads the line, and two inner PI loops hold each wheel to the speed it demands.",
     Diagram: BuggyDiagram,
+    mobileFlow: [
+      { label: "Hybrid sensor array", detail: "Measures line displacement across ±17 mm." },
+      { label: "Position PID", detail: "Converts line displacement into a speed target for each wheel." },
+      { label: "Wheel PI ×2", detail: "Each controller uses encoder feedback to hold its target speed." },
+      { label: "Motors", detail: "PWM drives both motors. The rover’s motion shifts the line under the array, closing the outer loop." },
+    ],
     capabilities: BUGGY_CAPABILITIES,
   },
   hxkeysair: {
@@ -407,6 +428,18 @@ const CASE_STUDIES: Record<string, CaseStudyConfig> = {
     firmwareNote:
       "One keymap, two personalities: a 4×3 diode matrix feeds KMK's scan loop, and a single toggle key flips every binding.",
     Diagram: KeysDiagram,
+    mobileFlow: [
+      { label: "4×3 diode matrix and rotary encoder", detail: "KMK scans the keys and reads the encoder on the RP2040." },
+      {
+        label: "Active keymap",
+        detail: "One key, TG(1), switches between the two layers.",
+        alternatives: [
+          { label: "Layer 0 · Gaming", detail: "Snap-tap WASD and volume or mute on the encoder." },
+          { label: "Layer 1 · Launcher", detail: "App and typing macros, plus RGB hue or toggle on the encoder." },
+        ],
+      },
+      { label: "USB HID", detail: "Both layers send input reports to the host." },
+    ],
     capabilities: KEYS_CAPABILITIES,
   },
   // Minimal studies — the description (from sections.ts) plus a repo link.
@@ -452,6 +485,7 @@ export default function CaseStudyCta({ section }: { section: ShowcaseSection }) 
         onClick={() => setOpen(true)}
       >
         <CaseStudyGlyph />
+        Case study
       </button>
       {open && createPortal(
         <CaseStudyModal
@@ -468,6 +502,13 @@ export default function CaseStudyCta({ section }: { section: ShowcaseSection }) 
   );
 }
 
+function jumpToSection(event: MouseEvent<HTMLAnchorElement>, heading: RefObject<HTMLHeadingElement | null>) {
+  if (!heading.current) return;
+  event.preventDefault();
+  heading.current.focus({ preventScroll: true });
+  heading.current.scrollIntoView({ block: "start" });
+}
+
 function CaseStudyModal({
   section,
   study,
@@ -480,6 +521,12 @@ function CaseStudyModal({
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
+  const boardHeading = useRef<HTMLHeadingElement>(null);
+  const firmwareHeading = useRef<HTMLHeadingElement>(null);
+  const boardId = `${titleId}-board`;
+  const firmwareId = `${titleId}-firmware`;
+  const { Diagram, capabilities, mobileFlow } = study;
+  const hasFirmware = Boolean(Diagram && capabilities);
   const pressedBackdrop = useRef(false);
 
   useEffect(() => {
@@ -502,14 +549,23 @@ function CaseStudyModal({
       }}
     >
       <div className={styles.panel}>
-        <button
-          className={styles.close}
-          type="button"
-          onClick={() => dialog.current?.close()}
-          aria-label="Close case study"
-        >
-          ✕
-        </button>
+        <div className={styles.toolbar}>
+          {(study.pcb || hasFirmware) && (
+            <nav className={styles.jumpBar} aria-label="Case study sections">
+              {study.pcb && <a href={`#${boardId}`} onClick={(event) => jumpToSection(event, boardHeading)}>Board</a>}
+              {study.pcb && hasFirmware && <span aria-hidden="true">·</span>}
+              {hasFirmware && <a href={`#${firmwareId}`} onClick={(event) => jumpToSection(event, firmwareHeading)}>Firmware</a>}
+            </nav>
+          )}
+          <button
+            className={styles.close}
+            type="button"
+            onClick={() => dialog.current?.close()}
+            aria-label="Close case study"
+          >
+            ✕
+          </button>
+        </div>
 
         <header className={styles.header}>
           <span className={styles.eyebrow}>
@@ -520,20 +576,41 @@ function CaseStudyModal({
         </header>
 
         {study.pcb && (
-          <section className={styles.block} aria-label="PCB viewer">
+          <section className={styles.block} aria-labelledby={boardId}>
+            <h3 ref={boardHeading} id={boardId} className={`${styles.blockTitle} ${styles.boardTitle}`} tabIndex={-1}>Board</h3>
             <PcbViewer name={section.name} pcb={study.pcb} />
           </section>
         )}
 
-        {study.Diagram && study.capabilities && (
-          <section className={styles.block} aria-label="Firmware architecture">
-            <h3 className={styles.blockTitle}>Firmware</h3>
+        {Diagram && capabilities && (
+          <section className={styles.block} aria-labelledby={firmwareId}>
+            <h3 ref={firmwareHeading} id={firmwareId} className={styles.blockTitle} tabIndex={-1}>Firmware</h3>
             {study.firmwareNote && <p className={styles.blockNote}>{study.firmwareNote}</p>}
-            <div className={styles.diagramScroll} role="region" aria-label="Firmware diagram" tabIndex={0}>
-              <study.Diagram accent={section.accent} />
+            <div className={styles.diagramWell} role="region" aria-label="Firmware diagram" data-mobile-flow={Boolean(mobileFlow)}>
+              <Diagram accent={section.accent} />
+              {mobileFlow && (
+                <ol className={styles.mobileFlow} role="list">
+                  {mobileFlow.map((step) => (
+                    <li key={step.label} className={styles.flowStep}>
+                      <strong>{step.label}</strong>
+                      <p>{step.detail}</p>
+                      {step.alternatives && (
+                        <ul className={styles.flowAlternatives} role="list">
+                          {step.alternatives.map((alternative) => (
+                            <li key={alternative.label}>
+                              <strong>{alternative.label}</strong>
+                              <p>{alternative.detail}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
             </div>
             <div className={styles.cards}>
-              {study.capabilities.map((cap) => (
+              {capabilities.map((cap) => (
                 <article key={cap.label} className={styles.card}>
                   <h4 className={styles.cardLabel}>{cap.label}</h4>
                   <p className={styles.cardDesc}>{cap.desc}</p>

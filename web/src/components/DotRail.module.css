@@ -18,10 +18,40 @@
 }
 
 .dot {
+  position: relative;
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
+}
+
+.dotLabel {
+  position: absolute;
+  inset-inline-end: calc(100% + 2px);
+  z-index: 1;
+  padding: 8px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--reading);
+  box-shadow: var(--shadow-small);
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.dot:is(:hover, :focus-visible) .dotLabel {
+  visibility: visible;
+  opacity: 1;
+}
+
+.index,
+.projectMenu:popover-open {
+  display: none;
 }
 
 .dot::before {
@@ -42,8 +72,66 @@
   background: var(--dot-color, var(--signature));
 }
 
-@media (max-width: 880px) {
+@media (max-width: 880px), (hover: none), (pointer: coarse) {
   .rail {
-    right: 2px;
+    inset: auto max(var(--page-gutter), env(safe-area-inset-right))
+      max(10px, env(safe-area-inset-bottom)) auto;
+    transform: none;
+  }
+
+  .dot { display: none; }
+
+  .index {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 72px;
+    min-height: 44px;
+    padding-inline: 12px;
+    border: 1px solid var(--control-line);
+    border-radius: 999px;
+    background: var(--reading);
+    box-shadow: var(--shadow-small);
+    color: var(--signature-deep);
+    font: 650 14px/1 var(--font-mono), monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .projectMenu:popover-open {
+    display: block;
+    position: fixed;
+    inset: auto max(var(--page-gutter), env(safe-area-inset-right))
+      calc(52px + max(10px, env(safe-area-inset-bottom))) auto;
+    width: min(240px, calc(100vw - var(--page-gutter) * 2));
+    max-height: calc(100dvh - 76px);
+    margin: 0;
+    padding: 5px;
+    overflow-y: auto;
+    border: 1px solid var(--hairline);
+    border-radius: 12px;
+    background: var(--reading);
+    color: var(--fg);
+    box-shadow: var(--shadow);
+  }
+
+  .projectMenu ul { list-style: none; }
+
+  .projectMenu a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding-inline: 10px;
+    border-radius: 7px;
+    font-weight: 600;
+  }
+
+  .projectMenu a:is(:hover, [aria-current]) { background: var(--signature-tint); }
+  .projectMenu a:focus-visible { outline-offset: -2px; }
+
+  .projectMenu a span {
+    color: var(--signature-deep);
+    font: 500 12px var(--font-mono), monospace;
   }
 }

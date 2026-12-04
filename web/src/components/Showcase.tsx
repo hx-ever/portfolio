@@ -57,6 +57,16 @@ export default function Showcase({
             cameraPosition={[0, 0, 4]}
             fov={34}
             className={section.id === "arx" ? styles.bleedTop : undefined}
+            fallback={
+              <div className={styles.still}>
+                <Image
+                  src={`/showcase-stills/${section.id}.webp`}
+                  alt={`Static view of ${section.name}`}
+                  fill
+                  unoptimized
+                />
+              </div>
+            }
           />
         </div>
 
@@ -66,9 +76,7 @@ export default function Showcase({
             {section.tag}
           </span>
           <h2 className={styles.title}>{section.name}</h2>
-          {/* pain-point pitch — the technical description moved to the case
-              study; same styling, content swap only */}
-          <p className={styles.description}>{section.pitch}</p>
+          <p className={styles.description}>{section.summary}</p>
           {section.caseStudy ? (
             <CaseStudyCta section={section} />
           ) : (
@@ -106,7 +114,7 @@ function CtaLink({ section }: { section: ShowcaseSection }) {
       : {}),
   };
   const preview = section.preview;
-  if (!preview) return <a {...anchorProps}><CaseStudyGlyph /></a>;
+  if (!preview) return <a {...anchorProps}><CaseStudyGlyph />Case study</a>;
 
   const show = () => {
     const wrap = wrapRef.current;
@@ -140,6 +148,7 @@ function CtaLink({ section }: { section: ShowcaseSection }) {
     >
       <a {...anchorProps} onFocus={show} onBlur={hide}>
         <CaseStudyGlyph />
+        Case study
       </a>
       <div
         ref={panelRef}

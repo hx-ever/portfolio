@@ -65,6 +65,15 @@
   min-height: 0;
 }
 
+.still {
+  position: absolute;
+  inset: 0;
+}
+
+.still img {
+  object-fit: contain;
+}
+
 /* Arx enters from above its stage. Keep the canvas headroom in sync with EchoModel. */
 .bleedTop {
   position: absolute !important;
@@ -75,6 +84,9 @@
   width: auto !important;
   height: auto !important;
 }
+
+/* Keep the still in the normal stage when the animated entry is unavailable. */
+.bleedTop .still { top: 160px; }
 
 .copy {
   position: relative;
@@ -108,9 +120,12 @@
 }
 
 .cta {
-  display: inline-grid;
-  place-items: center;
-  width: 70px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding-inline: 13px;
+  font-size: 14px;
+  font-weight: 650;
   min-height: 44px;
   margin-top: 24px;
   border: 1px solid var(--accent);
@@ -213,13 +228,26 @@
 }
 
 @media (max-width: 880px) {
+  .section {
+    display: grid;
+    height: auto;
+    min-height: 100svh;
+  }
+
+  .ghostNumeral,
+  .tag { display: none; }
+
   .layout,
   .section[data-layout="model-right"] .layout,
   .section[data-layout="model-center"] .layout {
+    width: 100%;
+    height: min(100svh, 720px);
+    min-height: min-content;
+    align-self: center;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
-    padding: 88px 48px clamp(20px, 3.5svh, 32px) var(--page-gutter);
-    gap: 20px;
+    grid-template-rows: minmax(144px, 1fr) auto;
+    padding: 80px var(--page-gutter) max(66px, calc(58px + env(safe-area-inset-bottom)));
+    gap: 10px;
   }
 
   .section[data-layout="model-right"] .stage,
@@ -234,8 +262,12 @@
     align-self: stretch;
   }
 
-  .title { font-size: clamp(36px, 10vw, 56px); }
-  .description { margin-top: 12px; }
-  .cta { margin-top: 16px; }
+  .title {
+    margin-top: 0;
+    font-size: clamp(32px, 8.2vw, 56px);
+  }
+
+  .description { margin-top: 8px; line-height: 1.42; }
+  .cta, .previewWrap { margin-top: 12px; }
   .previewWrap .cta { margin-top: 0; }
 }

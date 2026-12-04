@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentType } from "react";
+import { Component, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import type ModelCanvasRenderer from "./ModelCanvasRenderer";
 import styles from "./ModelCanvas.module.css";
 
@@ -28,6 +28,23 @@ interface ModelCanvasProps<Props extends object> {
   cameraPosition?: [number, number, number];
   fov?: number;
   className?: string;
+  fallback?: ReactNode;
+}
+
+class ModelBoundary extends Component<{ onFailure: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch() {
+    this.props.onFailure();
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 /** Load the renderer and scene together near the viewport. */
@@ -38,6 +55,7 @@ export default function ModelCanvas<Props extends object>({
   cameraPosition = [0, 0, 6],
   fov = 32,
   className,
+  fallback,
 }: ModelCanvasProps<Props>) {
   const ref = useRef<HTMLDivElement>(null);
   const [scene, setScene] = useState<{
@@ -46,17 +64,24 @@ export default function ModelCanvas<Props extends object>({
   } | null>(null);
   const [active, setActive] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const hasFallback = Boolean(fallback);
 
   useEffect(() => {
     const el = ref.current;
-    if (!enabled || !el) return;
+    if (!enabled || !el || failed) return;
 
     let disposed = false;
+    const handleContextLoss = () => setFailed(true);
+    if (hasFallback) el.addEventListener("webglcontextlost", handleContextLoss, true);
     const mountObserver = new IntersectionObserver(
       ([entry]) => {
         if (disposed || !entry.isIntersecting) return;
         mountObserver.disconnect();
-        if (!supportsWebGL()) return;
+        if (!supportsWebGL()) {
+          setFailed(true);
+          return;
+        }
         setLoading(true);
         // Resolve both modules before mounting the canvas so there is no
         // second loading boundary between the renderer and the model.
@@ -66,7 +91,7 @@ export default function ModelCanvas<Props extends object>({
           })
           .catch((error: unknown) => {
             if (disposed) return;
-            setLoading(false);
+            setFailed(true);
             console.error("The 3D scene could not load.", error);
           });
       },
@@ -86,8 +111,15 @@ export default function ModelCanvas<Props extends object>({
       disposed = true;
       mountObserver.disconnect();
       activeObserver.disconnect();
+      if (hasFallback) el.removeEventListener("webglcontextlost", handleContextLoss, true);
     };
-  }, [enabled, loadModel]);
+  }, [enabled, failed, hasFallback, loadModel]);
+
+  const renderedScene = enabled && scene && (
+    <scene.Renderer active={active} cameraPosition={cameraPosition} fov={fov}>
+      <scene.Model {...modelProps} />
+    </scene.Renderer>
+  );
 
   return (
     <div
@@ -95,10 +127,10 @@ export default function ModelCanvas<Props extends object>({
       className={className}
       style={{ width: "100%", height: "100%", position: "relative" }}
     >
-      {enabled && scene ? (
-        <scene.Renderer active={active} cameraPosition={cameraPosition} fov={fov}>
-          <scene.Model {...modelProps} />
-        </scene.Renderer>
+      {enabled && failed ? fallback : renderedScene ? (
+        hasFallback ? (
+          <ModelBoundary onFailure={() => setFailed(true)}>{renderedScene}</ModelBoundary>
+        ) : renderedScene
       ) : enabled && loading ? (
         <div className={styles.loading} data-visible="true" aria-hidden="true" />
       ) : null}

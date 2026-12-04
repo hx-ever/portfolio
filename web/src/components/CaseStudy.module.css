@@ -23,13 +23,14 @@
 }
 
 .panel {
+  --panel-padding: clamp(16px, 4vw, 40px);
   position: relative;
   width: min(960px, 100%);
   max-height: calc(100dvh - 2 * clamp(12px, 3vh, 32px));
   overflow-y: auto;
   overscroll-behavior: contain;
-  scroll-padding-block: 56px 16px;
-  padding: clamp(16px, 4vw, 40px);
+  scroll-padding-block: 62px 16px;
+  padding: 0 var(--panel-padding) var(--panel-padding);
   border-radius: 16px;
   background: var(--reading);
   color: var(--fg);
@@ -42,16 +43,48 @@
   from { opacity: 0; translate: 0 8px; }
 }
 
-.close {
+.toolbar {
   position: sticky;
   top: 0;
-  z-index: 1;
-  float: right;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 calc(-1 * var(--panel-padding)) 16px;
+  padding: 4px var(--panel-padding);
+  background: var(--reading);
+}
+
+.toolbar:has(.jumpBar) { border-bottom: 1px solid var(--hairline); }
+
+.jumpBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.jumpBar a {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.jumpBar a:first-child { margin-inline-start: -10px; }
+.jumpBar a:is(:hover, :focus-visible) { background: var(--raised); }
+
+.close {
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
-  margin: 0 0 8px 12px;
+  flex-shrink: 0;
+  margin-inline-start: auto;
   border-radius: 8px;
   font-size: 15px;
   background: var(--reading);
@@ -87,7 +120,6 @@
 }
 
 .block {
-  clear: both;
   margin-top: clamp(24px, 4.5vh, 40px);
 }
 
@@ -95,6 +127,8 @@
   font: 700 24px/1.15 var(--font-display), sans-serif;
   letter-spacing: -0.02em;
 }
+
+.boardTitle { margin-bottom: 10px; }
 
 .blockNote {
   margin: 8px 0 16px;
@@ -249,8 +283,7 @@
   text-align: center;
 }
 
-.diagramScroll {
-  overflow-x: auto;
+.diagramWell {
   margin-block: 12px;
   border: 1px solid var(--hairline);
   border-radius: 12px;
@@ -260,7 +293,6 @@
 .diagram {
   display: block;
   width: 100%;
-  min-width: 720px;
   height: auto;
   margin-top: 4px;
 }
@@ -272,6 +304,55 @@
 
 .diagramLabel { fill: var(--fg); }
 .diagramNote { fill: var(--muted); }
+
+.mobileFlow { display: none; }
+
+@media (max-width: 820px) {
+  .diagramWell[data-mobile-flow="true"] .diagram { display: none; }
+
+  .mobileFlow {
+    display: grid;
+    gap: 20px;
+    padding: 14px;
+    list-style: none;
+  }
+
+  .flowStep {
+    position: relative;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+    background: var(--reading);
+  }
+
+  .flowStep:not(:last-child)::after {
+    content: "↓";
+    position: absolute;
+    top: calc(100% + 1px);
+    inset-inline-start: 14px;
+    color: var(--muted);
+    font: 500 15px/20px var(--font-mono), monospace;
+  }
+
+  .mobileFlow strong { font-size: 14px; font-weight: 650; }
+
+  .mobileFlow p {
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  .flowAlternatives {
+    display: grid;
+    gap: 8px;
+    margin-top: 10px;
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid var(--accent);
+    list-style: none;
+  }
+}
 
 .cards {
   display: grid;
@@ -352,16 +433,12 @@
   margin-top: 4px;
   padding: 12px 14px;
   border-radius: 8px;
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
   background: var(--inspection);
   color: var(--inspection-text);
-  scrollbar-color: var(--focus-dark) var(--inspection);
   font: 400 13px/1.55 var(--font-mono), monospace;
-}
-
-.peek pre:focus-visible {
-  outline: 2px solid var(--focus-dark);
-  outline-offset: -4px;
 }
 
 .peek code { font: inherit; }

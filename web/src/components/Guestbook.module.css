@@ -29,7 +29,7 @@
   opacity: 0;
 }
 
-.overlay[data-revealed="false"] .form {
+.overlay[data-revealed="false"] :is(.form, .dockButton) {
   opacity: 0;
   transform: translateY(14px);
   pointer-events: none;
@@ -62,8 +62,11 @@
   --bubble-edge: var(--fg);
   position: relative;
   isolation: isolate;
-  overflow: hidden;
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 44px;
+  min-height: 44px;
   max-width: 100%;
   padding: 8px 12px;
   border: 2px solid var(--bubble-edge);
@@ -75,77 +78,54 @@
   font-size: 0.875rem;
   line-height: 1.42;
   text-align: start;
-  overflow-wrap: break-word;
   pointer-events: none;
 }
 
-.message,
-.messageButton {
-  display: block;
-  width: 100%;
-  color: inherit;
-  font: inherit;
+.message {
+  min-width: 0;
   font-weight: 700;
-  line-height: inherit;
-  text-align: start;
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }
 
-.lane[data-long-token="true"] .message,
-.lane[data-long-token="true"] .messageButton {
-  overflow-wrap: anywhere;
-}
-
-.messageButton {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.messageButton:focus-visible { outline-offset: 2px; }
-
-.signedRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.signedRow .message,
-.signedRow .messageButton {
-  flex: 1 1 auto;
-  width: auto;
-}
-
-.signedRow .message { min-width: 0; }
-
-.ownFooter {
-  display: flex;
-  justify-content: flex-end;
-  gap: 4px;
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--hairline);
-}
+.lane[data-long-token="true"] .message { overflow-wrap: anywhere; }
 
 .lane[data-own="true"] .bubble {
-  --bubble-surface: var(--mint-tint);
-  --bubble-edge: var(--success);
   pointer-events: auto;
   transition: border-color 180ms var(--ease-settle), box-shadow 220ms var(--ease-settle);
 }
 
-.lane[data-own="true"] .bubble:hover {
-  --bubble-edge: var(--signature);
-  box-shadow: var(--shadow);
+.lane[data-own="true"] .bubble:focus-visible {
+  border-radius: 13px 16px 12px 16px / 16px 12px 16px 13px;
 }
 
-.lane[data-own="true"] .bubble:has(.messageButton:active) {
-  box-shadow: var(--shadow-small);
+.lane[data-own="true"] .bubble:is(:hover, :focus-visible),
+.overlay:has(.dockButton:is(:hover, :focus-visible), .shareButton[data-copied="true"]) .lane[data-own="true"] .bubble {
+  --bubble-edge: var(--signature);
+  box-shadow: var(--shadow), 0 0 0 2px var(--signature-tint);
+}
+
+.editIndicator {
+  position: absolute;
+  top: -7px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border: 1px solid var(--control-line);
+  border-radius: 50%;
+  background: var(--reading);
+  color: var(--signature-deep);
+  opacity: 0;
+  translate: 0 3px;
+  transition: opacity 180ms var(--ease-settle), translate 220ms var(--ease-glide);
+  pointer-events: none;
+}
+
+.bubble:is(:hover, :focus-visible) .editIndicator {
+  opacity: 1;
+  translate: 0 0;
 }
 
 .lane[data-shared="true"] .bubble[data-shared-highlight="true"] {
@@ -163,32 +143,63 @@
   }
 }
 
-.shareButton {
+.dockButton,
+.signButton,
+.skipSignature {
+  position: relative;
+  display: grid;
+  place-items: center;
   flex: none;
-  min-width: 44px;
-  min-height: 44px;
-  max-width: 100%;
-  padding: 0 10px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  transition:
+    border-color 180ms var(--ease-settle),
+    background-color 180ms var(--ease-settle),
+    box-shadow 220ms var(--ease-glide),
+    color 180ms var(--ease-settle);
+}
+
+.dockButton:focus-visible,
+.signButton:focus-visible,
+.skipSignature:focus-visible { border-radius: 50%; }
+
+.dockButton {
+  pointer-events: auto;
   border: 1px solid var(--control-line);
-  border-radius: 8px;
   background: var(--reading);
-  color: var(--signature);
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.25;
-  white-space: nowrap;
-  transition: border-color 180ms var(--ease-settle), background-color 180ms var(--ease-settle);
+  color: var(--signature-deep);
+  box-shadow: var(--shadow-small);
 }
 
-.shareButton:hover {
+.dockButton:is(:hover, :focus-visible) {
   border-color: var(--signature);
-  background: var(--raised);
+  background: var(--signature-tint);
+  box-shadow: var(--shadow);
 }
 
-.shareButton[data-copied="true"] {
+.dockButton:active { box-shadow: none; }
+
+.shareButton[data-copied="true"],
+.signButton[data-confirmed="true"] {
   border-color: var(--success);
   background: var(--success-surface);
   color: var(--success);
+}
+
+.shareButton[data-copied="true"]::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--success);
+  border-radius: inherit;
+  pointer-events: none;
+  animation: copyPulse 520ms var(--ease-glide) both;
+}
+
+@keyframes copyPulse {
+  from { opacity: .6; scale: 1; }
+  to { opacity: 0; scale: 1.28; }
 }
 
 .dock {
@@ -202,7 +213,7 @@
     max(var(--dock-gap), env(safe-area-inset-bottom))
   );
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 6px;
   width: min(400px, calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));
   scroll-margin-block-end: var(--dock-gap);
@@ -221,96 +232,98 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-.signButton,
-.skipSignature {
-  flex: none;
-  min-width: 44px;
-  min-height: 44px;
-  border-radius: 999px;
-  font-size: 0.8125rem;
-  font-weight: 650;
+.composerGlyph,
+.signaturePreview {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  margin-inline-start: 4px;
+  color: var(--signature-deep);
 }
 
-.skipSignature {
-  color: var(--muted);
+.noteStroke,
+.pencilStroke,
+.actionStroke,
+.signSpinner,
+.confirmationStroke {
+  transform-origin: center;
+  transform-box: view-box;
+  transition: opacity 180ms var(--ease-settle), transform 240ms var(--ease-glide);
 }
+
+.pencilStroke,
+.signSpinner,
+.confirmationStroke {
+  opacity: 0;
+  transform: scale(.72);
+}
+
+.composerGlyph[data-editing="true"] .noteStroke,
+.shareButton[data-copied="true"] .actionStroke,
+.signButton:is([data-signing="true"], [data-confirmed="true"]) .actionStroke {
+  opacity: 0;
+  transform: scale(.72);
+}
+
+.composerGlyph[data-editing="true"] .pencilStroke,
+.shareButton[data-copied="true"] .confirmationStroke,
+.signButton[data-confirmed="true"] .confirmationStroke {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.skipSignature { color: var(--muted); }
 
 .skipSignature:hover:not(:disabled) {
   color: var(--signature-deep);
   background: var(--raised);
 }
 
+.skipSignature:disabled { opacity: .4; }
+
 .signButton {
-  padding-inline: 15px;
+  border: 1px solid transparent;
   background: var(--signature);
   color: var(--reading);
 }
 
-.signButton:hover:not(:disabled) {
-  background: var(--signature-deep);
-}
+.signButton:hover:not([aria-disabled="true"]) { background: var(--signature-deep); }
+.signButton[aria-disabled="true"] { cursor: default; }
 
-.signButton:disabled {
+.signButton[data-signing="true"] {
   cursor: wait;
   background: var(--raised);
   color: var(--signature-deep);
 }
 
-.signButton:focus-visible,
-.skipSignature:focus-visible {
-  border-radius: 999px;
-}
-
-.signButtonContent {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.signButtonContent svg {
-  flex: none;
+.signButton[data-signing="true"] .signSpinner {
+  opacity: 1;
+  transform: scale(1);
   animation: sendSpin 750ms linear infinite;
 }
 
-.signatureComplete {
-  flex: 1;
-  padding-inline: 12px 4px;
-  color: var(--success);
-  font-weight: 650;
-}
-
-.signatureCheck {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  color: var(--success);
-  background: var(--success-surface);
-}
-
-.signatureCheck circle,
-.signatureCheck path {
+:is(.shareButton[data-copied="true"], .signButton[data-confirmed="true"]) .confirmationStroke > * {
   stroke-dasharray: 1;
-  animation: drawSignatureCheck 330ms var(--ease-glide) both;
+  animation: drawConfirmation 330ms var(--ease-glide) both;
 }
 
-.signatureCheck circle {
+:is(.shareButton[data-copied="true"], .signButton[data-confirmed="true"]) .confirmationStroke path {
+  animation-delay: 105ms;
+}
+
+.confirmationStroke circle {
   transform: rotate(-90deg);
   transform-origin: center;
 }
 
-.signatureCheck path {
-  animation-delay: 180ms;
-}
-
-@keyframes drawSignatureCheck {
+@keyframes drawConfirmation {
   from { stroke-dashoffset: 1; }
   to { stroke-dashoffset: 0; }
 }
 
 .form {
+  flex: 1;
+  min-width: 0;
   position: relative;
   isolation: isolate;
   display: flex;
@@ -352,7 +365,7 @@
   width: 0;
   min-width: 0;
   min-height: 44px;
-  padding-inline: 12px 4px;
+  padding-inline: 0 4px;
   border: none;
   background: transparent;
   color: var(--fg);
@@ -598,9 +611,6 @@
     padding-block: 8px;
     font-size: 0.8125rem;
     line-height: 1.38;
-  }
-
-  .signedRow {
     gap: 8px;
   }
 }
@@ -616,8 +626,7 @@
     line-height: 1.36;
   }
 
-  .overlay[data-compact-long="true"] .lane[data-long-token="true"] .message,
-  .overlay[data-compact-long="true"] .lane[data-long-token="true"] .messageButton {
+  .overlay[data-compact-long="true"] .lane[data-long-token="true"] .message {
     font-family: var(--font-mono), monospace;
   }
 }
@@ -639,7 +648,6 @@
     background: var(--reading);
   }
 
-  .lane[data-own="true"] .bubble { background: var(--signature-tint); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -650,15 +658,19 @@
     box-shadow: var(--shadow-small), 0 0 0 1.5px var(--signature);
   }
 
-  .shareButton {
-    transition: none;
-  }
+  .editIndicator { translate: none; }
+
+  .noteStroke,
+  .pencilStroke,
+  .actionStroke,
+  .signSpinner,
+  .confirmationStroke { transform: none !important; }
 
   .send[data-submitting="true"] .spinnerIcon,
-  .signButtonContent svg,
+  .signButton[data-signing="true"] .signSpinner,
+  .shareButton[data-copied="true"]::after,
   .composerFields,
-  .signatureCheck circle,
-  .signatureCheck path {
+  :is(.shareButton[data-copied="true"], .signButton[data-confirmed="true"]) .confirmationStroke > * {
     animation: none;
     stroke-dashoffset: 0;
   }

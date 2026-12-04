@@ -14,22 +14,19 @@ const RADIUS = 130; // falloff radius; neighbors shrink proportionally
 const ICONS = [
   {
     key: "email",
-    shortLabel: "Email",
-    label: "Email Me",
+    label: "Email",
     href: "mailto:intern@hankhsu.com",
     external: false,
   },
   {
     key: "github",
-    shortLabel: "GitHub",
-    label: "View GitHub",
+    label: "GitHub",
     href: "https://github.com/hx-ever",
     external: true,
   },
   {
     key: "linkedin",
-    shortLabel: "LinkedIn",
-    label: "Connect on LinkedIn",
+    label: "LinkedIn",
     href: "https://www.linkedin.com/in/hsinweihsu",
     external: true,
   },
@@ -224,7 +221,7 @@ export default function Contact() {
                 <IconGlyph name={icon.key} />
                 <span className={styles.rippleHost} aria-hidden="true" />
               </span>
-              <span className={styles.dockLabel} aria-hidden="true">{icon.shortLabel}</span>
+              <span className={styles.dockLabel} aria-hidden="true">{icon.label}</span>
             </a>
           ))}
         </div>

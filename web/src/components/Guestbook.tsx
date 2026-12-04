@@ -2,7 +2,7 @@
 
 import {
   useCallback, useEffect, useLayoutEffect, useRef, useState,
-  type FormEvent, type RefObject,
+  type FormEvent, type ReactNode, type RefObject,
 } from "react";
 import {
   getDeviceSummary,
@@ -16,6 +16,32 @@ import {
 } from "./guestbookLayout";
 import SignatureAvatar from "./SignatureAvatar";
 import styles from "./Guestbook.module.css";
+
+function NoteGlyph({ children, size = 22 }: { children: ReactNode; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+function PencilStroke() {
+  return <path d="m5 15-1 5 5-1L20 8l-4-4L5 15Zm9-9 4 4" />;
+}
+
+function SealStroke() {
+  return <path d="M6 15h12a2 2 0 0 1 2 2v2H4v-2a2 2 0 0 1 2-2Zm3 0v-2l1-3a3 3 0 1 1 4 0l1 3v2M7 22h10" />;
+}
+
+function ConfirmationStroke() {
+  return (
+    <g className={styles.confirmationStroke}>
+      <circle cx="12" cy="12" r="9" pathLength="1" />
+      <path d="m8 12 2.6 2.6L16 9.4" pathLength="1" />
+    </g>
+  );
+}
 
 type Note = {
   id: string;
@@ -50,8 +76,6 @@ type GuestbookProps = {
   characterSettled: boolean;
   revealed?: boolean;
   sharedNoteId?: string | null;
-  onInputTick?: () => void;
-  onNotePosted?: () => void;
 };
 
 const NOTE_LIMIT = 12;
@@ -162,8 +186,6 @@ export default function Guestbook({
   characterSettled,
   revealed = true,
   sharedNoteId = null,
-  onInputTick,
-  onNotePosted,
 }: GuestbookProps) {
   const normalizedSharedNoteId = sharedNoteId?.trim() || null;
   const overlay = useRef<HTMLDivElement>(null);
@@ -399,8 +421,14 @@ export default function Guestbook({
   useEffect(() => {
     if (!justSignedId) return;
     const timer = window.setTimeout(() => {
+      const active = document.activeElement;
+      const restoreFocus = active === signButtonRef.current || active === signatureInputRef.current;
       setSignatureOpen(false);
       setJustSignedId(null);
+      if (restoreFocus) {
+        cancelAnimationFrame(focusFrameRef.current);
+        focusFrameRef.current = requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+      }
     }, SIGNATURE_CONFIRM_MS);
     return () => window.clearTimeout(timer);
   }, [justSignedId]);
@@ -969,7 +997,6 @@ export default function Guestbook({
         setSignatureOpen(true);
         if (returnFocus) focusComposer(() => signButtonRef.current);
       }
-      onNotePosted?.();
       if (window.matchMedia("(pointer: coarse)").matches || overlay.current?.dataset.typing === "true") {
         input.current?.blur();
       }
@@ -992,6 +1019,8 @@ export default function Guestbook({
   const hasText = draft.trim().length > 0;
   const signatureConfirmed = Boolean(justSignedId && ownMark?.id === justSignedId);
   const showSignature = signatureOpen && ownMark !== null && (!ownMark.signature || signatureConfirmed);
+  const signaturePreview = signatureConfirmed ? ownMark?.signature : signatureInput.trim();
+  const shareCopied = Boolean(ownMark && copiedNoteId === ownMark.id);
   const isSignatureInvalid = feedback?.kind === "validation" && feedback.target === "signature";
   const isMessageInvalid = feedback?.kind === "validation" && feedback.target !== "signature";
   const sendAriaLabel = activeOwnId
@@ -1018,7 +1047,7 @@ export default function Guestbook({
             const isOwn = activeOwnId !== null && activeOwnId === note.id;
             const isSharedNote = matchesSharedRef(note, normalizedSharedNoteId);
             const isSharedHighlight = highlightedSharedId !== null && highlightedSharedId === note.id;
-            const hasAvatar = Boolean(note.signature);
+            const Bubble = isOwn ? "button" : "div";
             return (
               <li
                 key={note.id}
@@ -1027,88 +1056,26 @@ export default function Guestbook({
                 data-shared={isSharedNote ? "true" : undefined}
                 data-long-token={/[!-~]{48}/.test(note.message)}
               >
-                {isOwn ? (
-                  <div
-                    className={styles.bubble}
-                    data-own="true"
-                    data-signed={hasAvatar ? "true" : undefined}
-                    data-shared-highlight={isSharedHighlight ? "true" : undefined}
-                  >
-                    {hasAvatar ? (
-                      <div className={styles.signedRow}>
-                        <SignatureAvatar
-                          signature={note.signature}
-                          size={32}
-                          reveal={justSignedId === note.id}
-                        />
-                        <button
-                          type="button"
-                          className={styles.messageButton}
-                          tabIndex={revealed ? undefined : -1}
-                          aria-label={`Edit your note (${note.signature}): ${note.message}`}
-                          onClick={() => selectOwnNote(note.message)}
-                        >
-                          {note.message}
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className={styles.messageButton}
-                        tabIndex={revealed ? undefined : -1}
-                        aria-label={`Edit your note: ${note.message}`}
-                        onClick={() => selectOwnNote(note.message)}
-                      >
-                        {note.message}
-                      </button>
-                    )}
-                    <div className={styles.ownFooter}>
-                      {!note.signature && !showSignature && (
-                        <button
-                          type="button"
-                          className={styles.shareButton}
-                          aria-label="Sign your note"
-                          onClick={openSignature}
-                        >
-                          Sign
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className={styles.shareButton}
-                        data-copied={copiedNoteId === note.id ? "true" : undefined}
-                        tabIndex={revealed ? undefined : -1}
-                        onClick={() => void handleShareNote(note)}
-                      >
-                        {copiedNoteId === note.id ? "Link copied" : "Share"}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div
-                    className={styles.bubble}
-                    data-signed={hasAvatar ? "true" : undefined}
-                    data-shared-highlight={isSharedHighlight ? "true" : undefined}
-                  >
-                    {hasAvatar ? (
-                      <div className={styles.signedRow}>
-                        <SignatureAvatar
-                          signature={note.signature}
-                          size={32}
-                          reveal={justSignedId === note.id}
-                        />
-                        <p
-                          className={styles.message}
-                          aria-label={`${note.signature}: ${note.message}`}
-                        >
-                          {note.message}
-                        </p>
-                      </div>
-                    ) : (
-                      <p className={styles.message}>{note.message}</p>
-                    )}
-                  </div>
-                )}
+                <Bubble
+                  className={styles.bubble}
+                  data-shared-highlight={isSharedHighlight ? "true" : undefined}
+                  type={isOwn ? "button" : undefined}
+                  aria-label={isOwn ? `Edit your note${note.signature ? ` (${note.signature})` : ""}: ${note.message}` : undefined}
+                  onClick={isOwn ? () => selectOwnNote(note.message) : undefined}
+                >
+                  {note.signature && (
+                    <SignatureAvatar signature={note.signature} size={32} reveal={justSignedId === note.id} />
+                  )}
+                  <span className={styles.message}>
+                    {!isOwn && note.signature && <span className="sr-only">{note.signature}: </span>}
+                    {note.message}
+                  </span>
+                  {isOwn && (
+                    <span className={styles.editIndicator} aria-hidden="true">
+                      <NoteGlyph size={12}><PencilStroke /></NoteGlyph>
+                    </span>
+                  )}
+                </Bubble>
               </li>
             );
           })}
@@ -1153,79 +1120,74 @@ export default function Guestbook({
             <div
               key="signature"
               className={styles.composerFields}
-              data-confirmed={signatureConfirmed || undefined}
             >
-              {signatureConfirmed ? (
-                <>
-                  <span className={styles.signatureComplete} aria-hidden="true">Signature locked</span>
-                  <span className={styles.signatureCheck} aria-hidden="true">
-                    <svg width="28" height="28" viewBox="0 0 28 28" fill="none" focusable="false">
-                      <circle cx="14" cy="14" r="11" pathLength="1" stroke="currentColor" strokeWidth="1.8" />
-                      <path
-                        d="m8.5 14.2 3.5 3.5 7.5-7.5"
-                        pathLength="1"
-                        stroke="currentColor"
-                        strokeWidth="2.25"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </span>
-                </>
-              ) : (
-                <>
-                  <input
-                    ref={signatureInputRef}
-                    className={styles.input}
-                    aria-label="Signature"
-                    type="text"
-                    enterKeyHint="done"
-                    maxLength={MAX_SIGNATURE_LENGTH}
-                    autoComplete="off"
-                    tabIndex={revealed ? undefined : -1}
-                    aria-describedby={feedback ? "guestbook-feedback" : undefined}
-                    aria-invalid={isSignatureInvalid}
-                    placeholder="Signature (optional)"
-                    value={signatureInput}
-                    readOnly={signingSignature}
-                    onChange={(event) => {
-                      setSignatureInput(event.target.value);
-                      if (feedback) setFeedback(null);
-                      onInputTick?.();
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className={styles.skipSignature}
-                    tabIndex={revealed ? undefined : -1}
-                    disabled={signingSignature}
-                    aria-label="Skip signing"
-                    onClick={skipSignature}
-                  >
-                    Skip
-                  </button>
-                  <button
-                    ref={signButtonRef}
-                    type="submit"
-                    className={styles.signButton}
-                    disabled={signingSignature}
-                    tabIndex={revealed ? undefined : -1}
-                  >
-                    {signingSignature ? (
-                      <span className={styles.signButtonContent}>
-                        <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">
-                          <circle cx="10" cy="10" r="6.5" stroke="currentColor" strokeOpacity="0.28" strokeWidth="2.4" />
-                          <path d="M10 3.5A6.5 6.5 0 0 1 16.5 10" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-                        </svg>
-                        Signing…
-                      </span>
-                    ) : "Sign"}
-                  </button>
-                </>
-              )}
+              <span className={styles.signaturePreview} aria-hidden="true">
+                {signaturePreview ? (
+                  <SignatureAvatar signature={signaturePreview} size={24} />
+                ) : (
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    strokeWidth="1.5" strokeLinecap="round">
+                    <circle cx="12" cy="12" r="10" strokeDasharray="2 3" />
+                    <path d="M12 8v8m-4-4h8" />
+                  </svg>
+                )}
+              </span>
+              <input
+                ref={signatureInputRef}
+                className={styles.input}
+                aria-label="Signature"
+                type="text"
+                enterKeyHint="done"
+                maxLength={MAX_SIGNATURE_LENGTH}
+                autoComplete="off"
+                aria-describedby={feedback ? "guestbook-feedback" : undefined}
+                aria-invalid={isSignatureInvalid}
+                placeholder="Signature"
+                value={signatureConfirmed ? signaturePreview ?? "" : signatureInput}
+                readOnly={signingSignature || signatureConfirmed}
+                onChange={(event) => {
+                  setSignatureInput(event.target.value);
+                  if (feedback) setFeedback(null);
+                }}
+              />
+              <button
+                type="button"
+                className={styles.skipSignature}
+                disabled={signingSignature || signatureConfirmed}
+                aria-label="Skip signing"
+                onClick={skipSignature}
+              >
+                <NoteGlyph size={18}><path d="m7 7 10 10M17 7 7 17" /></NoteGlyph>
+              </button>
+              <button
+                ref={signButtonRef}
+                type="submit"
+                className={styles.signButton}
+                data-signing={signingSignature}
+                data-confirmed={signatureConfirmed}
+                aria-disabled={signingSignature || signatureConfirmed}
+                aria-label={signatureConfirmed ? "Signature locked" : signingSignature ? "Locking signature" : "Sign"}
+              >
+                <NoteGlyph>
+                  <g className={styles.actionStroke}><SealStroke /></g>
+                  <g className={styles.signSpinner}>
+                    <circle cx="12" cy="12" r="8" opacity=".28" />
+                    <path d="M12 4a8 8 0 0 1 8 8" />
+                  </g>
+                  <ConfirmationStroke />
+                </NoteGlyph>
+              </button>
             </div>
           ) : (
             <div key="note" className={styles.composerFields}>
+              <span className={styles.composerGlyph} data-editing={Boolean(activeOwnId)} aria-hidden="true">
+                <NoteGlyph size={20}>
+                  <g className={styles.noteStroke}>
+                    <path d="M8 4h6l4 4v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm6 0v4h4M9 12h6m-6 4h4" />
+                  </g>
+                  <g className={styles.pencilStroke}><PencilStroke /></g>
+                </NoteGlyph>
+              </span>
               <input
                 ref={input}
                 className={styles.input}
@@ -1236,14 +1198,13 @@ export default function Guestbook({
                 tabIndex={revealed ? undefined : -1}
                 aria-describedby={feedback ? "guestbook-feedback" : undefined}
                 aria-invalid={isMessageInvalid}
-                placeholder={activeOwnId ? "Edit your note…" : "Leave a note…"}
+                placeholder="Note…"
                 value={draft}
                 readOnly={submitting}
                 onChange={(event) => {
                   setDraft(event.target.value);
                   if (sent) clearSent();
                   if (feedback) setFeedback(null);
-                  onInputTick?.();
                 }}
               />
               <button
@@ -1318,6 +1279,27 @@ export default function Guestbook({
             </div>
           )}
         </form>
+        {ownMark && !ownMark.signature && !showSignature && (
+          <button type="button" className={styles.dockButton} aria-label="Sign your note" onClick={openSignature}>
+            <NoteGlyph><SealStroke /></NoteGlyph>
+          </button>
+        )}
+        {ownMark && (
+          <button
+            type="button"
+            className={`${styles.dockButton} ${styles.shareButton}`}
+            data-copied={shareCopied}
+            aria-label={shareCopied ? "Share link copied" : "Share your note"}
+            onClick={() => void handleShareNote(ownMark)}
+          >
+            <NoteGlyph>
+              <g className={styles.actionStroke}>
+                <path d="M12 15V3m-4 4 4-4 4 4M7.5 10H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1.5" />
+              </g>
+              <ConfirmationStroke />
+            </NoteGlyph>
+          </button>
+        )}
       </div>
     </div>
   );

@@ -88,8 +88,12 @@ export default function Hero() {
             <span className={styles.taglineBar} />
             <span className={styles.taglineText}>Design Engineer</span>
           </p>
-          <Link href="/designs" prefetch={false} className={styles.viewWork}>
-            View work <span aria-hidden="true" className={styles.arrow}>→</span>
+          <Link href="/designs" prefetch={false} className={styles.viewWork} aria-label="View work">
+            <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none"
+              stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m6 7 6 5 6-5" opacity=".55" />
+              <path d="m6 12 6 5 6-5" />
+            </svg>
           </Link>
         </div>
       </div>

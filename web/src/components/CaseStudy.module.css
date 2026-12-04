@@ -120,6 +120,8 @@
 
 .sideToggle button,
 .zoomControls button {
+  display: grid;
+  place-items: center;
   min-width: 44px;
   min-height: 44px;
   padding: 0 10px;
@@ -151,13 +153,10 @@
   cursor: default;
 }
 
-.viewerHint,
 .viewerCaption {
   font: 400 12px/1.5 var(--font-mono), monospace;
   color: var(--muted);
 }
-
-.viewerHint { margin-bottom: 12px; }
 
 .viewerFrame {
   color-scheme: dark;
@@ -169,6 +168,7 @@
   border-radius: 12px;
   background: var(--inspection);
   color: var(--inspection-text);
+  cursor: zoom-in;
   touch-action: pan-y pinch-zoom;
 }
 
@@ -198,6 +198,50 @@
   object-fit: contain;
   user-select: none;
   -webkit-user-drag: none;
+}
+
+.viewerCorners {
+  position: absolute;
+  inset: 10px;
+  background:
+    linear-gradient(currentColor, currentColor) left top / 13px 1px,
+    linear-gradient(currentColor, currentColor) left top / 1px 13px,
+    linear-gradient(currentColor, currentColor) right top / 13px 1px,
+    linear-gradient(currentColor, currentColor) right top / 1px 13px,
+    linear-gradient(currentColor, currentColor) left bottom / 13px 1px,
+    linear-gradient(currentColor, currentColor) left bottom / 1px 13px,
+    linear-gradient(currentColor, currentColor) right bottom / 13px 1px,
+    linear-gradient(currentColor, currentColor) right bottom / 1px 13px;
+  background-repeat: no-repeat;
+  opacity: .45;
+  pointer-events: none;
+}
+
+.viewerCue,
+.viewerScale {
+  position: absolute;
+  bottom: 16px;
+  pointer-events: none;
+}
+
+.viewerCue {
+  left: 16px;
+  color: var(--inspection-text);
+  opacity: .8;
+  transition: opacity 220ms var(--ease-settle);
+}
+
+.viewerCue[data-inspected="true"] { opacity: 0; }
+
+.viewerScale {
+  right: 16px;
+  padding: 3px 7px;
+  border: 1px solid color-mix(in srgb, var(--inspection-text) 32%, var(--inspection));
+  border-radius: 999px;
+  background: var(--inspection);
+  color: var(--inspection-text);
+  font: 500 12px/1.25 var(--font-mono), monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .viewerCaption {
@@ -270,22 +314,38 @@
 
 .peek { margin-top: 4px; }
 
-.peek summary {
-  display: flex;
+.peek summary,
+.repoLink {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  width: fit-content;
+  justify-content: center;
+  gap: 7px;
+  min-width: 60px;
   min-height: 44px;
+  padding-inline: 10px;
+  border: 1px solid var(--control-line);
+  border-radius: 999px;
+  background: var(--reading);
+  color: var(--accent);
+  transition: background-color 200ms var(--ease-settle), border-color 200ms var(--ease-settle);
+}
+
+.peek summary {
   cursor: pointer;
   list-style: none;
-  font: 500 12px/1.4 var(--font-mono), monospace;
-  color: var(--accent);
 }
 
 .peek summary::-webkit-details-marker { display: none; }
-.peek summary::before { content: "▸"; }
-.peek[open] summary::before { content: "▾"; }
-.peek summary:hover { text-decoration: underline; }
+
+.peek summary:is(:hover, :focus-visible),
+.repoLink:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--reading));
+}
+
+.peekChevron { transition: rotate 220ms var(--ease-glide); }
+.peek[open] .peekChevron { rotate: 180deg; }
 
 .peek pre {
   color-scheme: dark;
@@ -312,17 +372,13 @@
   border-top: 1px solid var(--hairline);
 }
 
-.repoLink {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--accent);
-  text-underline-offset: 4px;
-}
+.repoArrow { transition: translate 220ms var(--ease-glide); }
+.repoLink:is(:hover, :focus-visible) .repoArrow { translate: 2px -2px; }
 
-.repoLink:hover { text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) {
+  .repoLink:is(:hover, :focus-visible) .repoArrow { translate: none; }
+  .peekChevron { transition: none; }
+}
 
 @media (max-width: 640px) {
   .cards { grid-template-columns: minmax(0, 1fr); }

@@ -108,24 +108,29 @@
 }
 
 .cta {
-  display: inline-flex;
-  align-items: center;
-  min-width: 44px;
+  display: inline-grid;
+  place-items: center;
+  width: 70px;
   min-height: 44px;
   margin-top: 24px;
-  padding: 0 16px;
   border: 1px solid var(--accent);
   border-radius: 999px;
-  background: transparent;
+  background: color-mix(in srgb, var(--accent) 5%, var(--reading));
   color: var(--accent);
-  font-size: 15px;
-  font-weight: 600;
-  transition: background-color 200ms ease, border-color 200ms ease;
+  transition: background-color 200ms var(--ease-settle), box-shadow 220ms var(--ease-glide);
 }
 
-.cta:hover {
-  border-color: var(--accent);
+.cta:is(:hover, :focus-visible) {
+  border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 12%, var(--reading));
+  box-shadow: var(--shadow-small);
+}
+
+.cta svg path:last-child { transition: translate 220ms var(--ease-glide); }
+.cta:is(:hover, :focus-visible) svg path:last-child { translate: 3px 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cta:is(:hover, :focus-visible) svg path:last-child { translate: none; }
 }
 
 /* ============ case-study hover preview (glass tooltip language) ============ */

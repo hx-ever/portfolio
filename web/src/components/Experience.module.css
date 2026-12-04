@@ -48,12 +48,7 @@
 .scrubberHeader {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-}
-
-.scrubberHeader label {
-  color: var(--fg);
-  text-transform: uppercase;
+  justify-content: flex-end;
 }
 
 .readout {
@@ -139,7 +134,9 @@
 }
 
 .thumb {
-  display: block;
+  position: relative;
+  display: grid;
+  place-items: center;
   width: var(--thumb-size);
   height: var(--thumb-size);
   border: 3px solid var(--reading);
@@ -147,6 +144,37 @@
   background: var(--signature);
   box-shadow: 0 0 0 1px var(--signature);
   transition: transform 190ms var(--ease-spring), box-shadow 190ms ease;
+}
+
+.thumb::before {
+  content: "";
+  width: 2px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 999px;
+  background: var(--reading);
+  box-shadow: 4px 0 var(--reading);
+  opacity: .78;
+}
+
+.thumb::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border: 1px solid var(--signature);
+  border-radius: inherit;
+  opacity: 0;
+}
+
+.slider[data-thumb-hovered="true"] .thumb::after,
+.range:focus-visible + .visualTrack .thumb::after {
+  opacity: .38;
+  animation: thumbBreath 850ms var(--ease-glide) both;
+}
+
+@keyframes thumbBreath {
+  from { opacity: .65; scale: .85; }
+  to { opacity: .38; scale: 1; }
 }
 
 .slider[data-dragging="true"] .thumb,
@@ -157,6 +185,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .slider[data-thumb-hovered="true"] .thumb::after,
+  .range:focus-visible + .visualTrack .thumb::after { animation: none; }
+
   .slider[data-dragging="true"] .thumb,
   .slider[data-thumb-hovered="true"] .thumb,
   .range:focus-visible + .visualTrack .thumb {

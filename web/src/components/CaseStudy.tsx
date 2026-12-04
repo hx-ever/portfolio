@@ -32,7 +32,7 @@ interface Capability {
 
 interface CaseStudyConfig {
   /** secondary footer link — omitted when there's no public repository */
-  repo?: { url: string; label: string };
+  repo?: string;
   // The lede is the section's `description` (single source of truth in
   // sections.ts), so it isn't repeated here. The rest is optional: a minimal
   // study (CoreLink, Arx) carries only a repo link, with no PCB export or
@@ -361,10 +361,7 @@ function DiagramNode({
 
 const CASE_STUDIES: Record<string, CaseStudyConfig> = {
   auraeyez: {
-    repo: {
-      url: "https://github.com/hx-ever/AuraEyez",
-      label: "Full repository on GitHub →",
-    },
+    repo: "https://github.com/hx-ever/AuraEyez",
     pcb: {
       sides: [
         { id: "top", label: "Top", src: "/auraeyez-pcb-top.svg" },
@@ -397,10 +394,7 @@ const CASE_STUDIES: Record<string, CaseStudyConfig> = {
     capabilities: BUGGY_CAPABILITIES,
   },
   hxkeysair: {
-    repo: {
-      url: "https://github.com/hx-ever/KMK-macropad",
-      label: "Full repository on GitHub →",
-    },
+    repo: "https://github.com/hx-ever/KMK-macropad",
     pcb: {
       sides: [
         { id: "top", label: "Top", src: "/hxkeysair-pcb-top.svg" },
@@ -418,22 +412,27 @@ const CASE_STUDIES: Record<string, CaseStudyConfig> = {
   // Minimal studies — the description (from sections.ts) plus a repo link.
   // No PCB export or firmware breakdown built for these yet.
   corelink: {
-    repo: {
-      url: "https://github.com/hx-ever/IndividualProject",
-      label: "Full repository on GitHub →",
-    },
+    repo: "https://github.com/hx-ever/IndividualProject",
   },
   arx: {
-    repo: {
-      url: "https://github.com/hx-ever/ESP32-Drone",
-      label: "Full repository on GitHub →",
-    },
+    repo: "https://github.com/hx-ever/ESP32-Drone",
   },
 };
 
 // ---------------------------------------------------------------------------
 // Shell
 // ---------------------------------------------------------------------------
+
+export function CaseStudyGlyph() {
+  return (
+    <svg width="38" height="22" viewBox="0 0 38 22" aria-hidden="true" fill="none"
+      stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="4" width="14" height="14" rx="2.5" />
+      <path d="M6 8h6M6 11h6m-6 3h3" />
+      <path d="M23 11h11m-4-4 4 4-4 4" />
+    </svg>
+  );
+}
 
 export default function CaseStudyCta({ section }: { section: ShowcaseSection }) {
   const [open, setOpen] = useState(false);
@@ -449,10 +448,10 @@ export default function CaseStudyCta({ section }: { section: ShowcaseSection }) 
         type="button"
         className={ctaStyles.cta}
         aria-haspopup="dialog"
-        aria-label={`${section.cta} for ${section.name}`}
+        aria-label={`View case study for ${section.name}`}
         onClick={() => setOpen(true)}
       >
-        {section.cta} →
+        <CaseStudyGlyph />
       </button>
       {open && createPortal(
         <CaseStudyModal
@@ -540,7 +539,17 @@ function CaseStudyModal({
                   <p className={styles.cardDesc}>{cap.desc}</p>
                   {cap.snippet && (
                     <details className={styles.peek}>
-                      <summary>Peek at the code</summary>
+                      <summary aria-label="Code snippet">
+                        <svg width="22" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                          strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 5l-4 14" />
+                        </svg>
+                        <svg className={styles.peekChevron} width="12" height="12" viewBox="0 0 12 12"
+                          fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
+                          strokeLinejoin="round" aria-hidden="true">
+                          <path d="m3 4.5 3 3 3-3" />
+                        </svg>
+                      </summary>
                       <pre>
                         <code>{cap.snippet}</code>
                       </pre>
@@ -555,12 +564,19 @@ function CaseStudyModal({
         {study.repo && (
           <footer className={styles.footer}>
             <a
-              href={study.repo.url}
+              href={study.repo}
               target="_blank"
               rel="noopener noreferrer"
               className={styles.repoLink}
+              aria-label="Full repository on GitHub"
             >
-              {study.repo.label}
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+              </svg>
+              <svg className={styles.repoArrow} width="15" height="15" viewBox="0 0 16 16" fill="none"
+                stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M8 3h5v5m0-5L6 10m-2-5H3v8h8v-1" />
+              </svg>
             </a>
           </footer>
         )}
@@ -584,6 +600,7 @@ function PcbViewer({
 }) {
   const [side, setSide] = useState(pcb.sides[0].id);
   const [scale, setScale] = useState(1);
+  const [inspected, setInspected] = useState(false);
   const instructionsId = useId();
   const frameRef = useRef<HTMLDivElement | null>(null);
   const innerRef = useRef<HTMLDivElement | null>(null);
@@ -613,6 +630,8 @@ function PcbViewer({
   const zoomTo = (requested: number, cx = 0, cy = 0) => {
     const v = view.current;
     const next = Math.min(6, Math.max(1, requested));
+    if (next === v.s) return;
+    setInspected(true);
     v.x = cx - ((cx - v.x) * next) / v.s;
     v.y = cy - ((cy - v.y) * next) / v.s;
     v.s = next;
@@ -670,6 +689,11 @@ function PcbViewer({
   };
 
   const onFrameKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (view.current.s === 1 && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      zoomTo(1.5);
+      return;
+    }
     if (view.current.s <= 1 || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
     e.preventDefault();
     if (e.key === "ArrowUp") view.current.y += 40;
@@ -703,11 +727,17 @@ function PcbViewer({
         <div className={styles.zoomControls} role="group" aria-label="Board zoom">
           <button type="button" aria-label="Zoom out" aria-disabled={scale === 1} onClick={() => zoomTo(scale / 1.5)}>−</button>
           <button type="button" aria-label="Zoom in" aria-disabled={scale === 6} onClick={() => zoomTo(scale * 1.5)}>+</button>
-          <button type="button" aria-disabled={scale === 1} onClick={reset}>Reset</button>
+          <button type="button" aria-label="Reset zoom" aria-disabled={scale === 1} onClick={reset}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" />
+              <circle cx="12" cy="12" r="2.5" />
+            </svg>
+          </button>
         </div>
       </div>
-      <p id={instructionsId} className={styles.viewerHint}>
-        Zoom in, then drag or use the arrow keys to pan.
+      <p id={instructionsId} className="sr-only">
+        Zoom in, then drag or use the arrow keys to pan. Press Enter or Space to zoom from the board preview.
       </p>
 
       <div
@@ -717,13 +747,18 @@ function PcbViewer({
         role="group"
         aria-label="Board preview"
         aria-describedby={instructionsId}
-        tabIndex={scale > 1 ? 0 : -1}
+        tabIndex={0}
         onKeyDown={onFrameKeyDown}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         onLostPointerCapture={endDrag}
+        onClick={(event) => {
+          if (view.current.s !== 1) return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          zoomTo(1.5, event.clientX - rect.left - rect.width / 2, event.clientY - rect.top - rect.height / 2);
+        }}
         onDoubleClick={reset}
       >
         <div ref={innerRef} className={styles.viewerInner}>
@@ -739,6 +774,13 @@ function PcbViewer({
             style={{ width: "100%", height: "100%", objectFit: "contain" }}
           />
         </div>
+        <span className={styles.viewerCorners} aria-hidden="true" />
+        <svg className={styles.viewerCue} data-inspected={inspected} width="19" height="19" viewBox="0 0 24 24"
+          fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
+          <circle cx="10.5" cy="10.5" r="5.5" />
+          <path d="m15 15 5 5M8 10.5h5M10.5 8v5" />
+        </svg>
+        <span className={styles.viewerScale} aria-label={`Zoom: ${scale.toFixed(1)} times`}>{scale.toFixed(1)}×</span>
       </div>
 
       <p className={styles.viewerCaption}>{pcb.caption}</p>

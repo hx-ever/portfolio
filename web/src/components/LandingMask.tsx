@@ -11,11 +11,6 @@ import {
 } from "react";
 import { preload } from "react-dom";
 import Image from "next/image";
-import {
-  getLandingAudio,
-  type LandingAudioController,
-  type LandingAudioState,
-} from "@/lib/landingAudio";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { MASCOT_MODEL_URL } from "@/m7/config";
 import Guestbook from "./Guestbook";
@@ -75,12 +70,6 @@ function hasClientSharedNote(): boolean {
   const raw = new URLSearchParams(window.location.search).get("note");
   return Boolean(raw && raw.trim().length > 0);
 }
-
-const INITIAL_AUDIO_STATE: LandingAudioState = {
-  muted: false,
-  unlocked: false,
-  supported: true,
-};
 
 function charDelayMs(char: string, lineIndex: 0 | 1 | 2): number {
   const base = lineIndex === 0 ? 80 : lineIndex === 1 ? 88 : 66;
@@ -194,7 +183,8 @@ function LandingMaskStage({
   const line2Ref = useRef<HTMLDivElement>(null);
   const caretRef = useRef<HTMLSpanElement>(null);
 
-  const audioRef = useRef<LandingAudioController | null>(null);
+  const workButtonRef = useRef<HTMLButtonElement>(null);
+  const focusWorkOnReveal = useRef(false);
   const timersRef = useRef<number[]>([]);
   const dropFinishedRef = useRef(false);
 
@@ -203,7 +193,6 @@ function LandingMaskStage({
   const [progress, setProgress] = useState<TypeProgress>(() => (skipIntro ? DONE_PROGRESS : INITIAL_PROGRESS));
   const [canMountModel, setCanMountModel] = useState<boolean | null>(null);
   const [placement, setPlacement] = useState<CharacterPlacement | null>(null);
-  const [audioState, setAudioState] = useState<LandingAudioState>(INITIAL_AUDIO_STATE);
   const showTypewriter = phase === "typing";
   const prepareStage = progress.done || !showTypewriter;
 
@@ -228,22 +217,6 @@ function LandingMaskStage({
 
   const updatePlacement = useCallback((next: CharacterPlacement) => setPlacement(next), []);
   const clearPlacement = useCallback(() => setPlacement(null), []);
-
-  // Initialize Web Audio controller & unlock cleanly on first user interaction.
-  useEffect(() => {
-    const audio = getLandingAudio();
-    audioRef.current = audio;
-    audio.init();
-    const unsubscribe = audio.subscribe(setAudioState);
-    const syncFrame = requestAnimationFrame(() => setAudioState(audio.getState()));
-
-    return () => {
-      cancelAnimationFrame(syncFrame);
-      unsubscribe();
-      audio.dispose();
-      audioRef.current = null;
-    };
-  }, []);
 
   // Fetch the asset during the title hold and initialize WebGL at the reveal.
   useEffect(() => {
@@ -330,7 +303,6 @@ function LandingMaskStage({
           activeLine: lineIndex,
           done: false,
         });
-        audioRef.current?.playTypeTick(ch, lineIndex);
         scheduleTimer(() => stepCharacter(lineIndex, nextCount), charDelayMs(ch, lineIndex));
         return;
       }
@@ -358,8 +330,6 @@ function LandingMaskStage({
         if (typeLiveRef.current && stageTitleRef.current && !prefersReducedMotion()) {
           slideTitle(typeLiveRef.current, stageTitleRef.current);
         }
-        audioRef.current?.playCameraPullback();
-        audioRef.current?.playStageReveal();
         enterPhase("revealing");
 
         scheduleTimer(() => {
@@ -371,7 +341,9 @@ function LandingMaskStage({
 
     // Short initial breath so the eye lands on the centered caret.
     void document.fonts.ready.then(() => {
-      if (!cancelled) scheduleTimer(() => stepCharacter(0, 0), 300);
+      if (!cancelled && phaseRef.current === "typing") {
+        scheduleTimer(() => stepCharacter(0, 0), 300);
+      }
     });
 
     return () => {
@@ -387,7 +359,6 @@ function LandingMaskStage({
     // renderer must still leave visitors a way into the portfolio.
     const delay = canMountModel !== false && !mascotReady ? 1800 : 520;
     const timer = window.setTimeout(() => {
-      audioRef.current?.playCtaAppear();
       phaseRef.current = "cta";
       setPhase("cta");
     }, delay);
@@ -583,13 +554,10 @@ function LandingMaskStage({
     [status, completeDrop],
   );
 
-  const handleSkipIntro = useCallback(() => {
+  const handleSkipIntro = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     if (phaseRef.current !== "typing") return;
     clearScheduledTimers();
-    const audio = audioRef.current ?? getLandingAudio();
-    audioRef.current = audio;
-    void audio.unlock();
-    audio.playStageReveal();
+    focusWorkOnReveal.current = document.activeElement === event.currentTarget;
     const finished: TypeProgress = {
       line0: LINE_0.length,
       line1: LINE_1.length,
@@ -603,40 +571,18 @@ function LandingMaskStage({
     setPhase("cta");
   }, [clearScheduledTimers]);
 
-  const handleToggleMute = useCallback(() => {
-    const audio = audioRef.current ?? getLandingAudio();
-    audioRef.current = audio;
-    const current = audio.getState();
-    if (!current.muted && !current.unlocked) {
-      void audio.unlock().then((ok) => {
-        if (ok) audio.playSoundEnabled();
-      });
-      return;
+  useEffect(() => {
+    if (phase === "cta" && focusWorkOnReveal.current) {
+      focusWorkOnReveal.current = false;
+      workButtonRef.current?.focus({ preventScroll: true });
     }
-    const nextMuted = audio.toggleMute();
-    if (!nextMuted) {
-      void audio.unlock().then((ok) => {
-        if (ok) audio.playSoundEnabled();
-      });
-    }
-  }, []);
+  }, [phase]);
 
   const handleViewWork = useCallback(() => {
     if (status !== "active" || phaseRef.current !== "cta") return;
-    void audioRef.current?.unlock();
-    audioRef.current?.playMaskDrop();
     window.scrollTo({ top: 0, behavior: "instant" });
     startDrop();
   }, [status, startDrop]);
-
-  const handleGuestbookInputTick = useCallback(() => {
-    void audioRef.current?.unlock();
-    audioRef.current?.playInputTick();
-  }, []);
-
-  const handleGuestbookNotePosted = useCallback(() => {
-    audioRef.current?.playPostSuccess();
-  }, []);
 
   const stageVisible = phase !== "typing";
   const ctaVisible = phase === "cta";
@@ -648,18 +594,6 @@ function LandingMaskStage({
   const typedFamilyName = typedLine1.slice(NAME_BREAK + 1, line1HasDot ? -1 : undefined);
   const typedLine2 = LINE_2.slice(0, progress.line2);
   const isWaitingBeforeFirstChar = progress.line0 === 0 && progress.activeLine === 0;
-
-  const soundStatus = audioState.muted
-    ? "muted"
-    : audioState.unlocked
-      ? "on"
-      : "locked";
-  const soundLabel =
-    soundStatus === "muted"
-      ? "Sound off"
-      : soundStatus === "locked"
-        ? "Tap for sound"
-        : "Sound on";
 
   const characterBounds = placement?.bounds ?? null;
   const characterSettled = placement?.settled ?? true;
@@ -697,69 +631,16 @@ function LandingMaskStage({
         <p className={styles.stageRole} data-title-part="role">{LINE_2}</p>
       </div>
 
-      {/* Discreet top-right controls: Skip intro (typing only) + Sound toggle */}
-      <div className={styles.controls} data-landing-controls data-guestbook-obstacle>
-        {phase === "typing" && !isDropping && (
-          <button
-            type="button"
-            className={styles.controlBtn}
-            onClick={handleSkipIntro}
-          >
-            Skip intro
-          </button>
-        )}
-        {audioState.supported && (
-          <button
-            type="button"
-            className={styles.controlBtn}
-            data-sound-state={soundStatus}
-            aria-pressed={soundStatus === "on"}
-            aria-label={soundLabel}
-            onClick={handleToggleMute}
-          >
-            <svg
-              className={styles.controlIcon}
-              width="14"
-              height="14"
-              viewBox="0 0 16 16"
-              fill="none"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path
-                d="M2.5 6.2H5.2L8.6 3.3V12.7L5.2 9.8H2.5V6.2Z"
-                stroke="currentColor"
-                strokeWidth="1.35"
-                strokeLinejoin="round"
-              />
-              {soundStatus === "muted" ? (
-                <path
-                  d="M11 6L14 10M14 6L11 10"
-                  stroke="currentColor"
-                  strokeWidth="1.35"
-                  strokeLinecap="round"
-                />
-              ) : (
-                <>
-                  <path
-                    d="M11 5.6C11.9 6.5 11.9 9.5 11 10.4"
-                    stroke="currentColor"
-                    strokeWidth="1.35"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M12.9 3.9C14.7 5.7 14.7 10.3 12.9 12.1"
-                    stroke="currentColor"
-                    strokeWidth="1.35"
-                    strokeLinecap="round"
-                  />
-                </>
-              )}
+      {showTypewriter && !isDropping && (
+        <div className={styles.controls} data-landing-controls data-guestbook-obstacle>
+          <button type="button" className={styles.controlBtn} aria-label="Skip intro" onClick={handleSkipIntro}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m4 7 5 5-5 5m6-10 5 5-5 5m9-10v10" />
             </svg>
-            <span className={styles.controlLabel}>{soundLabel}</span>
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Step 1: Zoomed-in camera-tracking typewriter */}
       {showTypewriter && (
@@ -847,8 +728,6 @@ function LandingMaskStage({
           characterSettled={characterSettled}
           revealed={stageVisible}
           sharedNoteId={sharedNoteId}
-          onInputTick={handleGuestbookInputTick}
-          onNotePosted={handleGuestbookNotePosted}
         />
         <div
           ref={characterLayerRef}
@@ -874,17 +753,23 @@ function LandingMaskStage({
         </div>
       </div>
 
-      {/* Step 3: "View work →" CTA appears last in a reserved non-colliding slot */}
+      {/* The work entrance appears last in its reserved slot. */}
       <div className={styles.ctaAnchor} data-landing-cta data-guestbook-obstacle>
         <button
           type="button"
           className={styles.viewWork}
+          ref={workButtonRef}
+          aria-label="View work"
           data-visible={ctaVisible && !isDropping}
           disabled={!ctaVisible || isDropping}
           tabIndex={ctaVisible && !isDropping ? 0 : -1}
           onClick={handleViewWork}
         >
-          View work <span aria-hidden="true" className={styles.arrow}>→</span>
+          <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none"
+            stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m6 7 6 5 6-5" opacity=".55" />
+            <path d="m6 12 6 5 6-5" />
+          </svg>
         </button>
       </div>
     </section>

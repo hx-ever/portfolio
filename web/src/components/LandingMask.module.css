@@ -32,7 +32,6 @@
 }
 
 .mask[data-dropping="true"] .stageShell,
-.mask[data-dropping="true"] .controls,
 .mask[data-dropping="true"] .ctaAnchor,
 .mask[data-dropping="true"] .stageArt,
 .mask[data-dropping="true"] .stageTitle,
@@ -352,32 +351,21 @@
   height: 100% !important;
 }
 
-/* Discreet top-right control cluster (Skip intro + Sound toggle) */
+/* Keep the typing-phase skip target clear of the title. */
 .controls {
   position: absolute;
   top: max(22px, env(safe-area-inset-top));
   right: max(5%, calc((100% - 1280px) / 2), env(safe-area-inset-right));
   z-index: 6;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .controlBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 14px;
-  border-radius: 9999px;
-  font-family: var(--font-mono), monospace;
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--muted);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--signature-deep);
   background: var(--reading);
   border: 1px solid var(--control-line);
   box-shadow: var(--shadow-small);
@@ -387,24 +375,22 @@
     background-color 180ms var(--ease-settle);
 }
 
-.controlBtn[data-sound-state="on"] {
-  color: var(--signature-deep);
-  background: var(--signature-tint);
-}
-
 .controlBtn:hover,
-.controlBtn:active {
+.controlBtn:focus-visible {
   color: var(--fg);
   border-color: var(--signature);
   background: var(--raised);
 }
 
-.controlIcon {
-  display: block;
-  flex-shrink: 0;
+.controlBtn:focus-visible { border-radius: 50%; }
+
+.controlBtn svg {
+  transition: translate 220ms var(--ease-glide);
 }
 
-/* Step 3: "View work →" CTA anchor (dead-center at very bottom, below the pill input bar) */
+.controlBtn:is(:hover, :focus-visible) svg { translate: 2px 0; }
+
+/* Reserve a measured slot below the guestbook dock. */
 .ctaAnchor {
   position: absolute;
   left: 50%;
@@ -427,16 +413,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  min-height: var(--landing-cta-height);
-  padding: 0 28px;
+  width: 68px;
+  height: var(--landing-cta-height);
   border-radius: 9999px;
-  font-family: var(--font-mono), monospace;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-  white-space: nowrap;
   color: var(--reading);
   background: var(--signature);
   border: 1px solid var(--signature);
@@ -464,7 +443,7 @@
   background: linear-gradient(
     108deg,
     transparent 24%,
-    rgb(244 250 115 / 45%) 50%,
+    color-mix(in srgb, var(--lemon) 45%, transparent) 50%,
     transparent 76%
   );
   transform: translateX(-140%);
@@ -496,7 +475,7 @@
   }
 }
 
-.viewWork[data-visible="true"]:hover {
+.viewWork[data-visible="true"]:is(:hover, :focus-visible) {
   background: var(--signature-deep);
   border-color: var(--signature-deep);
   box-shadow: var(--shadow);
@@ -510,16 +489,16 @@
 .viewWork:focus-visible {
   outline: 2px solid var(--signature);
   outline-offset: 3px;
+  border-radius: 9999px;
 }
 
-.arrow {
-  display: inline-block;
-  color: var(--inspection-text);
-  transition: transform 220ms var(--ease-spring);
+.viewWork[data-visible="true"] svg {
+  animation: workGlide 1.75s var(--ease-glide) 500ms 2;
 }
 
-.viewWork:hover .arrow {
-  transform: translateX(5px);
+@keyframes workGlide {
+  0%, 100% { translate: 0 0; }
+  35% { translate: 0 3px; }
 }
 
 /* Mobile & compact screens */
@@ -570,11 +549,6 @@
     --landing-bottom: 12px;
     --landing-cta-height: 48px;
   }
-
-  .viewWork {
-    padding: 0 24px;
-    font-size: 12px;
-  }
 }
 
 @media (max-width: 520px) and (orientation: portrait) {
@@ -600,21 +574,6 @@
 
   .stageName { font-size: clamp(22px, 4.1vw, 34px); }
   .stageArt { height: clamp(92px, 42svh, 230px); }
-
-  .viewWork {
-    padding: 0 20px;
-    font-size: 11.5px;
-  }
-}
-
-@media (max-width: 440px) {
-  .controlLabel {
-    display: none;
-  }
-
-  .controlBtn {
-    padding: 0 11px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -637,13 +596,17 @@
   }
 
   .typeLive .char,
-  .viewWork[data-visible="true"]::after {
+  .viewWork[data-visible="true"]::after,
+  .viewWork[data-visible="true"] svg {
     animation: none;
     filter: none;
     transform: none;
   }
 
-  .viewWork {
+  .controlBtn:is(:hover, :focus-visible) svg { translate: none; }
+
+  .viewWork,
+  .viewWork[data-visible="true"]:is(:hover, :focus-visible, :active) {
     transform: none;
     filter: none;
   }

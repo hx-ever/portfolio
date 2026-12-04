@@ -2,7 +2,7 @@
 
 import { useRef, useState, type RefObject } from "react";
 import Image from "next/image";
-import CaseStudyCta from "./CaseStudy";
+import CaseStudyCta, { CaseStudyGlyph } from "./CaseStudy";
 import ModelCanvas, { type ModelLoader } from "./three/ModelCanvas";
 import { useSectionProgress } from "@/lib/useSectionProgress";
 import {
@@ -100,12 +100,13 @@ function CtaLink({ section }: { section: ShowcaseSection }) {
   const anchorProps = {
     href: section.href ?? (section.id === "arx" ? "/contact" : "#"),
     className: styles.cta,
+    "aria-label": `View case study for ${section.name}`,
     ...(section.href?.startsWith("http")
       ? { target: "_blank", rel: "noopener noreferrer" }
       : {}),
   };
   const preview = section.preview;
-  if (!preview) return <a {...anchorProps}>{section.cta} →</a>;
+  if (!preview) return <a {...anchorProps}><CaseStudyGlyph /></a>;
 
   const show = () => {
     const wrap = wrapRef.current;
@@ -138,7 +139,7 @@ function CtaLink({ section }: { section: ShowcaseSection }) {
       onMouseLeave={hide}
     >
       <a {...anchorProps} onFocus={show} onBlur={hide}>
-        {section.cta} →
+        <CaseStudyGlyph />
       </a>
       <div
         ref={panelRef}

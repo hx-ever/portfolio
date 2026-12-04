@@ -451,7 +451,7 @@ export default function Experience() {
 
       <div className={styles.scrubber}>
         <div className={styles.scrubberHeader}>
-          <label htmlFor="experience-year">Year</label>
+          <label htmlFor="experience-year" className="sr-only">Year</label>
           <span className={styles.readout} aria-hidden="true">
             {previewYear}
           </span>

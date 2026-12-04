@@ -1,6 +1,7 @@
 .mask {
   --hero-stacked: 0;
   --cover-art-x: 73%;
+  --cover-art-y: 44%;
   --cover-gutter: max(6%, calc((100% - var(--content-width)) / 2 + 34px));
   --landing-bottom: clamp(12px, 2.5svh, 32px);
   --landing-cta-height: 54px;
@@ -65,7 +66,7 @@
 .stageArt {
   position: absolute;
   z-index: 1;
-  top: 44%;
+  top: var(--cover-art-y);
   left: var(--cover-art-x);
   width: clamp(190px, 34vw, 465px);
   height: clamp(154px, 54svh, 430px);
@@ -145,6 +146,8 @@
   z-index: 4;
   pointer-events: none;
 }
+
+.mask[data-phase="revealing"] .typeViewport { display: none; }
 
 /* The first server-rendered frame shows the caret at the tracking origin. */
 .typeViewport:not(:has(.cameraRig[style]))::before {
@@ -341,6 +344,23 @@
   height: 100% !important;
 }
 
+.characterStill,
+.viewWorkLabel {
+  display: none;
+}
+
+@media (pointer: coarse), (max-width: 860px) {
+  .characterStill {
+    position: absolute;
+    display: block;
+    top: var(--cover-art-y);
+    left: var(--cover-art-x);
+    height: min(50svh, 510px);
+    width: auto;
+    transform: translate(-50%, -50%);
+  }
+}
+
 /* Keep the typing-phase skip target clear of the title. */
 .controls {
   position: absolute;
@@ -491,11 +511,27 @@
   35% { translate: 0 3px; }
 }
 
+@media (pointer: coarse) {
+  .viewWorkLabel {
+    display: inline;
+    font-size: 14px;
+    font-weight: 650;
+  }
+
+  .viewWork {
+    width: auto;
+    min-width: 116px;
+    padding-inline: 12px;
+    gap: 5px;
+  }
+}
+
 /* Mobile & compact screens */
 @media (max-width: 860px), (max-height: 530px) {
   .mask {
     --hero-stacked: 1;
     --cover-art-x: 50%;
+    --cover-art-y: 47%;
     --cover-gutter: 16px;
   }
 
@@ -512,8 +548,6 @@
   }
   .stageName span { display: inline-block; }
   .stageRole { font-size: 13px; }
-  .stageArt { top: 47%; }
-
   .controls {
     top: max(14px, env(safe-area-inset-top));
     right: max(14px, env(safe-area-inset-right));
@@ -539,10 +573,31 @@
   }
 }
 
-@media (max-width: 520px) and (orientation: portrait) {
-  .mask[data-guestbook-compact-long="true"] .stageArt {
-    left: 79%;
-    width: 38%;
+@media (pointer: coarse) and (min-width: 600px) and (max-width: 930px) and (orientation: portrait) {
+  .mask {
+    --hero-stacked: 1;
+    --cover-art-x: 50%;
+    --cover-art-y: 53%;
+    --cover-gutter: clamp(26px, 6vw, 60px);
+  }
+
+  .stageTitle {
+    top: max(8svh, calc(env(safe-area-inset-top) + 32px));
+    max-width: calc(100% - 2 * var(--cover-gutter));
+    transform: none;
+  }
+
+  .stageName {
+    margin-block: 3px 7px;
+    font-size: clamp(42px, 7.2vw, 66px);
+  }
+
+  .stageRole,
+  .stageIntro { font-size: 17px; }
+
+  .stageArt {
+    width: clamp(268px, 42vw, 400px);
+    height: clamp(320px, 48svh, 570px);
   }
 }
 
@@ -561,6 +616,128 @@
 
   .stageName { font-size: clamp(22px, 4.1vw, 34px); }
   .stageArt { height: clamp(92px, 42svh, 230px); }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 550px) {
+  .mask {
+    --hero-stacked: 0;
+    --cover-art-x: 73%;
+    --cover-art-y: 48%;
+    --cover-gutter: max(20px, calc(env(safe-area-inset-left) + 12px));
+    --landing-bottom: 10px;
+    --touch-work-width: 124px;
+    --touch-composer-width: min(360px, calc(100% - 174px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    --guestbook-dock-offset: 0px;
+  }
+
+  .stageTitle {
+    top: 42%;
+    max-width: 43%;
+    transform: translateY(-50%);
+  }
+
+  .stageArt { height: clamp(132px, 59svh, 285px); }
+  .characterStill { height: min(55svh, 270px); }
+
+  .ctaAnchor {
+    left: calc(50% + (var(--touch-composer-width) + 10px) / 2);
+    bottom: calc(max(var(--landing-bottom), env(safe-area-inset-bottom)) + 5px);
+  }
+
+  .viewWork { width: var(--touch-work-width); }
+}
+
+@media (max-width: 599px),
+  (pointer: coarse) and (orientation: landscape) and (max-height: 550px) {
+  .mask {
+    --cover-phone: 1;
+    --landing-stack-gap: 10px;
+    --cover-scene-start: max(clamp(16px, 5svh, 34px), calc(env(safe-area-inset-top) + 10px));
+    /* Leave the composer and its breathing space below the scene. */
+    --cover-scene-end: calc(max(var(--landing-bottom), env(safe-area-inset-bottom)) + var(--guestbook-dock-offset) + 70px);
+    --cover-art-y: calc((100% + var(--cover-scene-start) - var(--cover-scene-end)) / 2);
+    --cover-art-width: min(54vw, 250px);
+    --cover-art-height: min(56svh, 420px, calc(100% - var(--cover-scene-start) - var(--cover-scene-end)));
+  }
+
+  .stageTitle,
+  .typeViewport::before { display: none; }
+
+  .cameraRig {
+    inset: 0;
+    display: grid;
+    place-items: center;
+    opacity: 1;
+    transform: none;
+    will-change: auto;
+  }
+
+  .typeBlock { padding: 0; }
+
+  .line0,
+  .line1 { font-size: clamp(32px, 11vw, 60px); }
+  .line2 { margin-top: 12px; }
+  .typeLive .char { animation: none; }
+  .roleMarker { padding-inline: 0; }
+  .roleMarker::before { inset-inline: -8px; }
+
+  .mask[data-phase="revealing"] .typeViewport {
+    display: block;
+    animation: phoneTitleOut 300ms var(--ease-settle) both;
+  }
+
+  .mask[data-phase="revealing"] .stageShell {
+    animation: revealCover 400ms var(--ease-settle) both;
+  }
+
+  .stageArt {
+    width: var(--cover-art-width);
+    height: var(--cover-art-height);
+    background: transparent;
+    transform: translate(-50%, -50%);
+  }
+
+  .stageArt::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: #fff0a6;
+    transform: rotate(-4deg);
+  }
+
+  .characterStill {
+    height: min(calc(var(--cover-art-height) - 16px), calc(var(--cover-art-width) * 2.25));
+  }
+
+  .viewWorkLabel {
+    display: inline;
+    font-size: 14px;
+    font-weight: 650;
+  }
+
+  .viewWork {
+    width: auto;
+    min-width: 116px;
+    padding-inline: 12px;
+    gap: 5px;
+  }
+}
+
+@media (max-width: 599px) and (orientation: portrait) {
+  .mask[data-guestbook-compact-long="true"] {
+    --cover-art-width: 34vw;
+    --cover-art-x: 78%;
+  }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 550px) {
+  .mask { --cover-art-width: min(34vw, 300px); }
+  .viewWork { width: var(--touch-work-width); }
+}
+
+@keyframes phoneTitleOut {
+  to { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

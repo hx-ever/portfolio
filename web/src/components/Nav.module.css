@@ -171,6 +171,14 @@
   }
 }
 
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 550px) {
+  .nav {
+    top: var(--touch-nav-top);
+    height: var(--touch-nav-height);
+    width: min(var(--content-width), calc(100% - max(var(--page-gutter), env(safe-area-inset-left)) - max(var(--page-gutter), env(safe-area-inset-right))));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nav::before,
   .pill {

@@ -271,3 +271,52 @@
   .cta, .previewWrap { margin-top: 12px; }
   .previewWrap .cta { margin-top: 0; }
 }
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 550px) {
+  .section {
+    display: grid;
+    height: auto;
+    min-height: 100svh;
+  }
+
+  .ghostNumeral,
+  .tag { display: none; }
+
+  .layout,
+  .section[data-layout="model-right"] .layout,
+  .section[data-layout="model-center"] .layout {
+    width: 100%;
+    height: 100svh;
+    min-height: min-content;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(125px, 1fr);
+    padding-block: var(--touch-nav-clearance) max(58px, calc(52px + env(safe-area-inset-bottom)));
+    padding-inline: max(var(--page-gutter), env(safe-area-inset-left)) max(var(--page-gutter), env(safe-area-inset-right));
+    gap: clamp(14px, 4vw, 44px);
+  }
+
+  .section[data-layout="model-right"] .stage { order: 2; }
+  .section[data-layout="model-right"] .copy { order: 1; }
+
+  .stage,
+  .section[data-layout="model-center"] .stage {
+    height: 100%;
+    max-height: none;
+  }
+
+  .title {
+    margin-top: 0;
+    font-size: clamp(29px, 5vw, 46px);
+  }
+
+  .description {
+    margin-top: 8px;
+    font-size: 16px;
+    line-height: 1.4;
+  }
+
+  .cta,
+  .previewWrap { margin-top: 12px; }
+
+  .previewWrap .cta { margin-top: 0; }
+}

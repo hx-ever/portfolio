@@ -1,14 +1,13 @@
 "use client";
 
 import {
-  Component,
   useCallback,
   useEffect,
   useRef,
   useState,
-  type ReactNode,
   type TransitionEvent,
 } from "react";
+import Image from "next/image";
 import { preload } from "react-dom";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { MASCOT_MODEL_URL } from "@/m7/config";
@@ -27,6 +26,7 @@ const LINE_2 = "Design Engineer";
 const NAME_BREAK = LINE_1.indexOf(" ");
 const TOTAL_CHARS = LINE_0.length + LINE_1.length + LINE_2.length;
 const TITLE_SLIDE_MS = 720;
+const PHONE_REVEAL_MS = 320;
 
 type LandingPhase = "typing" | "revealing" | "stage" | "cta";
 
@@ -77,6 +77,10 @@ function charDelayMs(char: string, lineIndex: 0 | 1 | 2): number {
   if (char === "-") return base + 65;
   if (char === " ") return base + 34;
   return base;
+}
+
+function usesPhoneCover(stage: HTMLElement | null) {
+  return stage !== null && getComputedStyle(stage).getPropertyValue("--cover-phone").trim() === "1";
 }
 
 function stepCriticalSpring(
@@ -140,25 +144,6 @@ function slideTitle(from: HTMLElement, to: HTMLElement) {
   }
 }
 
-class MascotBoundary extends Component<
-  { children: ReactNode; onUnavailable: () => void },
-  { failed: boolean }
-> {
-  state = { failed: false };
-
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-
-  componentDidCatch() {
-    this.props.onUnavailable();
-  }
-
-  render() {
-    return this.state.failed ? null : this.props.children;
-  }
-}
-
 function LandingMaskStage({
   status,
   sharedNoteId,
@@ -172,7 +157,6 @@ function LandingMaskStage({
 }) {
   const stageRef = useRef<HTMLElement>(null);
   const glowRef = useRef<HTMLDivElement>(null);
-  const characterLayerRef = useRef<HTMLDivElement>(null);
   const stageTitleRef = useRef<HTMLDivElement>(null);
   const cameraRigRef = useRef<HTMLDivElement>(null);
   const typeBlockRef = useRef<HTMLDivElement>(null);
@@ -216,6 +200,10 @@ function LandingMaskStage({
 
   const updatePlacement = useCallback((next: CharacterPlacement) => setPlacement(next), []);
   const clearPlacement = useCallback(() => setPlacement(null), []);
+  const markMascotUnavailable = useCallback(() => {
+    setCanMountModel(false);
+    clearPlacement();
+  }, [clearPlacement]);
 
   // Fetch the asset during the title hold and initialize WebGL at the reveal.
   useEffect(() => {
@@ -235,18 +223,6 @@ function LandingMaskStage({
     });
     return () => cancelAnimationFrame(frame);
   }, [showTypewriter]);
-
-  // Handle WebGL context loss gracefully.
-  useEffect(() => {
-    const layer = characterLayerRef.current;
-    if (!layer) return;
-    const handleContextLoss = () => {
-      setCanMountModel(false);
-      clearPlacement();
-    };
-    layer.addEventListener("webglcontextlost", handleContextLoss, true);
-    return () => layer.removeEventListener("webglcontextlost", handleContextLoss, true);
-  }, [clearPlacement]);
 
   // Step 1 -> Step 2 -> Step 3 choreography sequencer.
   useEffect(() => {
@@ -308,25 +284,31 @@ function LandingMaskStage({
 
       if (lineIndex < 2) {
         const nextLine = (lineIndex + 1) as 1 | 2;
-        const pauseBetweenLines = lineIndex === 0 ? 360 : 440;
+        const phone = usesPhoneCover(stageRef.current);
+        const pauseBetweenLines = phone ? 220 : lineIndex === 0 ? 360 : 440;
         scheduleTimer(() => {
           if (cancelled) return;
           setNextProgress({
             ...progressRef.current,
             activeLine: nextLine,
           });
-          // Graceful cinema-gimbal glide onto the next line before typing resumes.
-          scheduleTimer(() => stepCharacter(nextLine, 0), 200);
+          if (phone) {
+            stepCharacter(nextLine, 0);
+          } else {
+            // The moving desktop frame gets time to settle on the new line.
+            scheduleTimer(() => stepCharacter(nextLine, 0), 200);
+          }
         }, pauseBetweenLines);
         return;
       }
 
-      // Give the marker sweep a beat, then carry the same lettering into the cover.
+      // Hold long enough for the marker to sweep across the finished role.
       setNextProgress({ ...progressRef.current, done: true });
+      const phone = usesPhoneCover(stageRef.current);
 
       scheduleTimer(() => {
         if (cancelled) return;
-        if (typeLiveRef.current && stageTitleRef.current && !prefersReducedMotion()) {
+        if (!usesPhoneCover(stageRef.current) && typeLiveRef.current && stageTitleRef.current && !prefersReducedMotion()) {
           slideTitle(typeLiveRef.current, stageTitleRef.current);
         }
         enterPhase("revealing");
@@ -334,8 +316,8 @@ function LandingMaskStage({
         scheduleTimer(() => {
           if (cancelled) return;
           enterPhase("stage");
-        }, TITLE_SLIDE_MS);
-      }, 950);
+        }, phone ? PHONE_REVEAL_MS : TITLE_SLIDE_MS);
+      }, phone ? 570 : 950);
     };
 
     // Short initial breath so the eye lands on the centered caret.
@@ -356,7 +338,7 @@ function LandingMaskStage({
     if (phase !== "stage") return;
     // Give the figure and notes a beat before the CTA. A slow or unavailable
     // renderer must still leave visitors a way into the portfolio.
-    const delay = canMountModel !== false && !mascotReady ? 1800 : 520;
+    const delay = usesPhoneCover(stageRef.current) ? 240 : canMountModel !== false && !mascotReady ? 1800 : 520;
     const timer = window.setTimeout(() => {
       phaseRef.current = "cta";
       setPhase("cta");
@@ -388,6 +370,7 @@ function LandingMaskStage({
     let lastNow = performance.now();
     let rafId = 0;
     let cancelled = false;
+    let fontsReady = false;
 
     const tick = (now: number) => {
       const dt = Math.min(Math.max((now - lastNow) / 1000, 0), 0.033);
@@ -517,12 +500,31 @@ function LandingMaskStage({
       rafId = requestAnimationFrame(tick);
     };
 
+    const syncCamera = () => {
+      if (cancelled || !fontsReady) return;
+      if (usesPhoneCover(stageRef.current)) {
+        if (!rafId) return;
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+        cam.initialized = false;
+        cameraRigRef.current?.removeAttribute("style");
+        glow?.style.removeProperty("--mask-glow-x");
+        glow?.style.removeProperty("--mask-glow-y");
+      } else if (!rafId) {
+        lastNow = performance.now();
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    window.addEventListener("resize", syncCamera);
     void document.fonts.ready.then(() => {
-      if (!cancelled) rafId = requestAnimationFrame(tick);
+      fontsReady = true;
+      syncCamera();
     });
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", syncCamera);
       glow?.style.removeProperty("--mask-glow-x");
       glow?.style.removeProperty("--mask-glow-y");
     };
@@ -612,7 +614,7 @@ function LandingMaskStage({
     >
       <h1 className="sr-only">{`${LINE_0} ${LINE_1} ${LINE_2}.`}</h1>
       <div ref={glowRef} className={styles.glow} aria-hidden="true" />
-      <div className={styles.stageArt} aria-hidden="true" />
+      <div className={styles.stageArt} data-cover-art aria-hidden="true" />
       <div ref={stageTitleRef} className={styles.stageTitle} data-hero-copy data-guestbook-obstacle aria-hidden="true">
         <p className={styles.stageIntro}><span data-title-part="greeting">{LINE_0}</span></p>
         <p className={styles.stageName}>
@@ -634,7 +636,7 @@ function LandingMaskStage({
       )}
 
       {/* Step 1: Zoomed-in camera-tracking typewriter */}
-      {showTypewriter && (
+      {(showTypewriter || phase === "revealing") && (
         <div
           className={styles.typeViewport}
           aria-hidden="true"
@@ -716,30 +718,40 @@ function LandingMaskStage({
         <Guestbook
           stageRef={stageRef}
           characterBounds={characterBounds}
+          characterUnavailable={canMountModel === false}
           characterSettled={characterSettled}
           revealed={stageVisible}
           sharedNoteId={sharedNoteId}
         />
         <div
-          ref={characterLayerRef}
           className={styles.characterLayer}
-          data-revealed={stageVisible && mascotReady}
+          data-revealed={stageVisible && (mascotReady || canMountModel === false)}
           aria-hidden="true"
         >
+          {canMountModel === false && (
+            <Image
+              src="/hxever-still.webp"
+              width={256}
+              height={650}
+              unoptimized
+              alt=""
+              className={styles.characterStill}
+              data-cover-still
+            />
+          )}
           {canMountModel && (
-            <MascotBoundary onUnavailable={clearPlacement}>
-              <ModelCanvas
-                loadModel={loadHeroCharacter}
-                modelProps={{
-                  stageRef,
-                  ctaVisible: ctaVisible && !isDropping,
-                  onPlacementChange: updatePlacement,
-                  onUnavailable: clearPlacement,
-                }}
-                cameraPosition={cameraPosition}
-                fov={30}
-              />
-            </MascotBoundary>
+            <ModelCanvas
+              loadModel={loadHeroCharacter}
+              modelProps={{
+                stageRef,
+                ctaVisible: ctaVisible && !isDropping,
+                onPlacementChange: updatePlacement,
+                onUnavailable: clearPlacement,
+              }}
+              onUnavailable={markMascotUnavailable}
+              cameraPosition={cameraPosition}
+              fov={30}
+            />
           )}
         </div>
       </div>
@@ -761,6 +773,7 @@ function LandingMaskStage({
             <path d="m6 7 6 5 6-5" opacity=".55" />
             <path d="m6 12 6 5 6-5" />
           </svg>
+          <span className={styles.viewWorkLabel}>View work</span>
         </button>
       </div>
     </section>

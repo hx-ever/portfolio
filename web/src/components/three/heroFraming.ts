@@ -63,7 +63,10 @@ export function fitHeroFrame(
   // The canvas fills the stage. Use the renderer's camera size so a resize
   // cannot mix the new projection with the previous canvas DOM dimensions.
   const viewport: SceneRect = { x: 0, y: 0, width: size.width, height: size.height };
-  const stacked = getComputedStyle(stage).getPropertyValue("--hero-stacked").trim() === "1";
+  const style = getComputedStyle(stage);
+  const stacked = style.getPropertyValue("--hero-stacked").trim() === "1";
+  const phoneCover = style.getPropertyValue("--cover-phone").trim() === "1";
+  const artBox = phoneCover ? stage.querySelector("[data-cover-art]")?.getBoundingClientRect() : null;
   const compactLong = stage.dataset.guestbookCompactLong === "true" && stageBox.width <= 520 && stageBox.height > stageBox.width;
   const copyBox = copy?.getBoundingClientRect();
   const resolvedControls = controls ?? stage.querySelector("[data-landing-controls]");
@@ -99,7 +102,7 @@ export function fitHeroFrame(
     feedbackBox && feedbackBox.width > 0 && feedbackBox.height > 0
       ? feedbackBox.top - stageBox.top
       : stageBox.height;
-  const top = openStage
+  const top = artBox ? artBox.top - stageBox.top + 6 : openStage
     ? Math.max(
         controlsBottom > 0 ? controlsBottom + 12 : 44,
         SAFE_BOUNDS.navMarginPx + 16,
@@ -109,18 +112,22 @@ export function fitHeroFrame(
         navBottom + SAFE_BOUNDS.navMarginPx,
         stacked && copyBox ? copyBox.bottom - stageBox.top + 10 : 0,
       );
-  const bottom = openStage
+  const bottom = artBox ? artBox.bottom - stageBox.top - 6 : openStage
     ? Math.min(ctaTop - 18, feedbackTop - 10, dockTop - 18, stageBox.height - SAFE_BOUNDS.bottomMarginPx)
     : Math.min(dockTop - 8, ctaTop - 8, stageBox.height - SAFE_BOUNDS.bottomMarginPx);
   const sideInset = Math.round(stageBox.width * 0.22);
-  const left = compactLong
+  const left = artBox
+    ? artBox.left - stageBox.left
+    : compactLong
     ? Math.round(stageBox.width * 0.62)
     : stacked
       ? 12
       : openStage && !copyBox
         ? sideInset
         : Math.max(stageBox.width * 0.51, (copyBox?.right ?? stageBox.left) - stageBox.left + 16);
-  const right = compactLong
+  const right = artBox
+    ? artBox.right - stageBox.left
+    : compactLong
     ? stageBox.width - 8
     : stacked
       ? stageBox.width - 12
@@ -132,7 +139,7 @@ export function fitHeroFrame(
   camera.updateMatrixWorld();
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
-  const centerY = openStage && !stacked
+  const centerY = !artBox && openStage && !stacked
     ? top + (bottom - top) * 0.485
     : (top + bottom) / 2;
   const worldAt = (x: number, y: number) => {
@@ -145,9 +152,8 @@ export function fitHeroFrame(
 
   const position = center.clone();
   const verticalCenter = (TOP + BOTTOM) / 2;
-  // In compact portrait long-note mode, fit the actual idle silhouette into the
-  // right lane so hxever stays well-proportioned beside the broader left note lane.
-  const framingExtents = compactLong ? IDLE_EXTENTS : FRAMING_EXTENTS;
+  // The phone frame and narrow note lane only need clearance for the idle pose.
+  const framingExtents = artBox || compactLong ? IDLE_EXTENTS : FRAMING_EXTENTS;
   let low = 0;
   let high = stacked ? 0.68 : 0.85;
   for (let step = 0; step < 10; step++) {

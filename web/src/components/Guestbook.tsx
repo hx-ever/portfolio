@@ -73,6 +73,7 @@ type Feedback = {
 type GuestbookProps = {
   stageRef: RefObject<HTMLElement | null>;
   characterBounds: SceneRect | null;
+  characterUnavailable?: boolean;
   characterSettled: boolean;
   revealed?: boolean;
   sharedNoteId?: string | null;
@@ -166,9 +167,9 @@ function fallbackBounds(
   top: number,
   bottom: number,
   compactLong: boolean,
+  stacked: boolean,
   hasCopy: boolean,
 ): SceneRect {
-  const stacked = width <= 860 || height <= 530;
   const room = Math.max(0, bottom - top);
   if (compactLong && width <= 520 && height > width) {
     const left = Math.round(width * 0.62);
@@ -183,6 +184,7 @@ function fallbackBounds(
 export default function Guestbook({
   stageRef,
   characterBounds,
+  characterUnavailable,
   characterSettled,
   revealed = true,
   sharedNoteId = null,
@@ -483,6 +485,8 @@ export default function Guestbook({
     const dock = stage.querySelector<HTMLElement>("[data-hero-dock]");
     const controls = stage.querySelector<HTMLElement>("[data-landing-controls]");
     const cta = stage.querySelector<HTMLElement>("[data-landing-cta]");
+    const art = stage.querySelector<HTMLElement>("[data-cover-art]");
+    const still = characterUnavailable ? stage.querySelector<HTMLElement>("[data-cover-still]") : null;
     if (nav && !controls) obstacleSet.add(nav);
     const status = overlay.current?.querySelector<HTMLElement>('[role="status"]');
     if (status) obstacleSet.add(status);
@@ -490,7 +494,10 @@ export default function Guestbook({
     function measure() {
       if (!stage || !field) return;
       const { width, height, left, top } = stage.getBoundingClientRect();
-      const stacked = width <= 860 || height <= 530;
+      const style = getComputedStyle(stage);
+      const framing = style.getPropertyValue("--hero-stacked").trim();
+      const phoneCover = style.getPropertyValue("--cover-phone").trim() === "1";
+      const stacked = framing ? framing === "1" : width <= 860 || height <= 530;
       const compactLong = needsWideNotes && width <= 520 && height > width;
       const ceilingTarget = stacked ? (copy ?? controls) : (controls ?? nav);
       const ceilingRect = ceilingTarget?.getBoundingClientRect();
@@ -510,7 +517,16 @@ export default function Guestbook({
       const ctaRect = cta?.getBoundingClientRect();
       const ctaTop = ctaRect && ctaRect.width > 0 && ctaRect.height > 0 ? ctaRect.top : top + height;
       const anchorFloor = Math.min(dockTop, ctaTop);
-      const anchor = characterBounds ?? fallbackBounds(width, height, ceiling - top, anchorFloor - top, compactLong, Boolean(copy));
+      const stillRect = still?.getBoundingClientRect();
+      const stillBounds = stillRect?.width && stillRect.height
+        ? { x: stillRect.left - left, y: stillRect.top - top, width: stillRect.width, height: stillRect.height }
+        : null;
+      const artRect = phoneCover ? art?.getBoundingClientRect() : null;
+      const artBounds = artRect?.width && artRect.height
+        ? { x: artRect.left - left, y: artRect.top - top, width: artRect.width, height: artRect.height }
+        : null;
+      const anchor = characterBounds ?? stillBounds ?? artBounds
+        ?? fallbackBounds(width, height, ceiling - top, anchorFloor - top, compactLong, stacked, Boolean(copy));
       // In portrait, constrain bubble width to the available side clearance
       // beside the resting figure without collapsing bubbles outside portrait.
       const sideRoom = Math.max(anchor.x, width - anchor.x - anchor.width);
@@ -536,6 +552,7 @@ export default function Guestbook({
         obstacles,
         anchor,
         maxNotes: marks.length,
+        ceiling: phoneCover ? Math.min(32, height * 0.05) : undefined,
         floor: dockFloor,
         priorityId: sharedMarkInWall?.id ?? normalizedSharedNoteId ?? activeOwnId ?? undefined,
         previous: previousLayout.current,
@@ -552,6 +569,8 @@ export default function Guestbook({
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     [stage, ...elements, ...lanes].forEach((element) => observer?.observe(element));
+    if (art) observer?.observe(art);
+    if (still) observer?.observe(still);
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, { passive: true });
     window.visualViewport?.addEventListener("resize", measure);
@@ -563,7 +582,7 @@ export default function Guestbook({
       window.visualViewport?.removeEventListener("resize", measure);
       document.fonts?.removeEventListener("loadingdone", measure);
     };
-  }, [stageRef, marks, characterBounds, notesReady, needsWideNotes, normalizedSharedNoteId, sharedMarkInWall, activeOwnId]);
+  }, [stageRef, marks, characterBounds, characterUnavailable, notesReady, needsWideNotes, normalizedSharedNoteId, sharedMarkInWall, activeOwnId]);
 
   function focusComposer(getTarget: () => HTMLElement | null) {
     cancelAnimationFrame(focusFrameRef.current);

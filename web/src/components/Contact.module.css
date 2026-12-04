@@ -285,3 +285,19 @@
     line-height: 1;
   }
 }
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 550px) {
+  .section {
+    min-height: 100svh;
+    padding-block: var(--touch-nav-clearance) max(16px, env(safe-area-inset-bottom));
+  }
+
+  .headline {
+    margin-top: 8px;
+    font-size: clamp(38px, 6vw, 52px);
+  }
+
+  .support { margin-top: 10px; }
+  .dockWrap { margin-top: 20px; }
+  .footnote { margin-top: 14px; }
+}

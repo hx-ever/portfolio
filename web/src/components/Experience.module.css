@@ -274,3 +274,23 @@
     grid-template-columns: 1fr;
   }
 }
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 550px) {
+  .section {
+    padding-block: calc(var(--touch-nav-clearance) + 8px) max(24px, env(safe-area-inset-bottom));
+  }
+
+  .header { margin-bottom: 12px; }
+  .header h1 {
+    margin-top: 6px;
+    font-size: clamp(32px, 5vw, 42px);
+  }
+  .scrubber { padding: 8px 16px; }
+  .readout { font-size: 28px; }
+  .result { margin-block: 12px 8px; }
+  .entry { padding: 14px 16px; }
+  .entry h2 {
+    margin-top: 6px;
+    font-size: 22px;
+  }
+}

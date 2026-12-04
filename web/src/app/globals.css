@@ -182,6 +182,14 @@ summary:focus-visible,
   :root { --page-gutter: 16px; }
 }
 
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 550px) {
+  :root {
+    --touch-nav-top: max(8px, env(safe-area-inset-top));
+    --touch-nav-height: 52px;
+    --touch-nav-clearance: calc(var(--touch-nav-top) + var(--touch-nav-height) + 10px);
+  }
+}
+
 /* Route transition: template.tsx remounts this wrapper on navigation. */
 .route-fade {
   animation: route-fade 340ms ease;

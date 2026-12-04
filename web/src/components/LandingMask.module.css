@@ -81,7 +81,7 @@
   width: clamp(190px, 34vw, 465px);
   height: clamp(154px, 54svh, 430px);
   border-radius: 48% 52% 32% 42% / 44% 51% 49% 56%;
-  background: var(--mint);
+  background: #fff0a6;
   transform: translate(-50%, -50%) rotate(-9deg);
   pointer-events: none;
 }

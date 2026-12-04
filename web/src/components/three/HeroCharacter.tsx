@@ -15,10 +15,6 @@ import { fitHeroFrame } from "./heroFraming";
 const ACCENT = SIGNATURE_LIGHT;
 const TARGET_HEIGHT = 2.15; // world units the base model is scaled to fill
 
-// Colour the coat swatch in the existing atlas and keep the rig and face.
-const JACKET_FROM = [0xde, 0x33, 0x00] as const;
-const JACKET_TO = [0x26, 0x79, 0xff] as const;
-
 // Authored A-pose (== bind pose) arm rotations — the natural "relaxed arms"
 // reference we ease toward in idle, since the Idle clip holds the arms raised.
 // Keys are the Blender bone names; GLTFLoader strips reserved characters
@@ -152,41 +148,6 @@ export default function HeroCharacter({
         return bone ? { bone, target: new THREE.Quaternion(q[0], q[1], q[2], q[3]) } : null;
       })
       .filter((x): x is { bone: THREE.Object3D; target: THREE.Quaternion } => x !== null);
-  }, [scene]);
-
-  // Recolor the jacket swatch in the shared texture, once per loaded scene.
-  useEffect(() => {
-    scene.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
-      if (!mesh.isMesh || !mat?.map?.image || mat.userData.jacketRecolored) return;
-      const img = mat.map.image as CanvasImageSource & { width: number; height: number };
-      const canvas = document.createElement("canvas");
-      canvas.width = img.width;
-      canvas.height = img.height;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.drawImage(img, 0, 0);
-      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const d = pixels.data;
-      const th = 40;
-      for (let i = 0; i < d.length; i += 4) {
-        if (
-          Math.abs(d[i] - JACKET_FROM[0]) < th &&
-          Math.abs(d[i + 1] - JACKET_FROM[1]) < th &&
-          Math.abs(d[i + 2] - JACKET_FROM[2]) < th
-        ) {
-          d[i] = JACKET_TO[0];
-          d[i + 1] = JACKET_TO[1];
-          d[i + 2] = JACKET_TO[2];
-        }
-      }
-      ctx.putImageData(pixels, 0, 0);
-      mat.map.image = canvas;
-      mat.map.needsUpdate = true;
-      mat.userData.jacketRecolored = true;
-      mat.needsUpdate = true;
-    });
   }, [scene]);
 
   useEffect(() => {

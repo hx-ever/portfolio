@@ -1,4 +1,4 @@
-export const MASCOT_MODEL_URL = "/m_7-web-v4.glb";
+export const MASCOT_MODEL_URL = "/m_7-web-v5.glb";
 
 // Padded vertical envelope in the fitted model’s local units.
 export const SAFE_BOUNDS = {

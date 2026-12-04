@@ -1,13 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import SceneLights from "./SceneLights";
 import { SIGNATURE_LIGHT } from "@/lib/palette";
-import { hasHover, prefersReducedMotion } from "@/lib/reducedMotion";
-import { useSectionPointer } from "@/lib/useSectionPointer";
 import { MASCOT_MODEL_URL } from "@/m7/config";
 import type { SceneRect } from "../guestbookLayout";
 import { fitHeroFrame } from "./heroFraming";
@@ -61,19 +59,15 @@ export default function HeroCharacter({
     ctaVisibleRef.current = ctaVisible;
   }, [ctaVisible]);
 
-  const [pointerEnabled, setPointerEnabled] = useState(false);
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     const sync = () => {
-      const reduced = prefersReducedMotion();
-      reducedMotionRef.current = reduced;
-      setPointerEnabled(!reduced && hasHover());
+      reducedMotionRef.current = mq.matches;
     };
     sync();
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
   }, []);
-  const pointer = useSectionPointer(stageRef, pointerEnabled);
 
   const obstacles = useRef<{
     copy: Element | null;
@@ -231,16 +225,6 @@ export default function HeroCharacter({
       g.position.z = THREE.MathUtils.damp(g.position.z, frame.position.z, dampRate, dt);
     }
     g.visible = true;
-
-    // Gentle damped look-toward-cursor rotation for a tactile, alive presence.
-    const activePointer = pointerEnabled && pointer.current.inside;
-    const targetRotY = activePointer ? pointer.current.x * 0.28 : 0;
-    const targetRotX = activePointer ? pointer.current.y * 0.11 : 0;
-    const targetRotZ = activePointer ? -pointer.current.x * 0.028 : 0;
-    const dampLambda = activePointer ? 5.2 : 3.2;
-    g.rotation.y = THREE.MathUtils.damp(g.rotation.y, targetRotY, dampLambda, dt);
-    g.rotation.x = THREE.MathUtils.damp(g.rotation.x, targetRotX, dampLambda, dt);
-    g.rotation.z = THREE.MathUtils.damp(g.rotation.z, targetRotZ, dampLambda, dt);
 
     // Ease the raised arms in the authored clip toward the relaxed A-pose.
     armTargets.forEach(({ bone, target }, i) => {

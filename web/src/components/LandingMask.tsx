@@ -10,7 +10,6 @@ import {
   type TransitionEvent,
 } from "react";
 import { preload } from "react-dom";
-import Image from "next/image";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { MASCOT_MODEL_URL } from "@/m7/config";
 import Guestbook from "./Guestbook";
@@ -613,14 +612,6 @@ function LandingMaskStage({
     >
       <h1 className="sr-only">{`${LINE_0} ${LINE_1} ${LINE_2}.`}</h1>
       <div ref={glowRef} className={styles.glow} aria-hidden="true" />
-      <Image
-        className={styles.brand}
-        src="/hankhsu_logo_icon.svg"
-        alt=""
-        width={29}
-        height={32}
-        data-guestbook-obstacle
-      />
       <div className={styles.stageArt} aria-hidden="true" />
       <div ref={stageTitleRef} className={styles.stageTitle} data-hero-copy data-guestbook-obstacle aria-hidden="true">
         <p className={styles.stageIntro}><span data-title-part="greeting">{LINE_0}</span></p>

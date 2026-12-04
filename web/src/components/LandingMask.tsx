@@ -5,6 +5,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type TransitionEvent,
 } from "react";
 import Image from "next/image";
@@ -27,6 +28,16 @@ const NAME_BREAK = LINE_1.indexOf(" ");
 const TOTAL_CHARS = LINE_0.length + LINE_1.length + LINE_2.length;
 const TITLE_SLIDE_MS = 720;
 const PHONE_REVEAL_MS = 320;
+const PHONE_COVER_QUERY = "(max-width: 599px), (pointer: coarse) and (orientation: landscape) and (max-height: 550px)";
+
+function subscribeToPhoneCover(onChange: () => void) {
+  const query = window.matchMedia(PHONE_COVER_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+const isPhoneCover = () => window.matchMedia(PHONE_COVER_QUERY).matches;
+const serverPhoneCover = () => false;
 
 type LandingPhase = "typing" | "revealing" | "stage" | "cta";
 
@@ -171,6 +182,7 @@ function LandingMaskStage({
   const timersRef = useRef<number[]>([]);
   const dropFinishedRef = useRef(false);
 
+  const phoneCover = useSyncExternalStore(subscribeToPhoneCover, isPhoneCover, serverPhoneCover);
   const skipIntro = Boolean(sharedNoteId);
   const [phase, setPhase] = useState<LandingPhase>(() => (skipIntro ? "cta" : "typing"));
   const [progress, setProgress] = useState<TypeProgress>(() => (skipIntro ? DONE_PROGRESS : INITIAL_PROGRESS));
@@ -722,6 +734,7 @@ function LandingMaskStage({
           characterSettled={characterSettled}
           revealed={stageVisible}
           sharedNoteId={sharedNoteId}
+          avatarsOnly={phoneCover}
         />
         <div
           className={styles.characterLayer}

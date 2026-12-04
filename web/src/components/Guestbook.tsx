@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  useCallback, useEffect, useLayoutEffect, useRef, useState,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type FormEvent, type ReactNode, type RefObject,
 } from "react";
 import {
@@ -77,6 +77,7 @@ type GuestbookProps = {
   characterSettled: boolean;
   revealed?: boolean;
   sharedNoteId?: string | null;
+  avatarsOnly?: boolean;
 };
 
 const NOTE_LIMIT = 12;
@@ -188,6 +189,7 @@ export default function Guestbook({
   characterSettled,
   revealed = true,
   sharedNoteId = null,
+  avatarsOnly = false,
 }: GuestbookProps) {
   const normalizedSharedNoteId = sharedNoteId?.trim() || null;
   const overlay = useRef<HTMLDivElement>(null);
@@ -368,12 +370,17 @@ export default function Guestbook({
   const notesReady = revealed && characterSettled;
   const activeOwnId = ownMarkId ?? savedId;
   const ownMark = marks.find((m) => m.id === activeOwnId) ?? null;
+  const wallNotes = useMemo(
+    () => avatarsOnly ? marks.filter((note) => Boolean(note.signature?.trim())) : marks,
+    [avatarsOnly, marks],
+  );
   const sharedMarkInWall = normalizedSharedNoteId
-    ? marks.find((note) => matchesSharedRef(note, normalizedSharedNoteId)) ?? null
+    ? wallNotes.find((note) => matchesSharedRef(note, normalizedSharedNoteId)) ?? null
     : null;
+  const priorityNoteId = sharedMarkInWall?.id ?? (avatarsOnly ? activeOwnId : normalizedSharedNoteId ?? activeOwnId);
   // Keep the wider phone layout when a short note follows a long one, or when
   // signed bubbles or the author's bubble need room on narrow portrait screens.
-  const needsWideNotes =
+  const needsWideNotes = !avatarsOnly && (
     marks.slice(0, 3).some((note) =>
       isLongNote(note.signature ? `${note.message} ${note.signature}` : note.message),
     )
@@ -386,7 +393,8 @@ export default function Guestbook({
       ),
     )
     || marks.some((note) => Boolean(note.signature))
-    || Boolean(ownMark);
+    || Boolean(ownMark)
+  );
   useLayoutEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
@@ -467,7 +475,7 @@ export default function Guestbook({
   }, [stageRef]);
 
   useLayoutEffect(() => {
-    if (!marks.length) {
+    if (!wallNotes.length) {
       previousLayout.current = undefined;
       return;
     }
@@ -539,8 +547,8 @@ export default function Guestbook({
       const notes = lanes.map((lane, index) => {
         const rect = lane.getBoundingClientRect();
         return {
-          id: marks[index].id,
-          slug: marks[index].slug,
+          id: wallNotes[index].id,
+          slug: wallNotes[index].slug,
           width: Math.ceil(rect.width),
           height: Math.ceil(rect.height),
         };
@@ -551,10 +559,10 @@ export default function Guestbook({
         notes,
         obstacles,
         anchor,
-        maxNotes: marks.length,
+        maxNotes: wallNotes.length,
         ceiling: phoneCover ? Math.min(32, height * 0.05) : undefined,
         floor: dockFloor,
-        priorityId: sharedMarkInWall?.id ?? normalizedSharedNoteId ?? activeOwnId ?? undefined,
+        priorityId: priorityNoteId ?? undefined,
         previous: previousLayout.current,
       });
       lanes.forEach((lane, index) => {
@@ -582,7 +590,7 @@ export default function Guestbook({
       window.visualViewport?.removeEventListener("resize", measure);
       document.fonts?.removeEventListener("loadingdone", measure);
     };
-  }, [stageRef, marks, characterBounds, characterUnavailable, notesReady, needsWideNotes, normalizedSharedNoteId, sharedMarkInWall, activeOwnId]);
+  }, [stageRef, wallNotes, avatarsOnly, characterBounds, characterUnavailable, notesReady, needsWideNotes, priorityNoteId]);
 
   function focusComposer(getTarget: () => HTMLElement | null) {
     cancelAnimationFrame(focusFrameRef.current);
@@ -1060,13 +1068,16 @@ export default function Guestbook({
       <span className="sr-only" aria-live="polite">
         {copiedNoteId ? "Share link copied to clipboard." : ""}
       </span>
-      {marks.length > 0 && (
-        <ul ref={list} className={styles.list} aria-label="Recent notes">
-          {marks.map((note) => {
+      {wallNotes.length > 0 && (
+        <ul ref={list} className={styles.list} aria-label={avatarsOnly ? "Recent signatures" : "Recent notes"}>
+          {wallNotes.map((note) => {
             const isOwn = activeOwnId !== null && activeOwnId === note.id;
             const isSharedNote = matchesSharedRef(note, normalizedSharedNoteId);
             const isSharedHighlight = highlightedSharedId !== null && highlightedSharedId === note.id;
             const Bubble = isOwn ? "button" : "div";
+            const editLabel = avatarsOnly
+              ? `Edit your note signed ${note.signature}`
+              : `Edit your note${note.signature ? ` (${note.signature})` : ""}: ${note.message}`;
             return (
               <li
                 key={note.id}
@@ -1076,20 +1087,24 @@ export default function Guestbook({
                 data-long-token={/[!-~]{48}/.test(note.message)}
               >
                 <Bubble
-                  className={styles.bubble}
+                  className={avatarsOnly ? styles.avatarBadge : styles.bubble}
                   data-shared-highlight={isSharedHighlight ? "true" : undefined}
                   type={isOwn ? "button" : undefined}
-                  aria-label={isOwn ? `Edit your note${note.signature ? ` (${note.signature})` : ""}: ${note.message}` : undefined}
+                  aria-label={isOwn ? editLabel : undefined}
                   onClick={isOwn ? () => selectOwnNote(note.message) : undefined}
                 >
                   {note.signature && (
                     <SignatureAvatar signature={note.signature} size={32} reveal={justSignedId === note.id} />
                   )}
-                  <span className={styles.message}>
-                    {!isOwn && note.signature && <span className="sr-only">{note.signature}: </span>}
-                    {note.message}
-                  </span>
-                  {isOwn && (
+                  {avatarsOnly ? (
+                    !isOwn && <span className="sr-only">{note.signature}</span>
+                  ) : (
+                    <span className={styles.message}>
+                      {!isOwn && note.signature && <span className="sr-only">{note.signature}: </span>}
+                      {note.message}
+                    </span>
+                  )}
+                  {isOwn && !avatarsOnly && (
                     <span className={styles.editIndicator} aria-hidden="true">
                       <NoteGlyph size={12}><PencilStroke /></NoteGlyph>
                     </span>

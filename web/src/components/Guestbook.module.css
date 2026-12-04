@@ -57,6 +57,26 @@
   z-index: 2;
 }
 
+.avatarBadge {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+}
+
+.avatarBadge svg {
+  width: 44px;
+  height: 44px;
+}
+
+button.avatarBadge { pointer-events: auto; }
+
+.avatarBadge[data-shared-highlight="true"] {
+  outline: 2px solid var(--signature);
+  outline-offset: 1px;
+}
+
 .bubble {
   --bubble-surface: var(--surface);
   --bubble-edge: var(--fg);

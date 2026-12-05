@@ -697,12 +697,33 @@
     transform: translate(-50%, -50%);
   }
 
-  .stageArt::before {
+  .phoneGreeting {
+    position: absolute;
+    top: max(15px, 11%);
+    right: calc(50% + clamp(24px, 10%, 40px));
+    translate: 0 -50%;
+    display: grid;
+    place-items: center;
+    width: 63px;
+    height: 30px;
+    margin: 0;
+    border-radius: 15px;
+    background: #2036b9;
+    color: var(--reading);
+    font-size: 13.2px;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .phoneGreeting::after {
     content: "";
     position: absolute;
-    inset: 13%;
-    border-radius: 50%;
-    background: #fff0a6;
+    right: -2px;
+    bottom: -3px;
+    width: 14px;
+    height: 12px;
+    background: inherit;
+    clip-path: path("M 0 0 H 11 C 10 5 11 9 14 12 C 8 12 3 9 0 5 Z");
   }
 
   .characterStill { height: calc(var(--cover-frame) * 0.84); }

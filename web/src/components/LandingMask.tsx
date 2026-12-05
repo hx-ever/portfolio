@@ -626,7 +626,9 @@ function LandingMaskStage({
     >
       <h1 className="sr-only">{`${LINE_0} ${LINE_1} ${LINE_2}.`}</h1>
       <div ref={glowRef} className={styles.glow} aria-hidden="true" />
-      <div className={styles.stageArt} data-cover-art aria-hidden="true" />
+      <div className={styles.stageArt} data-cover-art>
+        {phoneCover && <p className={styles.phoneGreeting}>Hello</p>}
+      </div>
       <div ref={stageTitleRef} className={styles.stageTitle} data-hero-copy data-guestbook-obstacle aria-hidden="true">
         <p className={styles.stageIntro}><span data-title-part="greeting">{LINE_0}</span></p>
         <p className={styles.stageName}>

@@ -654,10 +654,10 @@
     --cover-art-x: 50%;
     --landing-stack-gap: 10px;
     --cover-scene-start: max(clamp(16px, 5svh, 34px), calc(env(safe-area-inset-top) + 10px));
-    /* Leave the composer and its breathing space below the scene. */
-    --cover-scene-end: calc(max(var(--landing-bottom), env(safe-area-inset-bottom)) + var(--guestbook-dock-offset) + 70px);
+    /* Reserve a full signature row and the composer below hxever. */
+    --cover-scene-end: calc(max(var(--landing-bottom), env(safe-area-inset-bottom)) + var(--guestbook-dock-offset) + 148px + var(--cover-note-clearance, 0px));
     --cover-art-y: calc((100% + var(--cover-scene-start) - var(--cover-scene-end)) / 2);
-    --cover-circle: min(86vw, 370px, calc(100dvh - var(--cover-scene-start) - var(--cover-scene-end)));
+    --cover-frame: min(86vw, 350px, calc(100dvh - var(--cover-scene-start) - var(--cover-scene-end)));
   }
 
   .stageTitle,
@@ -691,13 +691,21 @@
   }
 
   .stageArt {
-    width: var(--cover-circle);
-    height: var(--cover-circle);
-    border-radius: 50%;
+    width: var(--cover-frame);
+    height: var(--cover-frame);
+    background: transparent;
     transform: translate(-50%, -50%);
   }
 
-  .characterStill { height: calc(var(--cover-circle) * 0.84); }
+  .stageArt::before {
+    content: "";
+    position: absolute;
+    inset: 13%;
+    border-radius: 50%;
+    background: #fff0a6;
+  }
+
+  .characterStill { height: calc(var(--cover-frame) * 0.84); }
 
   .viewWorkLabel {
     display: inline;
@@ -710,6 +718,12 @@
     min-width: 116px;
     padding-inline: 12px;
     gap: 5px;
+  }
+}
+
+@media (max-width: 599px) and (orientation: portrait) {
+  .mask:has([data-phone-own-note]) {
+    --cover-note-clearance: calc(var(--cover-phone-note-height, 0px) + 8px);
   }
 }
 

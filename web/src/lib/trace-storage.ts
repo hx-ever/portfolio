@@ -15,6 +15,11 @@ export interface TraceMark {
   updatedAt?: string;
 }
 
+export interface TraceSignatureSummary {
+  total: number;
+  recent: Array<{ id: string; signature: string }>;
+}
+
 interface StoredTraceRecord {
   slug?: string;
   message: string;
@@ -38,6 +43,8 @@ const V2_BY_DEVICE_KEY = `${V2_NAMESPACE}:by-device`;
 const V2_BY_KEY_KEY = `${V2_NAMESPACE}:by-key`;
 const V2_BY_HWIP_KEY = `${V2_NAMESPACE}:by-hwip`;
 const V2_BY_SLUG_KEY = `${V2_NAMESPACE}:by-slug`;
+const V2_SIGNED_ORDER_KEY = `${V2_NAMESPACE}:signed-order`;
+const V2_SIGNED_OFFSET_KEY = `${V2_NAMESPACE}:signed-offset`;
 
 let v1PurgedInProcess = false;
 
@@ -145,6 +152,40 @@ local limit = tonumber(ARGV[1])
 local deviceId = ARGV[2]
 local keyHash = ARGV[3]
 local sharedRef = ARGV[4]
+local includeSignatures = ARGV[5] == "1"
+local signedTotal = 0
+local signedRows = {}
+
+if includeSignatures then
+  -- Original order only grows at the newest end. Keep a cursor so older
+  -- signatures are indexed in bounded batches, even across concurrent reads.
+  local offset = tonumber(redis.call("GET", KEYS[7]) or "0")
+  local total = redis.call("ZCARD", KEYS[1])
+  if offset < total then
+    local entries = redis.call("ZRANGE", KEYS[1], offset, offset + 255, "WITHSCORES")
+    for i = 1, #entries, 2 do
+      local raw = redis.call("HGET", KEYS[2], entries[i])
+      if raw then
+        local rec = cjson.decode(raw)
+        if type(rec.signature) == "string" and string.find(rec.signature, "%S") then
+          redis.call("ZADD", KEYS[6], entries[i + 1], entries[i])
+        end
+      end
+    end
+    offset = offset + #entries / 2
+    redis.call("SET", KEYS[7], offset)
+    if offset < total then return {"", {}, "", "", -1, {}} end
+  end
+
+  signedTotal = redis.call("ZCARD", KEYS[6])
+  local signedIds = redis.call("ZREVRANGE", KEYS[6], 0, 4)
+  for i = 1, #signedIds do
+    local raw = redis.call("HGET", KEYS[2], signedIds[i])
+    if raw then
+      signedRows[#signedRows + 1] = {signedIds[i], raw}
+    end
+  end
+end
 
 local ownMarkId = false
 if deviceId ~= "" then
@@ -243,7 +284,7 @@ if sharedRaw and sharedMarkId and not sharedIncluded and limit > 0 then
   end
 end
 
-return {ownMarkId or "", rows, sharedMarkId or "", sharedRaw or ""}
+return {ownMarkId or "", rows, sharedMarkId or "", sharedRaw or "", signedTotal, signedRows}
 `;
 
 type ReadScriptResult = [
@@ -251,6 +292,8 @@ type ReadScriptResult = [
   rows: Array<[id: string, raw: unknown]>,
   sharedMarkId: string,
   sharedRaw: unknown,
+  signedTotal: number,
+  signedRows: Array<[id: string, raw: unknown]>,
 ];
 
 export async function readTraces(params: {
@@ -258,29 +301,32 @@ export async function readTraces(params: {
   cookieDeviceId?: string | null;
   headerKeyHash?: string | null;
   sharedMarkId?: string | null;
+  includeSignatures?: boolean;
 }): Promise<{
   marks: TraceMark[];
   ownMarkId: string | null;
   sharedMark: TraceMark | null;
+  signatureSummary?: TraceSignatureSummary;
 }> {
   const limit = params.limit ?? 12;
   await ensureV1Purged();
 
   const redis = getTraceRedis();
   const sharedRef = params.sharedMarkId ?? "";
-  const [ownMarkIdRaw, rows, resolvedSharedIdRaw, sharedRaw] = await redis.eval<
-    string[],
-    ReadScriptResult
-  >(
+  const read = () => redis.eval<string[], ReadScriptResult>(
     readScript,
-    [V2_ORDER_KEY, V2_RECORDS_KEY, V2_BY_DEVICE_KEY, V2_BY_KEY_KEY, V2_BY_SLUG_KEY],
+    [V2_ORDER_KEY, V2_RECORDS_KEY, V2_BY_DEVICE_KEY, V2_BY_KEY_KEY, V2_BY_SLUG_KEY, V2_SIGNED_ORDER_KEY, V2_SIGNED_OFFSET_KEY],
     [
       String(limit),
       params.cookieDeviceId ?? "",
       params.headerKeyHash ?? "",
       sharedRef,
+      params.includeSignatures ? "1" : "0",
     ],
   );
+  let result = await read();
+  while (result[4] === -1) result = await read();
+  const [ownMarkIdRaw, rows, resolvedSharedIdRaw, sharedRaw, signedTotal, signedRows] = result;
 
   const slugCache = new Map<string, string>();
   async function resolveSlug(id: string, record: StoredTraceRecord): Promise<string> {
@@ -320,6 +366,13 @@ export async function readTraces(params: {
     marks,
     ownMarkId: ownMarkIdRaw ? String(ownMarkIdRaw) : null,
     sharedMark,
+    signatureSummary: params.includeSignatures ? {
+      total: signedTotal,
+      recent: signedRows.flatMap(([id, raw]) => {
+        const { signature } = parseStoredRecord(raw);
+        return signature?.trim() ? [{ id, signature }] : [];
+      }),
+    } : undefined,
   };
 }
 
@@ -412,6 +465,9 @@ local record = cjson.encode(recordTable)
 
 redis.call("HSET", KEYS[2], markId, record)
 redis.call("ZADD", KEYS[1], score, markId)
+if signature ~= "" then
+  redis.call("ZADD", KEYS[8], score, markId)
+end
 redis.call("HSET", KEYS[3], deviceId, markId)
 redis.call("HSET", KEYS[4], keyHash, markId)
 redis.call("HSET", KEYS[5], hwIpLock, markId)
@@ -459,6 +515,7 @@ export async function createTrace(params: {
       V2_BY_HWIP_KEY,
       rateKey,
       V2_BY_SLUG_KEY,
+      V2_SIGNED_ORDER_KEY,
     ],
     [
       markId,
@@ -579,6 +636,8 @@ if mode == "sign" then
     return {"already_signed"}
   end
   rec.signature = value
+  local score = redis.call("ZSCORE", KEYS[5], ownedMarkId)
+  if score then redis.call("ZADD", KEYS[6], score, ownedMarkId) end
 else
   rec.message = value
 end
@@ -637,7 +696,7 @@ async function runTraceUpdate(params: {
 
   const result = await redis.eval<string[], EditScriptResult>(
     editScript,
-    [V2_RECORDS_KEY, V2_BY_DEVICE_KEY, V2_BY_KEY_KEY, rateKey],
+    [V2_RECORDS_KEY, V2_BY_DEVICE_KEY, V2_BY_KEY_KEY, rateKey, V2_ORDER_KEY, V2_SIGNED_ORDER_KEY],
     [
       params.mode,
       params.targetId ?? "",

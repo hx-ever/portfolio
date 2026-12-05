@@ -54,6 +54,7 @@ export async function GET(request: Request) {
     return errorResponse("Use a single integer limit from 1 to 12.", 400);
   }
   const limit = limits.length ? Number(limits[0]) : 12;
+  const includeSignatures = searchParams.get("view") === "signatures";
 
   const notes = searchParams.getAll("note");
   if (notes.length > 1) {
@@ -80,11 +81,12 @@ export async function GET(request: Request) {
         ? trimmedNote
         : null;
 
-    const { marks, ownMarkId, sharedMark } = await readTraces({
+    const { marks, ownMarkId, sharedMark, signatureSummary } = await readTraces({
       limit,
       cookieDeviceId,
       headerKeyHash,
       sharedMarkId,
+      includeSignatures,
     });
     const challenge = issueChallenge();
 
@@ -94,6 +96,7 @@ export async function GET(request: Request) {
           marks,
           ownMarkId,
           challenge,
+          signatureSummary,
           sharedMark,
           sharedNoteMissing: !sharedMark,
         },
@@ -101,7 +104,7 @@ export async function GET(request: Request) {
       );
     }
 
-    return jsonNoStore({ marks, ownMarkId, challenge }, 200);
+    return jsonNoStore({ marks, ownMarkId, challenge, signatureSummary }, 200);
   } catch {
     return errorResponse("Trace storage is temporarily unavailable.", 503);
   }

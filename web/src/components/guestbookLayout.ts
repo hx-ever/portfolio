@@ -33,7 +33,6 @@ export type GuestbookScene = {
   obstacles: readonly SceneRect[];
   anchor: SceneRect | null;
   maxNotes: number;
-  ceiling?: number;
   floor?: number;
   previous?: GuestbookLayout;
   priorityId?: string | null;
@@ -255,7 +254,6 @@ export function packGuestbookScene({
   obstacles,
   anchor,
   maxNotes,
-  ceiling,
   floor,
   previous,
   priorityId,
@@ -271,7 +269,7 @@ export function packGuestbookScene({
       : height - sceneEdge;
     const bounds: Box = {
       left: sceneEdge,
-      top: Math.max(sceneEdge, ceiling ?? 0),
+      top: sceneEdge,
       right: width - sceneEdge,
       bottom: maxBottom,
     };

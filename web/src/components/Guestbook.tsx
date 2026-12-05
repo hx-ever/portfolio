@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  useCallback, useEffect, useLayoutEffect, useRef, useState,
   type FormEvent, type ReactNode, type RefObject,
 } from "react";
 import {
@@ -15,6 +15,7 @@ import {
   type GuestbookLayout, type SceneRect,
 } from "./guestbookLayout";
 import SignatureAvatar from "./SignatureAvatar";
+import type { TraceSignatureSummary } from "@/lib/trace-storage";
 import styles from "./Guestbook.module.css";
 
 function NoteGlyph({ children, size = 22 }: { children: ReactNode; size?: number }) {
@@ -57,6 +58,7 @@ type TracesResponse = {
   challenge?: string;
   sharedMark?: Note | null;
   sharedNoteMissing?: boolean;
+  signatureSummary?: TraceSignatureSummary;
 };
 type TraceMutationResponse = {
   mark?: Note;
@@ -81,6 +83,7 @@ type GuestbookProps = {
 };
 
 const NOTE_LIMIT = 12;
+const SHELF_AVATAR_LIMIT = 5;
 const POLL_INTERVAL = 20_000;
 const MAX_MESSAGE_LENGTH = 180;
 const MAX_SIGNATURE_LENGTH = 40;
@@ -147,12 +150,14 @@ async function getNotes(
   signal: AbortSignal,
   keyFingerprint?: string,
   sharedNoteId?: string | null,
+  includeSignatures = false,
 ): Promise<TracesResponse> {
   const headers: Record<string, string> = {};
   if (keyFingerprint) {
     headers["X-Device-Key"] = keyFingerprint;
   }
   const params = new URLSearchParams({ limit: String(NOTE_LIMIT) });
+  if (includeSignatures) params.set("view", "signatures");
   if (sharedNoteId) {
     params.set("note", sharedNoteId);
   }
@@ -194,6 +199,7 @@ export default function Guestbook({
   const normalizedSharedNoteId = sharedNoteId?.trim() || null;
   const overlay = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const phoneNote = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const signatureInputRef = useRef<HTMLInputElement>(null);
   const signButtonRef = useRef<HTMLButtonElement>(null);
@@ -210,6 +216,7 @@ export default function Guestbook({
   const deviceSummaryRef = useRef<Promise<DeviceIdentitySummary | null> | null>(null);
   const challengeRef = useRef<string | null>(null);
   const [marks, setMarks] = useState<Note[]>([]);
+  const [signatureSummary, setSignatureSummary] = useState<TraceSignatureSummary | null>(null);
   const [liveError, setLiveError] = useState(false);
   const [ownMarkId, setOwnMarkId] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
@@ -277,8 +284,10 @@ export default function Guestbook({
         challenge: latestChallenge,
         sharedMark: latestSharedMark,
         sharedNoteMissing: latestSharedNoteMissing,
-      } = await getNotes(controller.signal, summary?.keyFingerprint, normalizedSharedNoteId);
+        signatureSummary: latestSignatures,
+      } = await getNotes(controller.signal, summary?.keyFingerprint, normalizedSharedNoteId, avatarsOnly);
       if (!controller.signal.aborted) {
+        if (latestSignatures) setSignatureSummary(latestSignatures);
         if (Array.isArray(latest)) {
           setMarks((current) => (
             current.length === latest.length
@@ -322,7 +331,7 @@ export default function Guestbook({
       window.clearTimeout(timeout);
       if (liveRead.current === controller) liveRead.current = null;
     }
-  }, [resolveDeviceSummary, syncOwnMarkId, normalizedSharedNoteId, setFeedback]);
+  }, [resolveDeviceSummary, syncOwnMarkId, normalizedSharedNoteId, setFeedback, avatarsOnly]);
 
   useEffect(() => {
     if (!revealed) return;
@@ -362,22 +371,49 @@ export default function Guestbook({
       window.clearInterval(interval);
       liveRead.current?.abort();
       liveRead.current = null;
-      posting.current?.abort();
-      signingRef.current?.abort();
     };
   }, [stageRef, refresh, revealed]);
+
+  useEffect(() => () => {
+    posting.current?.abort();
+    signingRef.current?.abort();
+  }, []);
 
   const notesReady = revealed && characterSettled;
   const activeOwnId = ownMarkId ?? savedId;
   const ownMark = marks.find((m) => m.id === activeOwnId) ?? null;
-  const wallNotes = useMemo(
-    () => avatarsOnly ? marks.filter((note) => Boolean(note.signature?.trim())) : marks,
-    [avatarsOnly, marks],
-  );
+  const showPhoneNote = avatarsOnly && ownMark !== null;
   const sharedMarkInWall = normalizedSharedNoteId
-    ? wallNotes.find((note) => matchesSharedRef(note, normalizedSharedNoteId)) ?? null
+    ? marks.find((note) => matchesSharedRef(note, normalizedSharedNoteId)) ?? null
     : null;
-  const priorityNoteId = sharedMarkInWall?.id ?? (avatarsOnly ? activeOwnId : normalizedSharedNoteId ?? activeOwnId);
+  const priorityNoteId = sharedMarkInWall?.id ?? normalizedSharedNoteId ?? activeOwnId;
+  const shelfSignatures = new Map<string, string>();
+  if (avatarsOnly) {
+    for (const note of [ownMark, sharedMarkInWall, ...(signatureSummary?.recent ?? [])]) {
+      if (note?.signature?.trim()) shelfSignatures.set(note.id, note.signature);
+      if (shelfSignatures.size === SHELF_AVATAR_LIMIT) break;
+    }
+  }
+  const hiddenSignatures = Math.max(0, (signatureSummary?.total ?? 0) - shelfSignatures.size);
+  const showShelf = showPhoneNote || shelfSignatures.size > 0;
+
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    const note = phoneNote.current;
+    if (!showPhoneNote || !stage || !note) return;
+
+    const measure = () => {
+      const height = note.offsetHeight;
+      if (height > 0) stage.style.setProperty("--cover-phone-note-height", `${height}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(note);
+    return () => {
+      observer.disconnect();
+      stage.style.removeProperty("--cover-phone-note-height");
+    };
+  }, [showPhoneNote, stageRef]);
   // Keep the wider phone layout when a short note follows a long one, or when
   // signed bubbles or the author's bubble need room on narrow portrait screens.
   const needsWideNotes = !avatarsOnly && (
@@ -475,7 +511,7 @@ export default function Guestbook({
   }, [stageRef]);
 
   useLayoutEffect(() => {
-    if (!wallNotes.length) {
+    if (avatarsOnly || !marks.length) {
       previousLayout.current = undefined;
       return;
     }
@@ -493,7 +529,6 @@ export default function Guestbook({
     const dock = stage.querySelector<HTMLElement>("[data-hero-dock]");
     const controls = stage.querySelector<HTMLElement>("[data-landing-controls]");
     const cta = stage.querySelector<HTMLElement>("[data-landing-cta]");
-    const art = stage.querySelector<HTMLElement>("[data-cover-art]");
     const still = characterUnavailable ? stage.querySelector<HTMLElement>("[data-cover-still]") : null;
     if (nav && !controls) obstacleSet.add(nav);
     const status = overlay.current?.querySelector<HTMLElement>('[role="status"]');
@@ -504,7 +539,6 @@ export default function Guestbook({
       const { width, height, left, top } = stage.getBoundingClientRect();
       const style = getComputedStyle(stage);
       const framing = style.getPropertyValue("--hero-stacked").trim();
-      const phoneCover = style.getPropertyValue("--cover-phone").trim() === "1";
       const stacked = framing ? framing === "1" : width <= 860 || height <= 530;
       const compactLong = needsWideNotes && width <= 520 && height > width;
       const ceilingTarget = stacked ? (copy ?? controls) : (controls ?? nav);
@@ -529,11 +563,7 @@ export default function Guestbook({
       const stillBounds = stillRect?.width && stillRect.height
         ? { x: stillRect.left - left, y: stillRect.top - top, width: stillRect.width, height: stillRect.height }
         : null;
-      const artRect = phoneCover ? art?.getBoundingClientRect() : null;
-      const artBounds = artRect?.width && artRect.height
-        ? { x: artRect.left - left, y: artRect.top - top, width: artRect.width, height: artRect.height }
-        : null;
-      const anchor = characterBounds ?? stillBounds ?? artBounds
+      const anchor = characterBounds ?? stillBounds
         ?? fallbackBounds(width, height, ceiling - top, anchorFloor - top, compactLong, stacked, Boolean(copy));
       // In portrait, constrain bubble width to the available side clearance
       // beside the resting figure without collapsing bubbles outside portrait.
@@ -547,8 +577,8 @@ export default function Guestbook({
       const notes = lanes.map((lane, index) => {
         const rect = lane.getBoundingClientRect();
         return {
-          id: wallNotes[index].id,
-          slug: wallNotes[index].slug,
+          id: marks[index].id,
+          slug: marks[index].slug,
           width: Math.ceil(rect.width),
           height: Math.ceil(rect.height),
         };
@@ -559,8 +589,7 @@ export default function Guestbook({
         notes,
         obstacles,
         anchor,
-        maxNotes: wallNotes.length,
-        ceiling: phoneCover ? Math.min(32, height * 0.05) : undefined,
+        maxNotes: marks.length,
         floor: dockFloor,
         priorityId: priorityNoteId ?? undefined,
         previous: previousLayout.current,
@@ -577,7 +606,6 @@ export default function Guestbook({
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     [stage, ...elements, ...lanes].forEach((element) => observer?.observe(element));
-    if (art) observer?.observe(art);
     if (still) observer?.observe(still);
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, { passive: true });
@@ -590,7 +618,7 @@ export default function Guestbook({
       window.visualViewport?.removeEventListener("resize", measure);
       document.fonts?.removeEventListener("loadingdone", measure);
     };
-  }, [stageRef, wallNotes, avatarsOnly, characterBounds, characterUnavailable, notesReady, needsWideNotes, priorityNoteId]);
+  }, [stageRef, marks, avatarsOnly, characterBounds, characterUnavailable, notesReady, needsWideNotes, priorityNoteId]);
 
   function focusComposer(getTarget: () => HTMLElement | null) {
     cancelAnimationFrame(focusFrameRef.current);
@@ -658,11 +686,13 @@ export default function Guestbook({
     const timeout = window.setTimeout(() => controller.abort("timeout"), POLL_INTERVAL);
     setSigningSignature(true);
     setFeedback(null);
+    let signed = false;
     try {
       let challenge = challengeRef.current;
       if (!challenge) {
         const summary = await resolveDeviceSummary();
-        const latestData = await getNotes(controller.signal, summary?.keyFingerprint, normalizedSharedNoteId);
+        const latestData = await getNotes(controller.signal, summary?.keyFingerprint, normalizedSharedNoteId, avatarsOnly);
+        if (latestData.signatureSummary) setSignatureSummary(latestData.signatureSummary);
         if (Array.isArray(latestData.marks)) {
           setMarks(latestData.marks);
         }
@@ -780,6 +810,8 @@ export default function Guestbook({
       }
 
       const { mark } = payload;
+      signed = true;
+      setSignatureSummary((current) => current && { ...current, total: current.total + 1 });
       setMarks((current) =>
         current.some((note) => note.id === mark.id)
           ? current.map((note) => (note.id === mark.id ? mark : note))
@@ -806,6 +838,7 @@ export default function Guestbook({
       window.clearTimeout(timeout);
       if (signingRef.current === controller) signingRef.current = null;
       setSigningSignature(false);
+      if (signed && avatarsOnly) void refresh();
     }
   }
 
@@ -862,7 +895,8 @@ export default function Guestbook({
       let challenge = challengeRef.current;
       if (!challenge) {
         const summary = await resolveDeviceSummary();
-        const latestData = await getNotes(controller.signal, summary?.keyFingerprint, normalizedSharedNoteId);
+        const latestData = await getNotes(controller.signal, summary?.keyFingerprint, normalizedSharedNoteId, avatarsOnly);
+        if (latestData.signatureSummary) setSignatureSummary(latestData.signatureSummary);
         if (Array.isArray(latestData.marks)) {
           setMarks(latestData.marks);
         }
@@ -1068,16 +1102,13 @@ export default function Guestbook({
       <span className="sr-only" aria-live="polite">
         {copiedNoteId ? "Share link copied to clipboard." : ""}
       </span>
-      {wallNotes.length > 0 && (
-        <ul ref={list} className={styles.list} aria-label={avatarsOnly ? "Recent signatures" : "Recent notes"}>
-          {wallNotes.map((note) => {
+      {!avatarsOnly && marks.length > 0 && (
+        <ul ref={list} className={styles.list} aria-label="Recent notes">
+          {marks.map((note) => {
             const isOwn = activeOwnId !== null && activeOwnId === note.id;
             const isSharedNote = matchesSharedRef(note, normalizedSharedNoteId);
             const isSharedHighlight = highlightedSharedId !== null && highlightedSharedId === note.id;
             const Bubble = isOwn ? "button" : "div";
-            const editLabel = avatarsOnly
-              ? `Edit your note signed ${note.signature}`
-              : `Edit your note${note.signature ? ` (${note.signature})` : ""}: ${note.message}`;
             return (
               <li
                 key={note.id}
@@ -1087,24 +1118,20 @@ export default function Guestbook({
                 data-long-token={/[!-~]{48}/.test(note.message)}
               >
                 <Bubble
-                  className={avatarsOnly ? styles.avatarBadge : styles.bubble}
+                  className={styles.bubble}
                   data-shared-highlight={isSharedHighlight ? "true" : undefined}
                   type={isOwn ? "button" : undefined}
-                  aria-label={isOwn ? editLabel : undefined}
+                  aria-label={isOwn ? `Edit your note${note.signature ? ` (${note.signature})` : ""}: ${note.message}` : undefined}
                   onClick={isOwn ? () => selectOwnNote(note.message) : undefined}
                 >
                   {note.signature && (
                     <SignatureAvatar signature={note.signature} size={32} reveal={justSignedId === note.id} />
                   )}
-                  {avatarsOnly ? (
-                    !isOwn && <span className="sr-only">{note.signature}</span>
-                  ) : (
-                    <span className={styles.message}>
-                      {!isOwn && note.signature && <span className="sr-only">{note.signature}: </span>}
-                      {note.message}
-                    </span>
-                  )}
-                  {isOwn && !avatarsOnly && (
+                  <span className={styles.message}>
+                    {!isOwn && note.signature && <span className="sr-only">{note.signature}: </span>}
+                    {note.message}
+                  </span>
+                  {isOwn && (
                     <span className={styles.editIndicator} aria-hidden="true">
                       <NoteGlyph size={12}><PencilStroke /></NoteGlyph>
                     </span>
@@ -1115,7 +1142,53 @@ export default function Guestbook({
           })}
         </ul>
       )}
-      <div id="leave-a-trace" className={styles.dock} data-guestbook-obstacle data-hero-dock data-landing-dock>
+      <div
+        id="leave-a-trace"
+        className={styles.dock}
+        data-signature-shelf={showShelf || undefined}
+        data-guestbook-obstacle data-hero-dock data-landing-dock
+      >
+        {showShelf && (
+          <div className={styles.signatureShelf}>
+            {showPhoneNote && (
+              <div ref={phoneNote} className={styles.phoneOwnNote} data-phone-own-note role="group" aria-label="Your note">
+                <p className={styles.shelfLabel} aria-hidden="true">Your note</p>
+                <p className={styles.phoneNoteText}>{ownMark.message}</p>
+              </div>
+            )}
+            {shelfSignatures.size > 0 && (
+              <div>
+                <p className={styles.shelfLabel}>Recent signatures</p>
+                <ul className={styles.shelfAvatars} aria-label="Recent signatures">
+                  {[...shelfSignatures].map(([id, signature]) => {
+                    const signedOwnNote = ownMark?.id === id ? ownMark : null;
+                    const Badge = signedOwnNote ? "button" : "span";
+                    return (
+                      <li key={id}>
+                        <Badge
+                          className={styles.avatarBadge}
+                          type={signedOwnNote ? "button" : undefined}
+                          aria-label={signedOwnNote ? `Edit your note signed ${signature}` : undefined}
+                          data-shared-highlight={highlightedSharedId === id || undefined}
+                          onClick={signedOwnNote ? () => selectOwnNote(signedOwnNote.message) : undefined}
+                        >
+                          <SignatureAvatar signature={signature} size={32} reveal={justSignedId === id} />
+                          {!signedOwnNote && <span className="sr-only">{signature}</span>}
+                        </Badge>
+                      </li>
+                    );
+                  })}
+                  {hiddenSignatures > 0 && (
+                    <li className={styles.shelfOverflow}>
+                      <span aria-hidden="true">+{hiddenSignatures}</span>
+                      <span className="sr-only">{hiddenSignatures} more {hiddenSignatures === 1 ? "signature" : "signatures"}</span>
+                    </li>
+                  )}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
         <div
           className={styles.feedback}
           id="guestbook-feedback"
@@ -1232,7 +1305,7 @@ export default function Guestbook({
                 tabIndex={revealed ? undefined : -1}
                 aria-describedby={feedback ? "guestbook-feedback" : undefined}
                 aria-invalid={isMessageInvalid}
-                placeholder="Note…"
+                placeholder={avatarsOnly ? "Leave a note…" : "Note…"}
                 value={draft}
                 readOnly={submitting}
                 onChange={(event) => {

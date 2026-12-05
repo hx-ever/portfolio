@@ -60,14 +60,14 @@
 .avatarBadge {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
 }
 
 .avatarBadge svg {
-  width: 44px;
-  height: 44px;
+  width: 34px;
+  height: 34px;
 }
 
 button.avatarBadge { pointer-events: auto; }
@@ -241,6 +241,81 @@ button.avatarBadge { pointer-events: auto; }
 
 .overlay[data-typing="true"] .dock {
   bottom: calc(var(--keyboard-inset, 0px) + max(var(--dock-gap), env(safe-area-inset-bottom)));
+}
+
+.dock[data-signature-shelf="true"] {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding: 8px;
+  border-radius: 20px;
+  background: var(--raised);
+}
+
+.signatureShelf {
+  display: grid;
+  gap: 8px;
+  flex-basis: 100%;
+  min-width: 0;
+  padding-inline: 2px;
+}
+
+.phoneOwnNote {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.phoneOwnNote .shelfLabel { margin-inline-start: 0; }
+
+.phoneNoteText {
+  margin-top: 4px;
+  max-block-size: min(8em, 22svh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.42;
+  pointer-events: auto;
+}
+
+.shelfLabel {
+  margin-inline-start: 7px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 16px;
+}
+
+.shelfAvatars {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px;
+  list-style: none;
+}
+
+.shelfOverflow {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 34px;
+  min-height: 34px;
+  padding-inline: 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--signature-deep);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.overlay[data-typing="true"] .signatureShelf,
+.overlay[data-revealed="false"] .signatureShelf {
+  display: none;
 }
 
 .composerFields {
@@ -672,6 +747,13 @@ button.avatarBadge { pointer-events: auto; }
   }
 
   .overlay[data-typing="true"] .dock { left: 50%; }
+
+  .phoneOwnNote {
+    position: absolute;
+    bottom: calc(100% + 12px);
+    left: 0;
+    width: min(42%, 160px);
+  }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {

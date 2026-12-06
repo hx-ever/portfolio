@@ -93,6 +93,7 @@ export const SHOWCASES: ShowcaseSection[] = [
     name: "CoreLink",
     tag: "FINAL YEAR PROJECT — EMBEDDED AI",
     summary: "ESP32 smart-home mesh with on-device sensor fusion for air quality and lighting.",
+    studioRenderAlt: "CoreLink silver hub with a temperature and humidity dashboard, flanked by the air and light nodes",
     description:
       "A lightweight AI framework for context-aware smart home networks — ESP32 edge devices running on-device sensor fusion and adaptive logic for air quality and lighting control, without a cloud round-trip.",
     // minimal in-site case study (description + repo link); the repo lives in

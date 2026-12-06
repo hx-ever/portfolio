@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type RefObject } from "react";
+import { useCallback, useRef, useState, type RefObject } from "react";
 import Image from "next/image";
 import CaseStudyCta, { CaseStudyGlyph } from "./CaseStudy";
 import ModelCanvas, { type ModelLoader } from "./three/ModelCanvas";
@@ -30,7 +30,26 @@ export default function Showcase({
   enabled?: boolean;
 }) {
   const { ref, progress } = useSectionProgress<HTMLElement>();
-  const pointer = useSectionPointer(ref, section.id === "auraeyez");
+  const isAuraEyez = section.id === "auraeyez";
+  const [showModel, setShowModel] = useState(false);
+  const [modelUnavailable, setModelUnavailable] = useState(false);
+  const pointer = useSectionPointer(ref, isAuraEyez && showModel);
+  const returnToStudio = useCallback(() => {
+    setModelUnavailable(true);
+    setShowModel(false);
+  }, []);
+  const still = (
+    <div className={isAuraEyez ? styles.studioStill : styles.still}>
+      <Image
+        src={`/showcase-stills/${section.id}.webp`}
+        alt={isAuraEyez
+          ? "AuraEyez with a satin silver enclosure, amber knobs, and illuminated OLED eyes"
+          : `Static view of ${section.name}`}
+        {...(isAuraEyez ? { width: 1536, height: 1024 } : { fill: true })}
+        unoptimized
+      />
+    </div>
+  );
 
   return (
     <section
@@ -46,28 +65,22 @@ export default function Showcase({
       </span>
 
       <div className={styles.layout}>
-        <div className={styles.stage}>
+        <div className={styles.stage} id={isAuraEyez ? "auraeyez-media" : undefined}>
           {/* the drone (arx) flies in from above: its canvas bleeds upward so
               the entry happens at the section's top edge, never mid-stage —
               EchoModel compensates the composition for the extra headroom */}
-          <ModelCanvas
-            enabled={enabled}
-            loadModel={MODELS[section.id]}
-            modelProps={{ progress, pointer }}
-            cameraPosition={[0, 0, 4]}
-            fov={34}
-            className={section.id === "arx" ? styles.bleedTop : undefined}
-            fallback={
-              <div className={styles.still}>
-                <Image
-                  src={`/showcase-stills/${section.id}.webp`}
-                  alt={`Static view of ${section.name}`}
-                  fill
-                  unoptimized
-                />
-              </div>
-            }
-          />
+          {isAuraEyez && !showModel ? still : (
+            <ModelCanvas
+              enabled={enabled}
+              loadModel={MODELS[section.id]}
+              modelProps={{ progress, pointer }}
+              cameraPosition={[0, 0, 4]}
+              fov={34}
+              className={section.id === "arx" ? styles.bleedTop : undefined}
+              fallback={still}
+              onUnavailable={isAuraEyez ? returnToStudio : undefined}
+            />
+          )}
         </div>
 
         <div className={styles.copy}>
@@ -77,10 +90,28 @@ export default function Showcase({
           </span>
           <h2 className={styles.title}>{section.name}</h2>
           <p className={styles.description}>{section.summary}</p>
-          {section.caseStudy ? (
-            <CaseStudyCta section={section} />
-          ) : (
-            <CtaLink section={section} />
+          <div className={isAuraEyez ? styles.mediaActions : undefined}>
+            {section.caseStudy ? (
+              <CaseStudyCta section={section} />
+            ) : (
+              <CtaLink section={section} />
+            )}
+            {isAuraEyez && (
+              <button
+                type="button"
+                className={styles.mediaToggle}
+                aria-controls="auraeyez-media"
+                aria-disabled={modelUnavailable || undefined}
+                onClick={() => {
+                  if (!modelUnavailable) setShowModel(!showModel);
+                }}
+              >
+                {showModel ? "View studio render" : "Explore in 3D"}
+              </button>
+            )}
+          </div>
+          {modelUnavailable && (
+            <p className={styles.mediaStatus} role="status">Interactive 3D is unavailable here.</p>
           )}
         </div>
       </div>

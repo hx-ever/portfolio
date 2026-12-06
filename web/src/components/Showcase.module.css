@@ -74,6 +74,49 @@
   object-fit: contain;
 }
 
+.studioStill {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
+.studioStill img {
+  display: block;
+  width: min(100%, 150cqh);
+  height: auto;
+  border-radius: 14px;
+}
+
+.mediaActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+}
+
+.mediaToggle {
+  min-height: 44px;
+  padding-inline: 8px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--accent);
+}
+
+.mediaToggle:is(:hover, :focus-visible):not([aria-disabled="true"]) {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.mediaToggle[aria-disabled="true"],
+.mediaStatus {
+  color: var(--muted);
+}
+
+.mediaToggle[aria-disabled="true"] { cursor: default; }
+.mediaStatus { margin-top: 4px; font-size: 14px; }
+
 /* Arx enters from above its stage. Keep the canvas headroom in sync with EchoModel. */
 .bleedTop {
   position: absolute !important;

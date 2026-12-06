@@ -11,6 +11,8 @@ export interface ShowcaseSection {
   summary: string;
   /** Technical introduction shown in the full case study. */
   description: string;
+  /** Describes the studio render when it is the showcase's default view. */
+  studioRenderAlt?: string;
   /** case-study link target; an http(s) URL opens in a new tab */
   href?: string;
   /** hover/focus preview panel on the case-study link (glass-pill treatment,
@@ -47,6 +49,7 @@ export const SHOWCASES: ShowcaseSection[] = [
     summary: "ESP32 desk assistant with a custom PCB, PIR wake, and two-knob controls.",
     description:
       "An ESP32-powered smart assistant with animated RoboEyes on an OLED display, motion-triggered wake behavior, and a two-knob control interface — enclosure, PCB, and firmware built as one system.",
+    studioRenderAlt: "AuraEyez with a satin silver enclosure, amber knobs, and illuminated OLED eyes",
     caseStudy: true,
     accent: SECTION_COLORS.auraeyez.accent,
     layout: "model-left",
@@ -60,6 +63,7 @@ export const SHOWCASES: ShowcaseSection[] = [
     summary: "STM32 line-following rover with a hybrid sensor array and dual-loop PID steering.",
     description:
       "An autonomous line-following buggy I led a five-person team to build — STM32 control, dual-loop PID steering, and a hybrid analogue/digital sensor array, engineered from chassis to firmware.",
+    studioRenderAlt: "Land Rover line-following rover with stacked green circuit boards, a graphite chassis, and knobby tires",
     // in-site case study (sensor-board PCB viewer + control-loop firmware
     // view); no public repo for this group project
     caseStudy: true,

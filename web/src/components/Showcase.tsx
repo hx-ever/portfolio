@@ -30,22 +30,21 @@ export default function Showcase({
   enabled?: boolean;
 }) {
   const { ref, progress } = useSectionProgress<HTMLElement>();
-  const isAuraEyez = section.id === "auraeyez";
+  const studioRender = section.studioRenderAlt;
+  const mediaId = `${section.id}-media`;
   const [showModel, setShowModel] = useState(false);
   const [modelUnavailable, setModelUnavailable] = useState(false);
-  const pointer = useSectionPointer(ref, isAuraEyez && showModel);
+  const pointer = useSectionPointer(ref, section.id === "auraeyez" && showModel);
   const returnToStudio = useCallback(() => {
     setModelUnavailable(true);
     setShowModel(false);
   }, []);
   const still = (
-    <div className={isAuraEyez ? styles.studioStill : styles.still}>
+    <div className={studioRender ? styles.studioStill : styles.still}>
       <Image
         src={`/showcase-stills/${section.id}.webp`}
-        alt={isAuraEyez
-          ? "AuraEyez with a satin silver enclosure, amber knobs, and illuminated OLED eyes"
-          : `Static view of ${section.name}`}
-        {...(isAuraEyez ? { width: 1536, height: 1024 } : { fill: true })}
+        alt={studioRender ?? `Static view of ${section.name}`}
+        {...(studioRender ? { width: 1536, height: 1024 } : { fill: true })}
         unoptimized
       />
     </div>
@@ -65,11 +64,11 @@ export default function Showcase({
       </span>
 
       <div className={styles.layout}>
-        <div className={styles.stage} id={isAuraEyez ? "auraeyez-media" : undefined}>
+        <div className={styles.stage} id={studioRender ? mediaId : undefined}>
           {/* the drone (arx) flies in from above: its canvas bleeds upward so
               the entry happens at the section's top edge, never mid-stage —
               EchoModel compensates the composition for the extra headroom */}
-          {isAuraEyez && !showModel ? still : (
+          {studioRender && !showModel ? still : (
             <ModelCanvas
               enabled={enabled}
               loadModel={MODELS[section.id]}
@@ -78,7 +77,7 @@ export default function Showcase({
               fov={34}
               className={section.id === "arx" ? styles.bleedTop : undefined}
               fallback={still}
-              onUnavailable={isAuraEyez ? returnToStudio : undefined}
+              onUnavailable={studioRender ? returnToStudio : undefined}
             />
           )}
         </div>
@@ -90,17 +89,17 @@ export default function Showcase({
           </span>
           <h2 className={styles.title}>{section.name}</h2>
           <p className={styles.description}>{section.summary}</p>
-          <div className={isAuraEyez ? styles.mediaActions : undefined}>
+          <div className={studioRender ? styles.mediaActions : undefined}>
             {section.caseStudy ? (
               <CaseStudyCta section={section} />
             ) : (
               <CtaLink section={section} />
             )}
-            {isAuraEyez && (
+            {studioRender && (
               <button
                 type="button"
                 className={styles.mediaToggle}
-                aria-controls="auraeyez-media"
+                aria-controls={mediaId}
                 aria-disabled={modelUnavailable || undefined}
                 onClick={() => {
                   if (!modelUnavailable) setShowModel(!showModel);

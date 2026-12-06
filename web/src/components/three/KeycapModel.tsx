@@ -130,7 +130,9 @@ export default function KeycapModel({ progress }: { progress: number }) {
     asm.current = { phase: assembled() || prefersReducedMotion() ? "done" : "waiting", t: 0 };
   }
 
-  const { scene } = useGLTF(MODEL, false, false);
+  const { scene: sourceScene } = useGLTF(MODEL, false, false);
+  // Keep animated positions local to this viewer, including when it is closed mid-animation.
+  const scene = useMemo(() => sourceScene.clone(true), [sourceScene]);
 
   // Procedural room environment (no assets), scoped to this section's own
   // Canvas — it's what gives the plastics believable surface response instead

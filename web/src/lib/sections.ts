@@ -79,6 +79,7 @@ export const SHOWCASES: ShowcaseSection[] = [
     summary: "10-key RP2040 macropad with a custom PCB, 3D-printed enclosure, and KMK firmware.",
     description:
       "A custom 10-key macropad running KMK firmware on a Seeed Studio XIAO RP2040 — PCB, 3D-printed enclosure, and firmware designed and built as one system.",
+    studioRenderAlt: "Hxkeys Air macropad with a midnight navy enclosure, ten blue keycaps, and a rotary knob",
     // in-site case study (PCB viewer + firmware) — the GitHub repo link
     // lives inside it as the secondary footer link
     caseStudy: true,

@@ -109,6 +109,7 @@ export const SHOWCASES: ShowcaseSection[] = [
     name: "Arx",
     tag: "BUILD — FPV DRONE",
     summary: "Phone-controlled ESP32 drone with a custom 3D-printed frame and tuned flight controls.",
+    studioRenderAlt: "Arx quadcopter hovering in a banked pose, with a graphite frame and rose-tipped propellers",
     description:
       "A four-propeller ESP32 drone, built from an open community design and adapted with a custom-designed 3D-printed frame — phone-controlled flight, hands-on with FC/ESC wiring and build tuning.",
     // minimal in-site case study (description + repo link)

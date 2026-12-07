@@ -45,7 +45,7 @@
   position: absolute;
   inset: 0;
   z-index: 5;
-  background: #070708;
+  background: var(--bg);
   opacity: 1;
   will-change: opacity;
   transition: opacity 900ms var(--ease-glide);
@@ -187,7 +187,7 @@
   }
 }
 
-/* Keep the intro skip target crisp and interactive above the dark #070708 particle canvas. */
+/* Keep the intro skip target crisp and interactive above the #eff4ff particle canvas. */
 .controls {
   position: absolute;
   top: max(22px, env(safe-area-inset-top));
@@ -201,11 +201,10 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  color: #e6eef8;
-  background: rgb(18 22 29 / 84%);
-  border: 1px solid rgb(155 182 208 / 38%);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 45%);
+  color: var(--signature-deep);
+  background: var(--reading);
+  border: 1px solid var(--control-line);
+  box-shadow: var(--shadow-small);
   transition:
     color 180ms var(--ease-settle),
     border-color 180ms var(--ease-settle),
@@ -214,13 +213,13 @@
 
 .controlBtn:hover,
 .controlBtn:focus-visible {
-  color: #ffffff;
-  border-color: rgb(155 182 208 / 78%);
-  background: rgb(32 42 58 / 94%);
+  color: var(--fg);
+  border-color: var(--signature);
+  background: var(--raised);
 }
 
 .controlBtn:focus-visible {
-  outline: 2px solid var(--focus-dark);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
   border-radius: 50%;
 }

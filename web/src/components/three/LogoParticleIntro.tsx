@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshSurfaceSampler } from "three/examples/jsm/math/MeshSurfaceSampler.js";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
+import { ParticlePhysicsEngine } from "./particlePhysics";
 import styles from "./LogoParticleIntro.module.css";
 
 export interface LogoParticleIntroProps {
@@ -12,6 +13,7 @@ export interface LogoParticleIntroProps {
   onReady?: () => void;
   onComplete?: () => void;
   onError?: () => void;
+  onInteract?: () => void;
 }
 
 // --- Model & Sampling Config (tuned to hx-studio-symbol.glb) ---
@@ -23,9 +25,13 @@ const PIVOT_Y = -0.15;
 const ASSEMBLE_DURATION_S = 2.6;
 const SHINE_START_S = 2.34;
 const SHINE_END_S = 4.54;
-const COMPLETE_NOMINAL_S = 3.7;
-const COMPLETE_MIN_S = 3.45;
+const COMPLETE_NOMINAL_S = 3.8;
+const COMPLETE_MIN_S = 3.55;
+const INTERACT_EXTEND_S = 1.8;
+const MAX_INTERACTIVE_S = 12.0;
 const FADE_DURATION_S = 0.85;
+const DIAG_THROTTLE_MS = 95;
+const INTERACT_NOTIFY_THROTTLE_MS = 150;
 
 const MODEL_CONFIG = {
   targetHeight: 2.895,
@@ -219,7 +225,7 @@ function sampleSymbolDots(gltfScene: THREE.Group): SampledSymbolData {
       candNorm[idx3] = tmpNorm.x;
       candNorm[idx3 + 1] = tmpNorm.y;
       candNorm[idx3 + 2] = tmpNorm.z;
-      // Highlight front bevels (z_world > 0.162 and 0.05 <= nz <= 0.95) for steel-blue glint & sheen
+      // Highlight front bevels (z_world > 0.162 and 0.05 <= nz <= 0.95) for cobalt glint & sheen
       const isFrontBevel = tmpPos.z > 0.162 && tmpNorm.z >= 0.05 && tmpNorm.z <= 0.95;
       const isEdgeBevel = tmpPos.z > 0.0 && tmpNorm.z >= 0.05 && tmpNorm.z <= 0.95;
       candAccent[cursor] = isFrontBevel ? 0.9 : isEdgeBevel ? 0.45 : 0.0;
@@ -432,6 +438,7 @@ const symbolVertexShader = /* glsl */ `
   attribute float aRand;
   attribute vec2 aShade;
   attribute float aAccent;
+  attribute vec3 aOffset;
 
   uniform float uTime;
   uniform float uAssemble;
@@ -447,6 +454,7 @@ const symbolVertexShader = /* glsl */ `
   varying float vGlint;
   varying float vAccent;
   varying float vLit;
+  varying float vEnergy;
 
   mat3 rotY(float a) {
     float c = cos(a);
@@ -486,7 +494,7 @@ const symbolVertexShader = /* glsl */ `
     float t = clamp((uAssemble - aRand * 0.45) / 0.55, 0.0, 1.0);
     float e = t < 0.5 ? 4.0 * t * t * t : 1.0 - pow(max(0.0, -2.0 * t + 2.0), 3.0) * 0.5;
 
-    // Wide 3D scatter cloud across the dark charcoal room -> converges into logo
+    // Wide 3D scatter cloud -> converges into logo
     float theta = aRand * 6.28318530718;
     float cosPhi = 2.0 * r3 - 1.0;
     float sinPhi = sqrt(max(0.0, 1.0 - cosPhi * cosPhi));
@@ -503,9 +511,9 @@ const symbolVertexShader = /* glsl */ `
       0.9 + r2 * 1.4
     ) * sin(e * 3.14159265) * 0.45;
 
-    vec3 worldPos = mix(scatterPos, homePos, e) + arc;
+    vec3 worldPos = mix(scatterPos, homePos, e) + arc + aOffset * mix(0.35, 1.0, e);
 
-    // Interactive cursor light + soft key + rim (calibrated for solid normal-blended dots)
+    // Interactive magnetic cursor light + soft key + rim (calibrated for #eff4ff light backdrop)
     vec3 toLight = uLight - worldPos;
     float distL = length(toLight);
     vec3 L = toLight / max(distL, 0.0001);
@@ -518,44 +526,47 @@ const symbolVertexShader = /* glsl */ `
     vec3 viewDir = normalize(cameraPosition - worldPos);
     float rim = pow(max(0.0, 1.0 - clamp(dot(turnedNorm, viewDir), 0.0, 1.0)), 2.5);
 
-    float baseLight = 0.68 + key * 0.36 + rim * 0.14;
+    float baseLight = 0.76 + key * 0.28 + rim * 0.12;
     float shadowWrap = mix(0.86, 1.0, smoothstep(-0.35, 0.25, facing));
-    float brightness = baseLight * shadowWrap + lit * 0.55;
+    float brightness = baseLight * shadowWrap + lit * 0.42;
 
     // Subtle ridge / thin depth modulation
     float ridge = aShade.x;
     float thin = aShade.y;
-    brightness *= (1.0 + ridge * 0.14) * (1.0 + thin * 0.08);
+    brightness *= (1.0 + ridge * 0.12) * (1.0 + thin * 0.06);
 
     // Subtle per-dot anodized grain variation
-    brightness *= (0.88 + r2 * 0.24);
+    brightness *= (0.90 + r2 * 0.20);
 
-    // Periodic steel-blue glint sweep across symbol edges & ridges
+    // Periodic cobalt glint sweep across symbol edges & ridges
     float glintBand = smoothstep(0.09, 0.0, abs(position.x - uGlint));
     float glintMask = clamp(0.35 + max(0.0, ridge) * 0.65 + aAccent * 0.5, 0.0, 1.0);
     float glint = glintBand * glintMask * e;
-    brightness += glint * 0.35;
+    brightness += glint * 0.28;
 
     // Post-assembly diagonal metallic shine sweep
     float band = turnedPos.y - turnedPos.x * 0.5 - uShine;
     float shine = exp(-band * band * 4.0) * e;
-    brightness += shine * 0.45;
+    brightness += shine * 0.36;
 
     float viewFacing = abs(dot(turnedNorm, viewDir));
-    float dotAlpha = mix(0.28, 0.74, r2);
-    float edgeFactor = mix(0.52, 1.0, smoothstep(0.0, 0.65, viewFacing));
+    float dotAlpha = mix(0.45, 0.92, r2);
+    float edgeFactor = mix(0.58, 1.0, smoothstep(0.0, 0.65, viewFacing));
     dotAlpha *= edgeFactor;
 
+    float energy = clamp(length(aOffset) * 1.4, 0.0, 1.0);
+
     vBright = brightness;
-    vAlpha = dotAlpha * mix(0.4, 1.0, e);
+    vAlpha = dotAlpha * mix(0.45, 1.0, e);
     vShine = shine;
     vGlint = glint;
     vAccent = aAccent * 0.24 + max(0.0, ridge) * 0.08;
     vLit = clamp(lit * 1.25, 0.0, 1.0);
+    vEnergy = energy;
 
     vec4 mvPosition = modelViewMatrix * vec4(worldPos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
-    gl_PointSize = uSize * (0.50 + r2 * r2 * 1.15) * (1.0 + shine * 0.25) / max(-mvPosition.z, 0.1);
+    gl_PointSize = uSize * (0.52 + r2 * r2 * 1.15) * (1.0 + shine * 0.22 + energy * 0.16) / max(-mvPosition.z, 0.1);
   }
 `;
 
@@ -571,6 +582,7 @@ const symbolFragmentShader = /* glsl */ `
   varying float vGlint;
   varying float vAccent;
   varying float vLit;
+  varying float vEnergy;
 
   void main() {
     vec2 uv = gl_PointCoord - 0.5;
@@ -582,28 +594,29 @@ const symbolFragmentShader = /* glsl */ `
     if (alpha < 0.004) discard;
 
     vec3 col = uInk;
-    col = mix(col, uBlue, clamp(vAccent + vGlint * 0.55, 0.0, 0.75));
-    col = mix(col, uCream, clamp(vLit * 0.38 + vShine * 0.48, 0.0, 0.72));
-    col *= clamp(vBright, 0.0, 1.65);
+    col = mix(col, uBlue, clamp(vAccent + vGlint * 0.55 + vEnergy * 0.58, 0.0, 0.86));
+    col = mix(col, uCream, clamp(vLit * 0.34 + vShine * 0.48 + vEnergy * 0.26, 0.0, 0.78));
+    col *= clamp(vBright, 0.58, 1.38);
 
     gl_FragColor = vec4(clamp(col, 0.0, 1.0), alpha);
     #include <colorspace_fragment>
   }
 `;
 
-const lightVertexShader = /* glsl */ `
-  uniform vec3 uLight;
+const haloVertexShader = /* glsl */ `
+  uniform vec3 uRingPos;
   uniform float uDpr;
   uniform float uOn;
 
   void main() {
-    vec4 mvPosition = modelViewMatrix * vec4(uLight, 1.0);
+    vec4 mvPosition = modelViewMatrix * vec4(uRingPos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
-    gl_PointSize = 180.0 * uDpr * uOn / max(-mvPosition.z, 0.1);
+    gl_PointSize = 155.0 * uDpr * (0.75 + 0.25 * uOn) / max(-mvPosition.z, 0.1);
   }
 `;
 
-const lightFragmentShader = /* glsl */ `
+const haloFragmentShader = /* glsl */ `
+  uniform vec3 uRingColor;
   uniform float uOn;
   uniform float uFade;
 
@@ -611,13 +624,15 @@ const lightFragmentShader = /* glsl */ `
     float r = 2.0 * length(gl_PointCoord - 0.5);
     if (r > 1.0) discard;
 
-    float core = smoothstep(0.12, 0.06, r);
-    float glow = exp(-5.0 * r) * 0.30 + exp(-14.0 * r) * 0.48;
-    vec3 slateLight = vec3(0.608, 0.714, 0.816);
-    vec3 col = mix(slateLight, vec3(0.86, 0.91, 0.96), core);
-    float intensity = (core * 0.85 + glow) * uOn * uFade;
+    float centerDot = smoothstep(0.13, 0.04, r) * 0.42;
+    float ringDist = abs(r - 0.66);
+    float ring = exp(-ringDist * ringDist * 85.0) * 0.34;
+    float aura = exp(-4.2 * r * r) * 0.10;
+    float alpha = (centerDot + ring + aura) * uOn * uFade;
+    if (alpha < 0.004) discard;
 
-    gl_FragColor = vec4(col * intensity, 1.0);
+    gl_FragColor = vec4(uRingColor, alpha);
+    #include <colorspace_fragment>
   }
 `;
 
@@ -626,13 +641,16 @@ export default function LogoParticleIntro({
   onReady,
   onComplete,
   onError,
+  onInteract,
 }: LogoParticleIntroProps): React.JSX.Element {
+  const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const fadingRef = useRef(fading);
   const fadeStartNowRef = useRef<number | null>(null);
   const onReadyRef = useRef(onReady);
   const onCompleteRef = useRef(onComplete);
   const onErrorRef = useRef(onError);
+  const onInteractRef = useRef(onInteract);
 
   useEffect(() => {
     fadingRef.current = fading;
@@ -649,11 +667,13 @@ export default function LogoParticleIntro({
     onReadyRef.current = onReady;
     onCompleteRef.current = onComplete;
     onErrorRef.current = onError;
-  }, [onReady, onComplete, onError]);
+    onInteractRef.current = onInteract;
+  }, [onReady, onComplete, onError, onInteract]);
 
   useEffect(() => {
+    const rootEl = rootRef.current;
     const stageEl = stageRef.current;
-    if (!stageEl) return;
+    if (!rootEl || !stageEl) return;
 
     let disposed = false;
     let readyCalled = false;
@@ -666,8 +686,8 @@ export default function LogoParticleIntro({
     let renderer: THREE.WebGLRenderer | null = null;
     let symbolGeom: THREE.BufferGeometry | null = null;
     let symbolMat: THREE.ShaderMaterial | null = null;
-    let lightGeom: THREE.BufferGeometry | null = null;
-    let lightMat: THREE.ShaderMaterial | null = null;
+    let haloGeom: THREE.BufferGeometry | null = null;
+    let haloMat: THREE.ShaderMaterial | null = null;
     let resizeObserver: ResizeObserver | null = null;
     let onResize: (() => void) | null = null;
     let onPointerMove: ((e: PointerEvent) => void) | null = null;
@@ -699,7 +719,7 @@ export default function LogoParticleIntro({
     const reducedMotion = prefersReducedMotion();
 
     async function init() {
-      if (!stageEl) return;
+      if (!rootEl || !stageEl) return;
 
       try {
         const buffer = await fetchGLB(MODEL_URL, abortController.signal);
@@ -712,7 +732,7 @@ export default function LogoParticleIntro({
         if (disposed) return;
 
         const loadSeconds = Math.max(0, (performance.now() - mountStartNow) / 1000);
-        const completeTargetS = Math.max(
+        const baseTargetS = Math.max(
           COMPLETE_MIN_S,
           COMPLETE_NOMINAL_S - Math.max(0, loadSeconds - 0.3),
         );
@@ -721,6 +741,7 @@ export default function LogoParticleIntro({
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         renderer = new THREE.WebGLRenderer({
           antialias: false,
+          alpha: true,
           powerPreference: "high-performance",
         });
 
@@ -730,7 +751,7 @@ export default function LogoParticleIntro({
         }
 
         renderer.setPixelRatio(dpr);
-        renderer.setClearColor(0x070708, 1);
+        renderer.setClearColor(0xeff4ff, 0);
 
         onContextLost = (event: Event) => {
           event.preventDefault();
@@ -760,18 +781,23 @@ export default function LogoParticleIntro({
           if (symbolMat) {
             symbolMat.uniforms.uSize.value = 34 * nextDpr;
           }
-          if (lightMat) {
-            lightMat.uniforms.uDpr.value = nextDpr;
+          if (haloMat) {
+            haloMat.uniforms.uDpr.value = nextDpr;
           }
         };
 
-        // --- 1. Symbol Points (26,000 dots) ---
+        // --- 1. Symbol Points (26,000 dots) + Symplectic Physics ---
+        const physics = new ParticlePhysicsEngine(data.positions, data.aRand);
+        const offsetAttr = new THREE.BufferAttribute(physics.offsets, 3);
+        offsetAttr.setUsage(THREE.DynamicDrawUsage);
+
         symbolGeom = new THREE.BufferGeometry();
         symbolGeom.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
         symbolGeom.setAttribute("normal", new THREE.BufferAttribute(data.normals, 3));
         symbolGeom.setAttribute("aRand", new THREE.BufferAttribute(data.aRand, 1));
         symbolGeom.setAttribute("aShade", new THREE.BufferAttribute(data.aShade, 2));
         symbolGeom.setAttribute("aAccent", new THREE.BufferAttribute(data.aAccent, 1));
+        symbolGeom.setAttribute("aOffset", offsetAttr);
 
         const symbolUniforms = {
           uTime: { value: 0 },
@@ -781,9 +807,9 @@ export default function LogoParticleIntro({
           uShine: { value: 99 },
           uHead: { value: new THREE.Vector2(0, 0) },
           uLight: { value: new THREE.Vector3(-1.4, 1.2, 1.6) },
-          uInk: { value: new THREE.Color("#2E4765") },
-          uBlue: { value: new THREE.Color("#4A6D91") },
-          uCream: { value: new THREE.Color("#6486A8") },
+          uInk: { value: new THREE.Color("#14234d") },
+          uBlue: { value: new THREE.Color("#283ff4") },
+          uCream: { value: new THREE.Color("#5b73ff") },
           uFade: { value: 1 },
         };
 
@@ -801,29 +827,30 @@ export default function LogoParticleIntro({
         symbolPoints.frustumCulled = false;
         scene.add(symbolPoints);
 
-        // --- 2. Cursor Light Sprite (1 point) ---
-        lightGeom = new THREE.BufferGeometry();
-        lightGeom.setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, 0, 0]), 3));
+        // --- 2. Magnetic-Field Cursor Halo/Ring (1 point, NormalBlending) ---
+        haloGeom = new THREE.BufferGeometry();
+        haloGeom.setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, 0, 0]), 3));
 
-        const lightUniforms = {
-          uLight: symbolUniforms.uLight,
+        const haloUniforms = {
+          uRingPos: { value: new THREE.Vector3(0, PIVOT_Y, 0.04) },
+          uRingColor: { value: new THREE.Color("#283ff4") },
           uDpr: { value: dpr },
-          uOn: { value: reducedMotion ? 1 : 0 },
+          uOn: { value: 0 },
           uFade: symbolUniforms.uFade,
         };
 
-        lightMat = new THREE.ShaderMaterial({
-          uniforms: lightUniforms,
-          vertexShader: lightVertexShader,
-          fragmentShader: lightFragmentShader,
+        haloMat = new THREE.ShaderMaterial({
+          uniforms: haloUniforms,
+          vertexShader: haloVertexShader,
+          fragmentShader: haloFragmentShader,
           transparent: true,
           depthWrite: false,
-          blending: THREE.AdditiveBlending,
+          blending: THREE.NormalBlending,
         });
 
-        const lightPoints = new THREE.Points(lightGeom, lightMat);
-        lightPoints.frustumCulled = false;
-        scene.add(lightPoints);
+        const haloPoints = new THREE.Points(haloGeom, haloMat);
+        haloPoints.frustumCulled = false;
+        scene.add(haloPoints);
 
         resize();
         onResize = resize;
@@ -833,16 +860,27 @@ export default function LogoParticleIntro({
           resizeObserver.observe(stageEl);
         }
 
-        // --- Pointer & Idle Interaction ---
+        // --- Pointer & Magnetic Interaction on z = 0 Logo Plane ---
         const raycaster = new THREE.Raycaster();
-        const lightPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -2.6);
+        const logoPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
         const pointerNdc = new THREE.Vector2();
         const rayHit = new THREE.Vector3();
         const lightTarget = new THREE.Vector3(-1.4, 1.2, 1.6);
 
         let pointerActive = false;
+        let cursorX = 0;
+        let cursorY = 0;
+        let cursorVx = 0;
+        let cursorVy = 0;
+        let lastPointerMs = 0;
+
+        let animStartNow: number | null = null;
+        let hasInteracted = false;
+        let lastInteractionElapsedS = 0;
+        let lastInteractNotifyNow = -Infinity;
 
         const updatePointer = (clientX: number, clientY: number, isTouch: boolean) => {
+          if (disposed) return;
           const rect = stageEl.getBoundingClientRect();
           const w = Math.max(rect.width || window.innerWidth, 1);
           const h = Math.max(rect.height || window.innerHeight, 1);
@@ -850,11 +888,36 @@ export default function LogoParticleIntro({
           pointerNdc.y = -((clientY - rect.top) / h) * 2 + 1;
 
           raycaster.setFromCamera(pointerNdc, camera);
-          if (raycaster.ray.intersectPlane(lightPlane, rayHit)) {
-            lightTarget.copy(rayHit);
+          if (raycaster.ray.intersectPlane(logoPlane, rayHit)) {
+            const nowMs = performance.now();
+            if (pointerActive && lastPointerMs > 0) {
+              const pDt = Math.max((nowMs - lastPointerMs) / 1000, 0.004);
+              cursorVx = (rayHit.x - cursorX) / pDt;
+              cursorVy = (rayHit.y - cursorY) / pDt;
+            } else {
+              cursorVx = 0;
+              cursorVy = 0;
+            }
+            cursorX = rayHit.x;
+            cursorY = rayHit.y;
+            lastPointerMs = nowMs;
+
+            haloUniforms.uRingPos.value.set(cursorX, cursorY, 0.04);
+            lightTarget.set(cursorX, cursorY, 1.45);
           }
 
           pointerActive = true;
+
+          if (!fadingRef.current) {
+            const nowMs = performance.now();
+            hasInteracted = true;
+            lastInteractionElapsedS =
+              animStartNow !== null ? Math.max(0, (nowMs - animStartNow) / 1000) : 0;
+            if (nowMs - lastInteractNotifyNow >= INTERACT_NOTIFY_THROTTLE_MS) {
+              lastInteractNotifyNow = nowMs;
+              onInteractRef.current?.();
+            }
+          }
 
           if (reducedMotion) {
             symbolUniforms.uLight.value.copy(lightTarget);
@@ -878,6 +941,8 @@ export default function LogoParticleIntro({
         };
         onPointerLeave = () => {
           pointerActive = false;
+          cursorVx = 0;
+          cursorVy = 0;
         };
 
         window.addEventListener("pointermove", onPointerMove, { passive: true });
@@ -889,8 +954,9 @@ export default function LogoParticleIntro({
         const glintMinX = data.minX - 0.15;
         const glintMaxX = data.maxX + 0.15;
 
-        let animStartNow: number | null = null;
         let lastNow: number | null = null;
+        let lastDiagNow = -Infinity;
+        let lastReportedDisplaced = 0;
 
         if (reducedMotion) {
           reducedCompleteTimer = window.setTimeout(() => {
@@ -919,10 +985,10 @@ export default function LogoParticleIntro({
             const assemble = Math.min(1, elapsed / ASSEMBLE_DURATION_S);
             symbolUniforms.uAssemble.value = assemble;
 
-            // Light fade-in
-            const lightGoal = Math.min(1, 1.6 * assemble);
-            lightUniforms.uOn.value +=
-              (lightGoal - lightUniforms.uOn.value) * (1 - Math.exp(-4 * dt));
+            // Magnetic halo visibility (only active while pointer is active)
+            const haloGoal = pointerActive ? 1 : 0;
+            haloUniforms.uOn.value +=
+              (haloGoal - haloUniforms.uOn.value) * (1 - Math.exp(-10 * dt));
 
             // Diagonal shine sweep: t = 2.34..4.54s
             if (elapsed >= SHINE_START_S && elapsed <= SHINE_END_S) {
@@ -932,7 +998,7 @@ export default function LogoParticleIntro({
               symbolUniforms.uShine.value = 99;
             }
 
-            // Periodic steel-blue glint sweep: starts at t = 4.6s, repeats every 4.2s, 0.9s sweep
+            // Periodic cobalt glint sweep: starts at t = 4.6s, repeats every 4.2s, 0.9s sweep
             if (elapsed >= 4.6) {
               const cycle = (elapsed - 4.6) % 4.2;
               if (cycle <= 0.9) {
@@ -957,12 +1023,43 @@ export default function LogoParticleIntro({
             const lightRate = 1 - Math.exp(-5 * dt);
             symbolUniforms.uLight.value.lerp(lightTarget, lightRate);
 
-            if (!fadingRef.current && elapsed >= completeTargetS) {
+            // Symplectic Euler magnetic repulsion + damped harmonic spring restoration
+            const stats = physics.step({
+              dt,
+              cursorActive: pointerActive,
+              cursorX,
+              cursorY,
+              cursorZ: 0,
+              cursorVx,
+              cursorVy,
+            });
+            offsetAttr.needsUpdate = true;
+
+            const wakeDecay = Math.exp(-12 * dt);
+            cursorVx *= wakeDecay;
+            cursorVy *= wakeDecay;
+
+            const justSettled = stats.displacedCount === 0 && lastReportedDisplaced > 0;
+            if (justSettled || now - lastDiagNow >= DIAG_THROTTLE_MS) {
+              lastDiagNow = now;
+              lastReportedDisplaced = stats.displacedCount;
+              rootEl.dataset.displacedCount = String(stats.displacedCount);
+              rootEl.dataset.maxOffset = stats.maxOffset.toFixed(3);
+            }
+
+            const completeDeadlineS = hasInteracted
+              ? Math.min(
+                  MAX_INTERACTIVE_S,
+                  Math.max(baseTargetS, lastInteractionElapsedS + INTERACT_EXTEND_S),
+                )
+              : baseTargetS;
+
+            if (!fadingRef.current && elapsed >= completeDeadlineS) {
               emitComplete();
             }
           }
 
-          // Smooth wall-clock particle & light dissolve when fading becomes true (~850ms)
+          // Smooth wall-clock particle & halo dissolve when fading becomes true (~850ms)
           if (fadingRef.current) {
             if (fadeStartNowRef.current === null) {
               fadeStartNowRef.current = now;
@@ -1020,8 +1117,8 @@ export default function LogoParticleIntro({
       }
       symbolGeom?.dispose();
       symbolMat?.dispose();
-      lightGeom?.dispose();
-      lightMat?.dispose();
+      haloGeom?.dispose();
+      haloMat?.dispose();
       if (renderer) {
         if (onContextLost) {
           renderer.domElement.removeEventListener("webglcontextlost", onContextLost);
@@ -1039,9 +1136,12 @@ export default function LogoParticleIntro({
 
   return (
     <div
+      ref={rootRef}
       className={styles.root}
       data-fading={fading}
       data-dot-count={DOT_COUNT}
+      data-displaced-count="0"
+      data-max-offset="0.000"
       aria-hidden="true"
     >
       <div ref={stageRef} className={styles.stage} />

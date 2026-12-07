@@ -31,6 +31,8 @@ const NAME_BREAK = LINE_1.indexOf(" ");
 const REVEAL_FALLBACK_MS = 1200;
 const INTRO_READY_SAFETY_MS = 8000;
 const INTRO_POST_READY_SAFETY_MS = 5500;
+const INTRO_INTERACT_EXTEND_MS = 3200;
+const INTRO_INTERACTION_MAX_MS = 14500;
 const PHONE_COVER_QUERY =
   "(max-width: 599px), (pointer: coarse) and (orientation: landscape) and (max-height: 550px)";
 
@@ -83,6 +85,8 @@ function LandingMaskStage({
   const timersRef = useRef<number[]>([]);
   const readySafetyTimerRef = useRef<number | null>(null);
   const maxSafetyTimerRef = useRef<number | null>(null);
+  const maxSafetyDeadlineRef = useRef<number>(0);
+  const introStartedAtRef = useRef<number>(0);
   const dropFinishedRef = useRef(false);
 
   const phoneCover = useSyncExternalStore(subscribeToPhoneCover, isPhoneCover, serverPhoneCover);
@@ -108,6 +112,7 @@ function LandingMaskStage({
       window.clearTimeout(maxSafetyTimerRef.current);
       maxSafetyTimerRef.current = null;
     }
+    maxSafetyDeadlineRef.current = 0;
   }, []);
 
   const clearScheduledTimers = useCallback(() => {
@@ -207,6 +212,7 @@ function LandingMaskStage({
       };
     }
 
+    introStartedAtRef.current = performance.now();
     readySafetyTimerRef.current = window.setTimeout(() => {
       readySafetyTimerRef.current = null;
       triggerReveal();
@@ -224,6 +230,8 @@ function LandingMaskStage({
     }
     if (phaseRef.current === "intro") {
       if (maxSafetyTimerRef.current === null) {
+        const deadline = performance.now() + INTRO_POST_READY_SAFETY_MS;
+        maxSafetyDeadlineRef.current = deadline;
         maxSafetyTimerRef.current = window.setTimeout(() => {
           maxSafetyTimerRef.current = null;
           triggerReveal();
@@ -236,6 +244,31 @@ function LandingMaskStage({
       }, 150);
     }
   }, [scheduleTimer, triggerReveal]);
+
+  const handleIntroInteract = useCallback(() => {
+    if (phaseRef.current !== "intro") return;
+    const now = performance.now();
+    const startAt = introStartedAtRef.current > 0 ? introStartedAtRef.current : now;
+    const capDeadline = startAt + INTRO_INTERACTION_MAX_MS;
+    const nextDeadline = Math.min(
+      capDeadline,
+      Math.max(maxSafetyDeadlineRef.current, now + INTRO_INTERACT_EXTEND_MS),
+    );
+    maxSafetyDeadlineRef.current = nextDeadline;
+    const nextSafetyMs = Math.max(0, nextDeadline - now);
+    if (maxSafetyTimerRef.current !== null) {
+      window.clearTimeout(maxSafetyTimerRef.current);
+      maxSafetyTimerRef.current = null;
+    }
+    if (nextSafetyMs <= 0) {
+      triggerReveal();
+      return;
+    }
+    maxSafetyTimerRef.current = window.setTimeout(() => {
+      maxSafetyTimerRef.current = null;
+      triggerReveal();
+    }, nextSafetyMs);
+  }, [triggerReveal]);
 
   const handleIntroComplete = useCallback(() => {
     triggerReveal();
@@ -369,6 +402,7 @@ function LandingMaskStage({
             onReady={handleIntroReady}
             onComplete={handleIntroComplete}
             onError={handleIntroError}
+            onInteract={handleIntroInteract}
           />
         </div>
       )}

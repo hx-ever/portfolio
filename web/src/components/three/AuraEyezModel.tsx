@@ -4,35 +4,38 @@ import { useMemo, useRef, type RefObject } from "react";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import SceneLights from "./SceneLights";
-import { GRAPHITE_DEEP } from "./materials";
-import { SECTION_COLORS } from "@/lib/palette";
+import StudioLighting from "./StudioLighting";
+import { studioFinish } from "./studioFinish";
 import { relBox } from "./relBox";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { useFitClamp, worstCaseHalfExtents } from "./useFitClamp";
 import type { SectionPointer } from "@/lib/useSectionPointer";
 
 const MODEL = "/auraeyez.glb";
-const ACCENT = SECTION_COLORS.auraeyez.modelAccent; // warm amber — the palette anchor
 const TARGET_WIDTH = 1.55; // world units the 80mm device face is scaled to fill
 
 // GLB mesh names (GLTFLoader strips the dots from Blender's "Body1.008" etc.)
 const KNOB_MESHES: readonly string[] = ["Body1008", "Body1009"]; // left (-x) and right (+x) knob caps
 const GLASS_MESH = "Body5002"; // the OLED cover glass — the visible display area
 const CAD_AMBER_MATERIAL = "Paint - Enamel Glossy (Yellow)"; // shared by knob caps + backplate
-const OLED_FRAME_MATERIAL = "Plastic - Glossy (Black)"; // screen bezel — amber accent edge
+const OLED_FRAME_MATERIAL = "Plastic - Glossy (Black)"; // screen bezel
 const PIR_LENS_MATERIAL = "Glass - Medium Color"; // PIR dome between the knobs
 const PIR_RING_MATERIAL = "PEKK - Polyetherketoneketone Reinforced With Carbon Fib_66a7dc3"; // PIR mount ring
 const BODY_MATERIAL = "ABS (White)"; // enclosure shell
 
-// Device palette — Dyson-inspired CMF: graphite engineered body, with the
-// saturated amber concentrated only at the interaction/technology points
-// (knobs, PIR ring, OLED frame edge). The white eyes stay the focal glow.
-// knobs + PIR ring/OLED edge: the section amber, one hue. The knob's
-// metalness supplies the jewel sheen without needing a louder colour.
-const KNOB_COLOR = ACCENT;
-const ACCENT_EDGE = ACCENT;
+const KNOB_FINISH = studioFinish("#CB965B", 0.34, 0.74, { clearcoat: 0.24, clearcoatRoughness: 0.34 });
+const BEZEL_FINISH = studioFinish("#101217", 0.36, 0.06, { specularIntensity: 0.35, clearcoat: 0.06, clearcoatRoughness: 0.35 });
+const DISPLAY_FINISH = studioFinish("#06080B", 0.22, 0, { specularIntensity: 0.24, clearcoat: 0.15 });
+const AURA_FINISHES: Record<string, THREE.MeshStandardMaterial> = {
+  [BODY_MATERIAL]: studioFinish("#A1A8B2", 0.48, 0.13, { clearcoat: 0.18, clearcoatRoughness: 0.47 }),
+  [CAD_AMBER_MATERIAL]: studioFinish("#272C34", 0.43, 0.29, { clearcoat: 0.15 }),
+  [OLED_FRAME_MATERIAL]: BEZEL_FINISH,
+  [PIR_RING_MATERIAL]: studioFinish("#80532C", 0.34, 0.60, { clearcoat: 0.10 }),
+  [PIR_LENS_MATERIAL]: studioFinish("#BCC3C6", 0.32, 0, { ior: 1.42, clearcoat: 0.20, clearcoatRoughness: 0.27 }),
+  "Coating - Black Oxide": studioFinish("#191C20", 0.33, 0.68),
+  "Paint - Enamel Glossy (Black)": studioFinish("#191C20", 0.33, 0.68),
+};
+const AUTHORED_FINISHES = new Set([KNOB_FINISH, DISPLAY_FINISH, ...Object.values(AURA_FINISHES)]);
 
 // --- OLED screen (canvas texture) geometry, in canvas pixels ---
 // Eye look & behaviour follow the FluxGarage RoboEyes library (default mood +
@@ -194,17 +197,7 @@ export default function AuraEyezModel({
 
   const { scene } = useGLTF(MODEL, false, false);
 
-  // A procedural room environment (no assets), scoped to this section's own
-  // Canvas: it's what makes the graphite knobs read as metal — punctual
-  // lights alone leave camera-facing metal faces black. Attached to the
-  // scene declaratively below.
   const gl = useThree((s) => s.gl);
-  const envTex = useMemo(() => {
-    const pmrem = new THREE.PMREMGenerator(gl);
-    const tex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
-    return tex;
-  }, [gl]);
 
   // Measure the CAD assembly once: overall fit, plus where the OLED glass and
   // the two knob caps sit — expressed in the face-to-camera frame (the device
@@ -213,105 +206,32 @@ export default function AuraEyezModel({
     scene.updateWorldMatrix(true, true);
     const inv = new THREE.Matrix4().copy(scene.matrixWorld).invert();
 
-    // Only the knob caps take part in pointer raycasts — the assembly has 67
-    // meshes and hover only cares about the knobs. Idempotent on the cached scene.
-    //
-    // Materials, re-themed to the site palette: the CAD's amber paint is
-    // shared by the knob caps AND the backplate, so the knobs get their own
-    // brushed-graphite material (dark, metallic, clearly separated from the
-    // light body) while the plate joins the warm-neutral body scheme.
-    const knobMat = new THREE.MeshStandardMaterial({
-      color: KNOB_COLOR,
-      metalness: 0.45, // jewel-like machined metal, not chrome and not plastic
-      roughness: 0.3,
-      envMapIntensity: 0.5,
-    });
-    injectSweep(knobMat);
-    const seen = new Set<THREE.Material>();
-    scene.traverse((o) => {
-      const mesh = o as THREE.Mesh;
+    // Only knob caps are raycastable. Finish substitutions are local to part
+    // names so neighboring CAD parts sharing a material get the right finish.
+    scene.traverse((object) => {
+      const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
       if (KNOB_MESHES.includes(mesh.name)) {
-        mesh.material = knobMat; // stays raycastable for the hover halo
+        mesh.material = KNOB_FINISH;
+        injectSweep(KNOB_FINISH);
         return;
       }
       mesh.raycast = () => {};
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const mat of mats) {
-        const std = mat as THREE.MeshStandardMaterial;
-        if (!std.isMeshStandardMaterial || seen.has(std)) continue;
-        seen.add(std);
-        injectSweep(std); // everything takes part in the power-on sweep
-        // OLED frame: near-black bezel — a dark window on the light body, so
-        // the white eyes and their glow carry maximum contrast.
-        if (std.name === OLED_FRAME_MATERIAL) {
-          std.color.set("#1E1E20");
-          std.metalness = 0.2;
-          std.roughness = 0.5;
-          std.envMapIntensity = 0.15;
-          continue;
-        }
-        // PIR mount ring: amber accent framing the frosted lens.
-        if (std.name === PIR_RING_MATERIAL) {
-          std.color.set(ACCENT_EDGE);
-          std.metalness = 0.2;
-          std.roughness = 0.5;
-          std.envMapIntensity = 0.12;
-          continue;
-        }
-        // PIR lens: frosted glass — transmissive with a faint frost tint so
-        // it reads as a distinct component rather than a dark dot.
-        if (std.name === PIR_LENS_MATERIAL) {
-          const phys = std as THREE.MeshPhysicalMaterial;
-          phys.color.set("#DDE2E2");
-          phys.metalness = 0;
-          phys.roughness = 0.28;
-          phys.envMapIntensity = 0.9;
-          if (phys.isMeshPhysicalMaterial) {
-            phys.transmission = 0.75;
-            phys.thickness = 0.004;
-            phys.ior = 1.4;
-          } else {
-            phys.transparent = true;
-            phys.opacity = 0.55;
+      const finish = (material: THREE.Material) => {
+        const matching = mesh.name === GLASS_MESH ? DISPLAY_FINISH
+          : mesh.name === "Body4002" ? BEZEL_FINISH
+          : AURA_FINISHES[material.name];
+        const result = matching ?? (material as THREE.MeshStandardMaterial);
+        if (result.isMeshStandardMaterial) {
+          injectSweep(result);
+          if (!AUTHORED_FINISHES.has(result)) {
+            result.metalness = 0;
+            result.roughness = 0.62;
           }
-          continue;
         }
-        // Matte plastic. The CAD export ships every material with
-        // metallicFactor at the glTF default (1.0), semi-gloss roughness
-        // (0.55) AND specularColorFactor=2 — double the physical dielectric
-        // reflectance — which is what made the body read glossy/plasticky at
-        // any light level. Zero the metalness, push roughness into the matte
-        // range and normalize the specular to a plastic-like response.
-        std.metalness = 0;
-        std.roughness = Math.max(std.roughness, 0.78);
-        std.envMapIntensity = 0.06;
-        const body = std as THREE.MeshPhysicalMaterial;
-        if (body.isMeshPhysicalMaterial) {
-          body.specularIntensity = 0.35;
-          body.specularColor.setScalar(1);
-        }
-        // Near-white albedo (~0.96 linear) saturates under any believable
-        // lighting — real white plastic sits ~0.75-0.85. One-time 15% dim
-        // (guarded: the useGLTF materials are cached across mounts, so an
-        // unguarded multiply would compound).
-        if (!std.userData.albedoDimmed) {
-          std.userData.albedoDimmed = true;
-          const c = std.color;
-          if (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b > 0.55) c.multiplyScalar(0.85);
-        }
-        if (std.name === BODY_MATERIAL) {
-          // light neutral-grey shell, dimmed 15% from #CDCDD1 (same
-          // undertone) — the dark screen window keeps the eyes' contrast
-          std.color.set("#AEAEB2");
-          std.roughness = 0.72;
-          std.metalness = 0.1;
-        } else if (std.name === CAD_AMBER_MATERIAL) {
-          std.color.set(GRAPHITE_DEEP); // backplate stays dark, grounding
-          std.roughness = 0.6;
-          std.metalness = 0.15;
-        }
-      }
+        return result;
+      };
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(finish) : finish(mesh.material);
     });
 
     const device = relBox(scene, inv);
@@ -419,11 +339,11 @@ export default function AuraEyezModel({
     ctx.clearRect(0, 0, TEX_W, TEX_H);
     // dark display panel — pairs with the near-black bezel so the white
     // eyes and their glow pop against the light body
-    ctx.fillStyle = "#1A1A1C";
+    ctx.fillStyle = "#06080B";
     ctx.fillRect(0, 0, TEX_W, TEX_H);
 
     if (lit > 0) {
-      ctx.fillStyle = `rgba(255,255,255,${lit.toFixed(3)})`;
+      ctx.fillStyle = `rgba(58,65,78,${lit.toFixed(3)})`;
       ctx.fillRect(0, 0, TEX_W, TEX_H);
     }
 
@@ -559,8 +479,7 @@ export default function AuraEyezModel({
 
   return (
     <>
-      <primitive object={envTex} attach="environment" />
-      <SceneLights accent={ACCENT} accentIntensity={0.6} level={0.7} ambientScale={0.6} />
+      <StudioLighting project="auraeyez" />
       {/* static tilt for depth; scroll rotation lives on the inner group */}
       <group rotation={[-0.09, 0, 0]}>
         <group ref={group}>

@@ -1,15 +1,14 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import SceneLights from "./SceneLights";
+import StudioLighting from "./StudioLighting";
+import { studioFinish } from "./studioFinish";
 import { relBox } from "./relBox";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { useFitClamp, worstCaseHalfExtents } from "./useFitClamp";
-import { SECTION_COLORS } from "@/lib/palette";
 
 const MODEL = "/corelink.glb";
 const AIR_MODEL = "/airmodule.glb";
@@ -17,8 +16,8 @@ const LIGHT_MODEL = "/lightmodule.glb";
 // The section's soft periwinkle-violet — one of the five matched jewel hues.
 // Drives every accent point: knobs, dome/LED emissives, submodule lids, the
 // screen rings, and the broadcast ripples.
-const ACCENT = SECTION_COLORS.corelink.modelAccent;
-const ACCENT_RGB = SECTION_COLORS.corelink.modelRgb;
+const ACCENT = "#AD85FF";
+const ACCENT_RGB = "173,133,255";
 const TARGET_WIDTH = 1.5; // world units the hub's footprint is scaled to fill
 
 // The GLB lies on its back: the interface face (knobs, domes, screen inlay)
@@ -119,66 +118,27 @@ function markLinkPlayed() {
 const easeOutCubic = (p: number) => 1 - Math.pow(1 - p, 3);
 const easeOutQuad = (p: number) => 1 - (1 - p) * (1 - p);
 
-// Product-line CMF, coordinated with AuraEyez: the same light neutral-grey
-// body (#AEAEB2 — AuraEyez's shell tone) across the hub and both submodules,
-// dark window elements framing the display, and the pale purple concentrated
-// at the technology points — knobs, lids, indicator domes/slivers, screen.
-// Env exposure lives on scene.environmentIntensity in useFrame — in this
-// three version material.envMapIntensity no longer applies to a
-// scene.environment map, so per-material env tweaks would be silently inert.
-const matte = (color: string, roughness = 0.75) =>
-  new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.05 });
-
-const BODY_MAT = matte("#AEAEB2", 0.72); // light shell — AuraEyez's body tone
-const CAP_MAT = matte("#A6A6AB", 0.68); // front fascia, a half-step down for depth
-const PCB_MAT = matte("#234230", 0.6); // interior board, barely visible
-const INLAY_MAT = matte("#101215", 0.5); // near-black screen window
-const MODULE_MAT = matte("#232327", 0.55); // dark screen surround on the light body
-// knobs: the accent made physical — pale-purple machined discs with the same
-// jewel treatment as AuraEyez's amber knobs (metalness catches the env map
-// so they read as polished metal rather than flat matte plastic)
-const KNOB_MAT = new THREE.MeshStandardMaterial({
-  color: ACCENT,
-  metalness: 0.45,
-  roughness: 0.3,
+// Silver enclosures and violet controls share the Blender system palette.
+const BODY_MAT = studioFinish("#A7AAB6", 0.47, 0.11, { clearcoat: 0.13, clearcoatRoughness: 0.44 });
+const CAP_MAT = studioFinish("#B0B2BE", 0.46, 0.09, { clearcoat: 0.10, clearcoatRoughness: 0.43 });
+const PCB_MAT = studioFinish("#263D35", 0.50, 0.08);
+const INLAY_MAT = studioFinish("#0B111C", 0.25, 0, { specularIntensity: 0.21, clearcoat: 0.17 });
+const MODULE_MAT = studioFinish("#222332", 0.37, 0.12, { clearcoat: 0.13, clearcoatRoughness: 0.37 });
+const KNOB_MAT = studioFinish("#896DBB", 0.32, 0.60, { clearcoat: 0.15, clearcoatRoughness: 0.34 });
+const DOME_MAT = studioFinish("#8272B6", 0.31, 0.06, {
+  clearcoat: 0.28, clearcoatRoughness: 0.25, emissive: "#A889F4", emissiveIntensity: LED_DIM,
 });
-// knob-top domes + their tiny indicator slivers: emissive driven at runtime
-const DOME_MAT = new THREE.MeshStandardMaterial({
-  color: "#4A4260",
-  roughness: 0.4,
-  metalness: 0,
-  emissive: ACCENT,
-  emissiveIntensity: LED_DIM,
+const LED_MAT = studioFinish("#AA8DF7", 0.28, 0.03, {
+  emissive: "#CCB3FF", emissiveIntensity: LED_DIM,
 });
-const LED_MAT = new THREE.MeshStandardMaterial({
-  color: "#1B1D22",
-  roughness: 0.4,
-  metalness: 0,
-  emissive: ACCENT,
-  emissiveIntensity: LED_DIM,
-});
+const TRAY_MAT = studioFinish("#686B79", 0.51, 0.12);
 
-// The two submodule lids get their own module-level materials (air = 0,
-// light = 1) so each can be driven independently — its emissive flashes up
-// the instant the broadcast ripple reaches it, then decays. Same
-// mutate-in-useFrame discipline as DOME_MAT / LED_MAT above.
-const LID_MATS = [0, 1].map(
-  () =>
-    new THREE.MeshStandardMaterial({
-      color: ACCENT,
-      roughness: 0.48,
-      metalness: 0.2,
-      emissive: ACCENT,
-      emissiveIntensity: LID_BASE,
-    })
-);
+// Each lid keeps its own material so it can acknowledge the broadcast independently.
+const LID_MATS = [0, 1].map(() => studioFinish("#826CC7", 0.42, 0.18, {
+  clearcoat: 0.12, clearcoatRoughness: 0.42, specularIntensity: 0.33,
+  emissive: ACCENT, emissiveIntensity: LID_BASE,
+}));
 
-// Submodule recolor — the GLBs bake a near-black shell that vanishes against
-// the section background, so the real palette is applied at runtime: the
-// hub's light body tone on the shells, a mid-grey inner tray, pale purple on
-// the lids (whose emissive is driven up on acknowledgment).
-const MOD_BODY_COLOR = "#AEAEB2";
-const MOD_INNER_COLOR = "#77777D";
 const MAT_BY_NAME: Record<string, THREE.MeshStandardMaterial> = {
   body: BODY_MAT,
   cap: CAP_MAT,
@@ -340,10 +300,9 @@ export default function PulseModel({ progress }: { progress: number }) {
         const std = mesh.material as THREE.MeshStandardMaterial;
         if (!std?.isMeshStandardMaterial) return;
         if (std.name === "module_body") {
-          std.color.set(MOD_BODY_COLOR);
-          std.roughness = 0.68;
+          mesh.material = BODY_MAT;
         } else if (std.name === "module_inner") {
-          std.color.set(MOD_INNER_COLOR);
+          mesh.material = TRAY_MAT;
         } else if (std.name === "module_lid") {
           mesh.material = LID_MATS[sceneIdx];
         }
@@ -352,19 +311,6 @@ export default function PulseModel({ progress }: { progress: number }) {
   }, [airScene, lightScene]);
 
   const fitGroup = useFitClamp(layout.fitHalf.w, layout.fitHalf.h);
-
-  // Procedural room environment (no assets), scoped to this Canvas — same
-  // approach as AuraEyez: punctual lights alone leave camera-facing surfaces
-  // (and the jewel knobs) unlit; the env map gives every surface coverage so
-  // form shading survives against the section's glow. Intensity lives on
-  // scene.environmentIntensity in useFrame.
-  const gl = useThree((s) => s.gl);
-  const envTex = useMemo(() => {
-    const pmrem = new THREE.PMREMGenerator(gl);
-    const tex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
-    return tex;
-  }, [gl]);
 
   // ---- screen canvas: lives in a ref (mutable, render-persistent), lazily
   // created once. The Canvas only mounts in the browser, so `document` is
@@ -499,11 +445,6 @@ export default function PulseModel({ progress }: { progress: number }) {
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.1); // resume-safe (paused frameloop)
 
-    // Env exposure (see the envTex note). AuraEyez runs its light body at
-    // the default scene intensity of 1 — matching it here is what makes the
-    // shared #AEAEB2 shells render as the same tone in both sections.
-    state.scene.environmentIntensity = 1;
-
     // Scroll-linked rotation — same lerp-toward-target pattern as the siblings.
     if (group.current) {
       const targetY = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(-22, 18, progress));
@@ -632,10 +573,7 @@ export default function PulseModel({ progress }: { progress: number }) {
 
   return (
     <>
-      <primitive object={envTex} attach="environment" />
-      {/* AuraEyez's exposure, so the shared light-body tone matches across
-          the two sections */}
-      <SceneLights accent={ACCENT} accentIntensity={0.6} level={0.7} ambientScale={0.6} />
+      <StudioLighting project="corelink" />
       {/* slight downward tilt; scroll rotation inside */}
       <group rotation={[TILT_X, 0, 0]} position={[0, -0.05, 0]}>
         <group ref={group}>

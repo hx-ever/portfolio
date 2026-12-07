@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import Image from "next/image";
 import CaseStudyCta, { CaseStudyGlyph } from "./CaseStudy";
 import ModelCanvas, { type ModelLoader } from "./three/ModelCanvas";
@@ -30,25 +30,7 @@ export default function Showcase({
   enabled?: boolean;
 }) {
   const { ref, progress } = useSectionProgress<HTMLElement>();
-  const studioRender = section.studioRenderAlt;
-  const mediaId = `${section.id}-media`;
-  const [showModel, setShowModel] = useState(false);
-  const [modelUnavailable, setModelUnavailable] = useState(false);
-  const pointer = useSectionPointer(ref, section.id === "auraeyez" && showModel);
-  const returnToStudio = useCallback(() => {
-    setModelUnavailable(true);
-    setShowModel(false);
-  }, []);
-  const still = (
-    <div className={studioRender ? styles.studioStill : styles.still}>
-      <Image
-        src={`/showcase-stills/${section.id}.webp`}
-        alt={studioRender ?? `Static view of ${section.name}`}
-        {...(studioRender ? { width: 1536, height: 1024 } : { fill: true })}
-        unoptimized
-      />
-    </div>
-  );
+  const pointer = useSectionPointer(ref, section.id === "auraeyez");
 
   return (
     <section
@@ -64,22 +46,29 @@ export default function Showcase({
       </span>
 
       <div className={styles.layout}>
-        <div className={styles.stage} id={studioRender ? mediaId : undefined}>
+        <div className={styles.stage} id={`${section.id}-media`}>
           {/* the drone (arx) flies in from above: its canvas bleeds upward so
               the entry happens at the section's top edge, never mid-stage —
               EchoModel compensates the composition for the extra headroom */}
-          {studioRender && !showModel ? still : (
-            <ModelCanvas
-              enabled={enabled}
-              loadModel={MODELS[section.id]}
-              modelProps={{ progress, pointer }}
-              cameraPosition={[0, 0, 4]}
-              fov={34}
-              className={section.id === "arx" ? styles.bleedTop : undefined}
-              fallback={still}
-              onUnavailable={studioRender ? returnToStudio : undefined}
-            />
-          )}
+          <ModelCanvas
+            enabled={enabled}
+            loadModel={MODELS[section.id]}
+            modelProps={{ progress, pointer }}
+            cameraPosition={[0, 0, 4]}
+            fov={34}
+            className={section.id === "arx" ? styles.bleedTop : undefined}
+            fallback={
+              <div className={styles.studioStill}>
+                <Image
+                  src={`/showcase-stills/${section.id}.webp`}
+                  alt={section.studioRenderAlt}
+                  width={1536}
+                  height={1024}
+                  unoptimized
+                />
+              </div>
+            }
+          />
         </div>
 
         <div className={styles.copy}>
@@ -89,28 +78,10 @@ export default function Showcase({
           </span>
           <h2 className={styles.title}>{section.name}</h2>
           <p className={styles.description}>{section.summary}</p>
-          <div className={studioRender ? styles.mediaActions : undefined}>
-            {section.caseStudy ? (
-              <CaseStudyCta section={section} />
-            ) : (
-              <CtaLink section={section} />
-            )}
-            {studioRender && (
-              <button
-                type="button"
-                className={styles.mediaToggle}
-                aria-controls={mediaId}
-                aria-disabled={modelUnavailable || undefined}
-                onClick={() => {
-                  if (!modelUnavailable) setShowModel(!showModel);
-                }}
-              >
-                {showModel ? "View studio render" : "Explore in 3D"}
-              </button>
-            )}
-          </div>
-          {modelUnavailable && (
-            <p className={styles.mediaStatus} role="status">Interactive 3D is unavailable here.</p>
+          {section.caseStudy ? (
+            <CaseStudyCta section={section} />
+          ) : (
+            <CtaLink section={section} />
           )}
         </div>
       </div>

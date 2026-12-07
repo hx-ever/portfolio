@@ -1,17 +1,15 @@
 "use client";
 
 import { useMemo, useRef } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import SceneLights from "./SceneLights";
+import StudioLighting from "./StudioLighting";
+import { studioFinish } from "./studioFinish";
 import { relBox } from "./relBox";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { useFitClamp, worstCaseHalfExtents } from "./useFitClamp";
-import { SECTION_COLORS } from "@/lib/palette";
 
-const ACCENT = SECTION_COLORS.landrover.modelAccent; // soft moss green
 const MODEL = "/buggy.glb";
 const TARGET_LENGTH = 1.55; // world units the buggy's wheelbase axis fills (+15%)
 
@@ -62,44 +60,37 @@ function markVroomPlayed() {
   }
 }
 
-// Part materials by name stem — the console STEP pipeline can't carry the
-// CAD's display colors, so the buggy is dressed here. Dyson-inspired CMF:
-// graphite engineered chassis with the section's saturated green concentrated
-// on the visible PCB/electronics layer (the "technology" highlight); wheels
-// stay dark neutral grounding elements. Metalness is reserved for the
-// genuinely metal parts (motor cans, caster housing).
+// The Blender finishes follow the original CAD part names. The wheels and
+// PCB keep separate materials so their features remain clear while rolling.
+const PLATE_MATERIAL = studioFinish("#56636C", 0.43, 0.60, { clearcoat: 0.09, clearcoatRoughness: 0.39 });
+const CARRIER = studioFinish("#414A3E", 0.55, 0.08);
+const HARDWARE = studioFinish("#535C65", 0.33, 0.72);
+const PCB_GREEN = studioFinish("#266B43", 0.47, 0.02, { specularIntensity: 0.21, clearcoat: 0.04 });
+const CONTROLLER_GREEN = studioFinish("#164F31", 0.54, 0, { specularIntensity: 0.12 });
+const TERMINAL_GREEN = studioFinish("#77AE73", 0.43, 0.03);
+const CAP_BLUE = studioFinish("#2F4488", 0.32, 0.16);
+const SILVER = studioFinish("#A7B2BE", 0.33, 0.79);
+const GOLD = studioFinish("#C5A25A", 0.30, 0.80);
+const CONNECTOR_BLACK = studioFinish("#23292E", 0.46, 0.06);
+const HEADER_LIGHT = studioFinish("#CED4CB", 0.51, 0.03);
 const MATERIALS: [string, THREE.MeshStandardMaterial][] = [
-  ["wheelwithout", new THREE.MeshStandardMaterial({ color: "#37383C", metalness: 0.1, roughness: 0.62 })],
-  ["tyre", new THREE.MeshStandardMaterial({ color: "#17181B", metalness: 0, roughness: 0.95 })],
-  ["motor", new THREE.MeshStandardMaterial({ color: "#3A3F45", metalness: 0.8, roughness: 0.35 })],
-  ["gear", new THREE.MeshStandardMaterial({ color: "#3E4046", metalness: 0.1, roughness: 0.6 })],
-  ["encoder", new THREE.MeshStandardMaterial({ color: "#1E1F22", metalness: 0.05, roughness: 0.65 })],
-  ["batteryframe", new THREE.MeshStandardMaterial({ color: "#333B36", metalness: 0.15, roughness: 0.72 })],
-  ["battery", new THREE.MeshStandardMaterial({ color: "#2E3B4E", metalness: 0.05, roughness: 0.6 })],
-  ["ballhousing", new THREE.MeshStandardMaterial({ color: "#9AA1AA", metalness: 0.7, roughness: 0.35 })],
-  ["ball", new THREE.MeshStandardMaterial({ color: "#26272B", metalness: 0, roughness: 0.85 })],
+  ["wheelwithout", studioFinish("#697783", 0.38, 0.43, { clearcoat: 0.08 })],
+  ["tyre", studioFinish("#1B2024", 0.72, 0, { specularIntensity: 0.28 })],
+  ["motor", HARDWARE],
+  ["gear", HARDWARE],
+  ["encoder", CONNECTOR_BLACK],
+  ["batteryframe", CARRIER],
+  ["battery", studioFinish("#333C43", 0.49, 0.08)],
+  ["ballhousing", SILVER],
+  ["ball", studioFinish("#2A3239", 0.29, 0.24, { clearcoat: 0.15 })],
+  ["connector", HARDWARE],
+  ["rod", HARDWARE],
+  ["longnut", SILVER],
+  ["shortnut", SILVER],
+  ["output", SILVER],
+  ["intermediateaxle", SILVER],
+  ["sensor", CARRIER],
 ];
-// Chassis: dark with a subtle cool-green undertone — coordinated with the
-// section's green accent, premium rather than flat black.
-const PLATE_MATERIAL = new THREE.MeshStandardMaterial({
-  color: "#333B36",
-  metalness: 0.15,
-  roughness: 0.72,
-});
-
-// PCB palette matched per-component to the reference renders: green
-// substrate, bright-green terminal blocks, blue electrolytic sleeve, silver
-// fuse + clips, brass terminal screws, matte-black ICs, black connector
-// housings and light pin-header strips.
-const PCB_GREEN = new THREE.MeshStandardMaterial({ color: "#237A3C", metalness: 0.05, roughness: 0.55 });
-const TERMINAL_GREEN = new THREE.MeshStandardMaterial({ color: "#52D96A", metalness: 0, roughness: 0.5 });
-const CAP_BLUE = new THREE.MeshStandardMaterial({ color: "#2A36A0", metalness: 0.1, roughness: 0.4 });
-const SILVER = new THREE.MeshStandardMaterial({ color: "#B9BEC4", metalness: 0.85, roughness: 0.3 });
-const GOLD = new THREE.MeshStandardMaterial({ color: "#C9A227", metalness: 0.85, roughness: 0.35 });
-const IC_BLACK = new THREE.MeshStandardMaterial({ color: "#141518", metalness: 0.05, roughness: 0.55 });
-const CONNECTOR_BLACK = new THREE.MeshStandardMaterial({ color: "#1B1C1F", metalness: 0.05, roughness: 0.5 });
-const HEADER_LIGHT = new THREE.MeshStandardMaterial({ color: "#C7CBD1", metalness: 0.3, roughness: 0.45 });
-const PCB_PALETTE = [PCB_GREEN, TERMINAL_GREEN, CAP_BLUE, SILVER, GOLD, IC_BLACK, CONNECTOR_BLACK, HEADER_LIGHT];
 
 // Motor driver board: distinct parts identified from the measured sub-mesh
 // census (positions/sizes) matched against the reference photo.
@@ -119,7 +110,7 @@ const DRIVER_EXPLICIT: Record<string, THREE.Material> = {
 // STM32 mount board: substrate + big black connector + two light header
 // strips with silver pin rows (six sub-meshes, measured).
 const STM_EXPLICIT: Record<string, THREE.Material> = {
-  stm32mountboard: PCB_GREEN,
+  stm32mountboard: CONTROLLER_GREEN,
   stm32mountboard001: CONNECTOR_BLACK,
   stm32mountboard002: HEADER_LIGHT,
   stm32mountboard003: SILVER,
@@ -135,11 +126,8 @@ function driverPartMaterial(n: string, sizeMM: THREE.Vector3): THREE.Material {
   const big = Math.max(sizeMM.x, sizeMM.y);
   if (big >= 2 && big <= 3 && h <= 3.5) return GOLD; // terminal screws
   if (h >= 6 && big <= 2.5) return SILVER; // component legs / wire posts
-  return IC_BLACK; // SOICs, SMDs, everything else
+  return CONNECTOR_BLACK; // SOICs, SMDs, everything else
 }
-for (const [, m] of MATERIALS) m.envMapIntensity = 0.08;
-PLATE_MATERIAL.envMapIntensity = 0.08;
-for (const m of PCB_PALETTE) m.envMapIntensity = 0.08;
 
 /**
  * The Land Rover line-follower buggy — the real SolidWorks assembly
@@ -182,14 +170,6 @@ export default function BuggyModel({ progress }: { progress: number }) {
 
   const { scene } = useGLTF(MODEL, false, false);
 
-  const gl = useThree((s) => s.gl);
-  const envTex = useMemo(() => {
-    const pmrem = new THREE.PMREMGenerator(gl);
-    const tex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
-    return tex;
-  }, [gl]);
-
   const layout = useMemo(() => {
     scene.updateWorldMatrix(true, true);
     const inv = new THREE.Matrix4().copy(scene.matrixWorld).invert();
@@ -207,12 +187,7 @@ export default function BuggyModel({ progress }: { progress: number }) {
         return;
       }
       if (n.startsWith("stm32mountboard")) {
-        mesh.material = STM_EXPLICIT[n] ?? IC_BLACK;
-        return;
-      }
-      // interboard pin connectors + their plates: black housings
-      if (n.startsWith("connector") || n.startsWith("connplate")) {
-        mesh.material = CONNECTOR_BLACK;
+        mesh.material = STM_EXPLICIT[n] ?? CONNECTOR_BLACK;
         return;
       }
       const hit = MATERIALS.find(([stem]) => n.startsWith(stem));
@@ -369,8 +344,7 @@ export default function BuggyModel({ progress }: { progress: number }) {
 
   return (
     <>
-      <primitive object={envTex} attach="environment" />
-      <SceneLights accent={ACCENT} accentIntensity={0.7} level={0.7} ambientScale={0.6} />
+      <StudioLighting project="landrover" />
       {/* gentle top-down tilt for depth; scroll yaw inside */}
       <group rotation={[0.14, 0, 0]} position={[0, -0.08, 0]}>
         <group ref={yaw}>

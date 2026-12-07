@@ -11,8 +11,8 @@ export interface ShowcaseSection {
   summary: string;
   /** Technical introduction shown in the full case study. */
   description: string;
-  /** Describes the studio render when it is the showcase's default view. */
-  studioRenderAlt?: string;
+  /** Describes the studio image shown when WebGL is unavailable. */
+  studioRenderAlt: string;
   /** case-study link target; an http(s) URL opens in a new tab */
   href?: string;
   /** hover/focus preview panel on the case-study link (glass-pill treatment,

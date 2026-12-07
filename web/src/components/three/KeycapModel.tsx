@@ -1,17 +1,15 @@
 "use client";
 
 import { useMemo, useRef } from "react";
-import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import SceneLights from "./SceneLights";
+import StudioLighting from "./StudioLighting";
+import { studioFinish } from "./studioFinish";
 import { relBox } from "./relBox";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { useFitClamp, worstCaseHalfExtents } from "./useFitClamp";
-import { SECTION_COLORS } from "@/lib/palette";
 
-const ACCENT = SECTION_COLORS.hxkeysair.modelAccent; // soft teal
 const MODEL = "/hxkeysair.glb";
 const TARGET_LONG = 1.62; // world units the board's long axis is scaled to fill
 
@@ -45,13 +43,20 @@ const SWITCH_NODES: readonly string[] = [
 ];
 const MCU_NODE = "Arduino_Pro_Micro1";
 
-// Dyson-inspired CMF: deep-navy enclosure; the section's saturated
-// sky-blue lives ONLY on the keycaps — the surfaces the user's fingers touch.
-// Switches beneath stay dark neutral so the interaction point reads alone.
-const CAP_ACCENT = ACCENT; // accent keycaps carry the section teal (same hue)
-const CASE_MESHES = /^(Structure|Upper_Plate|Lower_Plate|Base)$/;
-// enclosure: deep rich navy, matte per the established treatment
-const CASE_MAT = new THREE.MeshStandardMaterial({ color: "#1E2C4E", roughness: 0.75, metalness: 0.1 });
+const KEYCAP_FINISH = studioFinish("#56ABD4", 0.43, 0.02, { clearcoat: 0.12, clearcoatRoughness: 0.43, specularIntensity: 0.33 });
+const WIDE_KEY_FINISH = studioFinish("#348DB9", 0.43, 0.02, { clearcoat: 0.12, clearcoatRoughness: 0.42, specularIntensity: 0.33 });
+const ENCODER_FINISH = studioFinish("#4DA8D8", 0.33, 0.68, { clearcoat: 0.15, clearcoatRoughness: 0.35 });
+const PLATE_FINISH = studioFinish("#22324D", 0.48, 0.17, { clearcoat: 0.10, clearcoatRoughness: 0.45 });
+const BEZEL_FINISH = studioFinish("#192531", 0.46, 0.05);
+const HXKEYS_FINISHES: Record<string, THREE.MeshStandardMaterial> = {
+  Structure: studioFinish("#263753", 0.51, 0.10, { clearcoat: 0.10, clearcoatRoughness: 0.46 }),
+  Upper_Plate: PLATE_FINISH,
+  Lower_Plate: PLATE_FINISH,
+  Base: studioFinish("#151F30", 0.58, 0.07, { clearcoat: 0.07 }),
+  Body5002: studioFinish("#0B131D", 0.27, 0.02, { specularIntensity: 0.24, clearcoat: 0.15 }),
+  Body1041: BEZEL_FINISH,
+  Body3012: BEZEL_FINISH,
+};
 
 // --- one-time exploded-assembly entrance (per session) ---
 const ASSEMBLE_KEY = "hx_keys_assembled"; // sessionStorage flag
@@ -134,17 +139,6 @@ export default function KeycapModel({ progress }: { progress: number }) {
   // Keep animated positions local to this viewer, including when it is closed mid-animation.
   const scene = useMemo(() => sourceScene.clone(true), [sourceScene]);
 
-  // Procedural room environment (no assets), scoped to this section's own
-  // Canvas — it's what gives the plastics believable surface response instead
-  // of a flat, uniformly-lit look.
-  const gl = useThree((s) => s.gl);
-  const envTex = useMemo(() => {
-    const pmrem = new THREE.PMREMGenerator(gl);
-    const tex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
-    return tex;
-  }, [gl]);
-
   const layout = useMemo(() => {
     scene.updateWorldMatrix(true, true);
     const inv = new THREE.Matrix4().copy(scene.matrixWorld).invert();
@@ -157,8 +151,9 @@ export default function KeycapModel({ progress }: { progress: number }) {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.raycast = () => {};
-      if (CASE_MESHES.test(mesh.name)) {
-        mesh.material = CASE_MAT; // deep-navy enclosure
+      const finish = HXKEYS_FINISHES[mesh.name];
+      if (finish) {
+        mesh.material = finish;
         return;
       }
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -249,40 +244,14 @@ export default function KeycapModel({ progress }: { progress: number }) {
     const mcu = makeUnit(MCU_NODE, MCU_LIFT, MCU_SIDE, 0.04);
     const moving = [...capUnits, ...swUnits, ...(mcu ? [mcu] : [])];
 
-    // Keycap plastic reads smoother than the matte case/PCB: cap meshes get
-    // cloned materials with a subtle clearcoat sheen (cloned so parts that
-    // share a material with the caps keep their matte finish).
-    const capClones = new Map<THREE.Material, THREE.Material>();
-    const capMaterial = (m: THREE.Material) => {
-      if (m.userData.capClone) return m; // already themed on a previous mount
-      let clone = capClones.get(m);
-      if (!clone) {
-        clone = m.clone();
-        clone.userData.capClone = true;
-        const phys = clone as THREE.MeshPhysicalMaterial;
-        // Caps sit a touch smoother than the 0.78-matte case (realistic for
-        // moulded keycap plastic) — but still clearly matte, minimal coat.
-        phys.color.set(CAP_ACCENT); // the saturated interaction-point accent
-        phys.metalness = 0;
-        phys.roughness = 0.62;
-        phys.envMapIntensity = 0.15;
-        if (phys.isMeshPhysicalMaterial) {
-          phys.specularIntensity = 0.4;
-          phys.specularColor.setScalar(1);
-          phys.clearcoat = 0.04;
-          phys.clearcoatRoughness = 0.5;
-        }
-        capClones.set(m, clone);
-      }
-      return clone;
-    };
-    for (const u of capUnits) {
-      u.node.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.material = Array.isArray(mesh.material)
-          ? mesh.material.map(capMaterial)
-          : capMaterial(mesh.material);
+    // Wide keys and the rotary knob have separate finishes, while every
+    // animated part still follows its original assembly and press offsets.
+    for (const unit of capUnits) {
+      const finish = unit.node.name === "Body5012" ? ENCODER_FINISH
+        : unit.node.name.startsWith("1x2_R3") ? WIDE_KEY_FINISH : KEYCAP_FINISH;
+      unit.node.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (mesh.isMesh) mesh.material = finish;
       });
     }
 
@@ -399,8 +368,7 @@ export default function KeycapModel({ progress }: { progress: number }) {
 
   return (
     <>
-      <primitive object={envTex} attach="environment" />
-      <SceneLights accent={ACCENT} accentIntensity={0.6} level={0.58} ambientScale={0.6} />
+      <StudioLighting project="hxkeysair" />
       {/* static tilt so the key field faces the camera; scroll rotation inside */}
       <group rotation={[0.55, 0, 0]} position={[0, -0.12, 0]}>
         <group ref={group}>

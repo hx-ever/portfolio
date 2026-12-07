@@ -7,10 +7,10 @@ import * as THREE from "three";
 import { relBox } from "./relBox";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { useFitClamp } from "./useFitClamp";
-import { SECTION_COLORS } from "@/lib/palette";
+import StudioLighting from "./StudioLighting";
+import { studioFinish } from "./studioFinish";
 
 const MODEL = "/arx.glb";
-const ACCENT = SECTION_COLORS.arx.modelAccent; // soft warm rose
 const TARGET_WIDTH = 1.6; // world units the frame's footprint is scaled to fill
 // Worst-case half-extents of the assembled drone as presented (diagonal
 // footprint under scroll yaw + tilt + hover jitter), used by the live
@@ -72,61 +72,20 @@ function markFlightPlayed() {
   }
 }
 
-// Materials authored here, matte from the start (brightness lessons applied):
-// no emissive anywhere, metalness only on genuinely metallic parts. The frame
-// is tied to the section's deep crimson/plum background rather than neutral
-// graphite — a warm dark gunmetal (R>B>G, a plum undertone) — but NOT one
-// flat tone: the three structural families sit at deliberately different
-// values so the drone reads as a manufactured object with distinct
-// components. Crimson accents still live only at the prop tips + motor rings.
-// The studio rig below keeps all three tones clearly lit against the dark bg.
-const FRAME_MAT = new THREE.MeshStandardMaterial({
-  color: "#54444A", // arms/chassis — the structural mid-tone anchor
-  roughness: 0.76,
-  metalness: 0.12,
-});
-const BODY_MAT = new THREE.MeshStandardMaterial({
-  color: "#5E4C52", // central hub/upper body — a step lighter + warmer, reads as the core
-  roughness: 0.7,
-  metalness: 0.12,
-});
-// landing legs — deeper and a touch cooler than the arms, so they recede
-// slightly (like a different-finish underside part on a real airframe).
-const LEG_MAT = new THREE.MeshStandardMaterial({
-  color: "#443A40",
-  roughness: 0.8,
-  metalness: 0.1,
-});
-const PCB_MAT = new THREE.MeshStandardMaterial({
-  color: "#1E4D33",
-  roughness: 0.6,
-  metalness: 0,
-});
-const MOTOR_MAT = new THREE.MeshStandardMaterial({
-  color: "#8E9298",
-  roughness: 0.35,
-  metalness: 0.7,
-});
-const PIN_MAT = new THREE.MeshStandardMaterial({
-  color: "#C9A227",
-  roughness: 0.4,
-  metalness: 0.8,
-});
-// props: slightly glossier dark plastic, distinct from the matte frame
-const TIP_ACCENT = ACCENT; // soft rose — prop tips + motor rings (same section hue)
-const RING_MAT = new THREE.MeshStandardMaterial({
-  color: TIP_ACCENT,
-  roughness: 0.4,
-  metalness: 0.3,
-});
-const PROP_MAT = new THREE.MeshStandardMaterial({
-  color: "#FFFFFF", // multiplied by per-vertex colors: dark blade, crimson tip
-  vertexColors: true,
-  roughness: 0.35,
-  metalness: 0,
-  transparent: true,
-  opacity: 0.9,
-  side: THREE.DoubleSide,
+// Graphite and satin rose are the CAD finishes used in the Blender reference.
+const FRAME_MAT = studioFinish("#3D3740", 0.53, 0.13, { clearcoat: 0.10, clearcoatRoughness: 0.48 });
+const BODY_MAT = studioFinish("#4C414C", 0.50, 0.12, { clearcoat: 0.12, clearcoatRoughness: 0.45 });
+const LEG_MAT = studioFinish("#332C35", 0.58, 0.08);
+const PCB_MAT = studioFinish("#263A32", 0.50, 0.07);
+const CHIP_MAT = studioFinish("#25272C", 0.43, 0.15);
+const SHIELD_MAT = studioFinish("#6B707D", 0.42, 0.70);
+const MOTOR_MAT = studioFinish("#838792", 0.34, 0.76);
+const PIN_MAT = studioFinish("#B99959", 0.34, 0.73);
+const RING_MAT = studioFinish("#CA5186", 0.32, 0.48, { clearcoat: 0.14 });
+const ROTOR_HUB_MAT = studioFinish("#29282D", 0.39, 0.07);
+const PROP_MAT = studioFinish("#FFFFFF", 0.36, 0, {
+  clearcoat: 0.12, clearcoatRoughness: 0.43,
+  vertexColors: true, transparent: true, opacity: 0.9, side: THREE.DoubleSide,
 });
 // spin blur: a genuinely dim translucent disc — not emissive, not bright.
 // Only shown while the entrance flight is at speed: its opacity is driven
@@ -143,8 +102,10 @@ const BLUR_PEAK = 0.3;
 
 function materialFor(name: string): THREE.Material {
   if (/^SOLID00[1-4]$/.test(name)) return MOTOR_MAT;
-  if (/Pins/.test(name)) return PIN_MAT;
-  if (/pcb|XIAO|Seeed|SOLID$|Shield|Body/.test(name)) return PCB_MAT;
+  if (/Pins|^pin$|BOSS-EXTRUDE14/.test(name)) return PIN_MAT;
+  if (/^pcb/.test(name)) return PCB_MAT;
+  if (/Shield|BOSS-EXTRUDE7|CHAMFER|CUT-EXTRUDE|MIRROR/.test(name)) return SHIELD_MAT;
+  if (/^SOLID$|Body|^U\.FL/.test(name)) return CHIP_MAT;
   if (/support/.test(name)) return LEG_MAT; // landing legs — own finish
   if (/chassis/.test(name)) return FRAME_MAT; // arms/frame
   return BODY_MAT; // central hub / upper body
@@ -163,8 +124,8 @@ function buildBladeGeometry(): THREE.BufferGeometry {
   const MAX_CHORD = 0.0062;
   const pos: number[] = [];
   const col: number[] = [];
-  const dark = new THREE.Color("#1A1B1E");
-  const tip = new THREE.Color(TIP_ACCENT);
+  const dark = new THREE.Color("#25252B");
+  const tip = new THREE.Color("#D95B94");
   const mixed = new THREE.Color();
   for (let i = 0; i <= SPAN; i++) {
     const t = i / SPAN;
@@ -371,31 +332,7 @@ export default function EchoModel({ progress }: { progress: number }) {
 
   return (
     <>
-      {/* Studio three-point rig + soft non-directional base — the matte frame
-          needs bright, EVEN coverage. Materials stay matte/non-emissive, so
-          the intensity lifts readability without reintroducing glow. */}
-      <ambientLight intensity={0.5} color="#ffffff" />
-      {/* hemisphere: soft omnidirectional fill that reaches every face the
-          directionals miss — evens out the dark patches across the arms */}
-      <hemisphereLight args={["#F4F6F8", "#383C42", 0.65]} />
-      {/* key: bright, warm, upper-front-right */}
-      <directionalLight
-        position={[2.5, 3.5, 4]}
-        intensity={2.0}
-        color="#FFF4E8"
-      />
-      {/* fill: soft, cool, front-left — lifts the side the key misses */}
-      <directionalLight
-        position={[-4, 1.5, 3]}
-        intensity={0.9}
-        color="#DCE4F0"
-      />
-      {/* rim: behind/above, crimson-tinted — edge separation from the dark bg */}
-      <directionalLight
-        position={[-1, 2.5, -4]}
-        intensity={1.4}
-        color={ACCENT}
-      />
+      <StudioLighting project="arx" />
       {/* static tilt so the frame's top face reads; scroll rotation inside */}
       <group ref={comp}>
         <group rotation={[0.45, 0, 0]} position={[0, -0.05, 0]}>
@@ -430,11 +367,7 @@ export default function EchoModel({ progress }: { progress: number }) {
                             <cylinderGeometry
                               args={[0.0028, 0.0028, 0.004, 16]}
                             />
-                            <meshStandardMaterial
-                              color="#26272B"
-                              roughness={0.4}
-                              metalness={0}
-                            />
+                            <primitive object={ROTOR_HUB_MAT} attach="material" />
                           </mesh>
                         </group>
                         {/* crimson motor-mount ring — the accent at the tech point */}

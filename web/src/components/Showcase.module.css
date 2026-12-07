@@ -65,15 +65,6 @@
   min-height: 0;
 }
 
-.still {
-  position: absolute;
-  inset: 0;
-}
-
-.still img {
-  object-fit: contain;
-}
-
 .studioStill {
   position: absolute;
   inset: 0;
@@ -89,34 +80,6 @@
   border-radius: 14px;
 }
 
-.mediaActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 12px;
-}
-
-.mediaToggle {
-  min-height: 44px;
-  padding-inline: 8px;
-  font-size: 14px;
-  font-weight: 650;
-  color: var(--accent);
-}
-
-.mediaToggle:is(:hover, :focus-visible):not([aria-disabled="true"]) {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-
-.mediaToggle[aria-disabled="true"],
-.mediaStatus {
-  color: var(--muted);
-}
-
-.mediaToggle[aria-disabled="true"] { cursor: default; }
-.mediaStatus { margin-top: 4px; font-size: 14px; }
-
 /* Arx enters from above its stage. Keep the canvas headroom in sync with EchoModel. */
 .bleedTop {
   position: absolute !important;
@@ -129,7 +92,7 @@
 }
 
 /* Keep the still in the normal stage when the animated entry is unavailable. */
-.bleedTop .still { top: 160px; }
+.bleedTop .studioStill { top: 160px; }
 
 .copy {
   position: relative;

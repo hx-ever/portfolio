@@ -40,27 +40,20 @@
   transition: opacity 280ms var(--ease-settle);
 }
 
-.glow {
-  --mask-glow-x: 50%;
-  --mask-glow-y: 48%;
+/* Step 1: 26,000-dot WebGL particle intro overlay */
+.introOverlay {
   position: absolute;
   inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  opacity: 0.72;
+  z-index: 5;
+  background: #070708;
+  opacity: 1;
+  will-change: opacity;
   transition: opacity 900ms var(--ease-glide);
 }
 
-.glow::before {
-  content: "";
-  position: absolute;
-  inset: -15%;
-  background: radial-gradient(640px 440px at 50% 50%, rgba(var(--signature-rgb), 0.08), transparent 68%);
-  transform: translate3d(calc(var(--mask-glow-x) - 50%), calc(var(--mask-glow-y) - 50%), 0);
-}
-
-.mask[data-stage="true"] .glow {
+.introOverlay[data-fading="true"] {
   opacity: 0;
+  pointer-events: none;
 }
 
 .stageArt {
@@ -74,6 +67,11 @@
   background: #fff0a6;
   transform: translate(-50%, -50%) rotate(-9deg);
   pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 900ms var(--ease-glide),
+    visibility 0s linear 900ms;
 }
 
 .stageTitle {
@@ -83,32 +81,29 @@
   left: max(var(--cover-gutter), env(safe-area-inset-left));
   max-width: 43%;
   transform: translateY(-50%);
+  translate: 0 10px;
   pointer-events: none;
-  visibility: hidden;
-}
-
-.stageArt {
   opacity: 0;
   visibility: hidden;
-  transition: opacity 500ms var(--ease-glide), visibility 0s linear 500ms;
+  transition:
+    opacity 840ms var(--ease-glide),
+    translate 900ms var(--ease-glide),
+    visibility 0s linear 840ms;
 }
 
 .mask[data-stage="true"]:not([data-dropping="true"]) .stageArt {
   opacity: 1;
   visibility: visible;
-  transition: opacity 500ms var(--ease-glide);
+  transition: opacity 900ms var(--ease-glide);
 }
 
-.mask[data-stage="true"] .stageTitle {
+.mask[data-stage="true"]:not([data-dropping="true"]) .stageTitle {
+  opacity: 1;
   visibility: visible;
-}
-
-.mask[data-phase="revealing"] .stageTitle {
-  z-index: 4;
-}
-
-.stageTitle [data-title-part] {
-  transform-origin: top left;
+  translate: 0 0;
+  transition:
+    opacity 840ms var(--ease-glide),
+    translate 900ms var(--ease-glide);
 }
 
 .stageIntro,
@@ -131,179 +126,11 @@
   width: max-content;
 }
 
-.stageRole,
-.roleMarker {
+.stageRole {
   display: inline-block;
   padding: 3px 10px 5px;
   border-radius: 5px;
   background: var(--lemon);
-}
-
-/* Step 1: Zoomed-in camera-tracking typewriter viewport */
-.typeViewport {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  pointer-events: none;
-}
-
-.mask[data-phase="revealing"] .typeViewport { display: none; }
-
-/* The first server-rendered frame shows the caret at the tracking origin. */
-.typeViewport:not(:has(.cameraRig[style]))::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 49%;
-  width: 3px;
-  height: 0.86em;
-  font-size: clamp(54px, 7.6vw, 108px);
-  background: var(--signature);
-  border-radius: 2px;
-  transform: translate(-50%, -50%);
-}
-
-.cameraRig {
-  position: absolute;
-  top: 0;
-  left: 0;
-  transform-origin: 0 0;
-  will-change: transform;
-  opacity: 0;
-}
-
-.typeBlock {
-  display: grid;
-  padding: 24px 36px;
-}
-
-.typeGhost,
-.typeLive {
-  grid-area: 1 / 1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-
-.typeLive {
-  contain: size;
-}
-
-.typeGhost {
-  visibility: hidden;
-  pointer-events: none;
-  user-select: none;
-}
-
-.line0,
-.line1 {
-  display: inline-flex;
-  align-items: center;
-  min-height: 1.06em;
-  font-family: var(--font-display), sans-serif;
-  font-weight: 800;
-  font-size: clamp(54px, 7.6vw, 108px);
-  line-height: 1.04;
-  letter-spacing: -0.032em;
-  color: var(--fg);
-  white-space: nowrap;
-}
-
-.line1 { color: var(--signature); }
-
-.dot {
-  color: var(--signature);
-}
-
-.line2 {
-  display: inline-flex;
-  align-items: center;
-  min-height: 1.32em;
-  margin-top: clamp(16px, 2.4vw, 34px);
-  font-family: var(--font-body), "Instrument Sans", sans-serif;
-  font-size: clamp(18px, 2.5vw, 34px);
-  font-weight: 600;
-  letter-spacing: -0.012em;
-  white-space: nowrap;
-}
-
-.roleMarker {
-  position: relative;
-  isolation: isolate;
-  background: transparent;
-}
-
-.roleMarker::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--lemon);
-  transform: scaleX(0);
-  transform-origin: left;
-}
-
-.roleMarker[data-highlighted="true"]::before {
-  transform: scaleX(1);
-  transition: transform 510ms var(--ease-glide);
-}
-
-.char {
-  display: inline-block;
-  white-space: pre;
-}
-
-.typeLive .char {
-  animation: charIn 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-@keyframes charIn {
-  from {
-    opacity: 0;
-    transform: translateY(5px) scale(0.985);
-    filter: blur(2.5px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0px);
-  }
-}
-
-.taglineGroup {
-  display: inline-flex;
-  align-items: center;
-}
-
-.caret {
-  display: inline-block;
-  width: 3px;
-  height: 0.86em;
-  margin-left: 4px;
-  border-radius: 2px;
-  background: var(--signature);
-  box-shadow: 0 2px 9px rgba(var(--signature-rgb), 0.2);
-  flex-shrink: 0;
-  transition: opacity 280ms ease;
-}
-
-.caret[data-blinking="true"] {
-  animation: caretPulse 820ms ease-in-out infinite;
-}
-
-.caret[data-done="true"] {
-  opacity: 0;
-  animation: none;
-}
-
-@keyframes caretPulse {
-  0%, 100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.25;
-  }
 }
 
 /* Step 2: Interactive stage (hxever + Comment Wall) */
@@ -311,15 +138,14 @@
   position: absolute;
   inset: 0;
   z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 900ms var(--ease-glide);
 }
 
-.mask[data-phase="revealing"] .stageShell {
-  animation: revealCover 600ms var(--ease-glide) both;
-}
-
-@keyframes revealCover {
-  0%, 18% { opacity: 0; }
-  100% { opacity: 1; }
+.mask[data-stage="true"]:not([data-dropping="true"]) .stageShell {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .characterLayer {
@@ -361,7 +187,7 @@
   }
 }
 
-/* Keep the typing-phase skip target clear of the title. */
+/* Keep the intro skip target crisp and interactive above the dark #070708 particle canvas. */
 .controls {
   position: absolute;
   top: max(22px, env(safe-area-inset-top));
@@ -375,10 +201,11 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  color: var(--signature-deep);
-  background: var(--reading);
-  border: 1px solid var(--control-line);
-  box-shadow: var(--shadow-small);
+  color: #e6eef8;
+  background: rgb(18 22 29 / 84%);
+  border: 1px solid rgb(155 182 208 / 38%);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 45%);
   transition:
     color 180ms var(--ease-settle),
     border-color 180ms var(--ease-settle),
@@ -387,12 +214,16 @@
 
 .controlBtn:hover,
 .controlBtn:focus-visible {
-  color: var(--fg);
-  border-color: var(--signature);
-  background: var(--raised);
+  color: #ffffff;
+  border-color: rgb(155 182 208 / 78%);
+  background: rgb(32 42 58 / 94%);
 }
 
-.controlBtn:focus-visible { border-radius: 50%; }
+.controlBtn:focus-visible {
+  outline: 2px solid var(--focus-dark);
+  outline-offset: 3px;
+  border-radius: 50%;
+}
 
 .controlBtn svg {
   transition: translate 220ms var(--ease-glide);
@@ -552,17 +383,6 @@
     top: max(14px, env(safe-area-inset-top));
     right: max(14px, env(safe-area-inset-right));
   }
-
-  .line0,
-  .line1,
-  .typeViewport:not(:has(.cameraRig[style]))::before {
-    font-size: clamp(44px, 12.6vw, 68px);
-  }
-
-  .line2 {
-    margin-top: 14px;
-    font-size: clamp(15px, 4.1vw, 24px);
-  }
 }
 
 /* Compact viewports: keep CTA at very bottom, pill dock lifted directly above it */
@@ -660,35 +480,7 @@
     --cover-frame: min(86vw, 350px, calc(100dvh - var(--cover-scene-start) - var(--cover-scene-end)));
   }
 
-  .stageTitle,
-  .typeViewport::before { display: none; }
-
-  .cameraRig {
-    inset: 0;
-    display: grid;
-    place-items: center;
-    opacity: 1;
-    transform: none;
-    will-change: auto;
-  }
-
-  .typeBlock { padding: 0; }
-
-  .line0,
-  .line1 { font-size: clamp(32px, 11vw, 60px); }
-  .line2 { margin-top: 12px; }
-  .typeLive .char { animation: none; }
-  .roleMarker { padding-inline: 0; }
-  .roleMarker::before { inset-inline: -8px; }
-
-  .mask[data-phase="revealing"] .typeViewport {
-    display: block;
-    animation: phoneTitleOut 300ms var(--ease-settle) both;
-  }
-
-  .mask[data-phase="revealing"] .stageShell {
-    animation: revealCover 400ms var(--ease-settle) both;
-  }
+  .stageTitle { display: none; }
 
   .stageArt {
     width: var(--cover-frame);
@@ -752,10 +544,6 @@
   .viewWork { width: var(--touch-work-width); }
 }
 
-@keyframes phoneTitleOut {
-  to { opacity: 0; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .mask {
     transition: opacity 180ms ease;
@@ -767,15 +555,14 @@
     opacity: 0;
   }
 
-  .typeViewport {
+  .introOverlay {
     display: none;
   }
 
-  .mask[data-phase="revealing"] .stageShell {
-    animation: none;
+  .stageTitle {
+    translate: none;
   }
 
-  .typeLive .char,
   .viewWork[data-visible="true"]::after,
   .viewWork[data-visible="true"] svg {
     animation: none;

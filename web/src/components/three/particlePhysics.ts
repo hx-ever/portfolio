@@ -13,18 +13,19 @@ export interface ParticlePhysicsInput {
   cursorVy: number;
 }
 
-const CUTOFF_RADIUS = 1.15;
+const CUTOFF_RADIUS = 0.5;
 const CUTOFF_RADIUS_SQ = CUTOFF_RADIUS * CUTOFF_RADIUS;
-const REPULSION_K = 7.8;
-const SOFTENING_EPS_SQ = 0.26 * 0.26;
-const SPRING_K = 26.0;
-const DAMPING_C = 8.5;
-const MAX_OFFSET = 2.2;
+const REPULSION_K = 1.25;
+const SOFTENING_EPS_SQ = 0.13 * 0.13;
+const SPRING_K = 42;
+const DAMPING_C = 11.2;
+const MAX_OFFSET = 1;
 const MAX_OFFSET_SQ = MAX_OFFSET * MAX_OFFSET;
 const DISPLACED_THRESHOLD_SQ = 0.015 * 0.015;
 const MAX_FRAME_DT = 0.14;
 const MAX_SUBSTEP_DT = 0.0167;
-const WAKE_STRENGTH = 0.18;
+const WAKE_STRENGTH = 0.12;
+const Z_BOW = 0.3;
 const MAX_CURSOR_SPEED = 10.0;
 
 /**
@@ -135,7 +136,7 @@ export class ParticlePhysicsEngine {
             fx += dx * dirScale * mag + cvx * WAKE_STRENGTH * falloffSq;
             fy += dy * dirScale * mag + cvy * WAKE_STRENGTH * falloffSq;
             // Subtle 3D Z-bow forward toward the camera
-            fz += (dz * invDist * 0.45 + 0.28 * falloff) * mag;
+            fz += (dz * invDist * 0.45 + Z_BOW * falloff) * mag;
           }
         }
 

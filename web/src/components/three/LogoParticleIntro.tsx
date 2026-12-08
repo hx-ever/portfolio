@@ -21,6 +21,7 @@ const DOT_COUNT = 26000;
 const CANDIDATE_COUNT = DOT_COUNT * 5; // 130,000
 const MODEL_URL = "/hx-studio-symbol.glb";
 const PIVOT_Y = -0.15;
+const DOT_SIZE = 20;
 
 const ASSEMBLE_DURATION_S = 2.6;
 const SHINE_START_S = 2.34;
@@ -554,7 +555,7 @@ const symbolVertexShader = /* glsl */ `
     float edgeFactor = mix(0.58, 1.0, smoothstep(0.0, 0.65, viewFacing));
     dotAlpha *= edgeFactor;
 
-    float energy = clamp(length(aOffset) * 1.4, 0.0, 1.0);
+    float energy = clamp(length(aOffset) * 2.8, 0.0, 1.0);
 
     vBright = brightness;
     vAlpha = dotAlpha * mix(0.45, 1.0, e);
@@ -611,7 +612,7 @@ const haloVertexShader = /* glsl */ `
   void main() {
     vec4 mvPosition = modelViewMatrix * vec4(uRingPos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
-    gl_PointSize = 155.0 * uDpr * (0.75 + 0.25 * uOn) / max(-mvPosition.z, 0.1);
+    gl_PointSize = 180.0 * uDpr * (0.75 + 0.25 * uOn) / max(-mvPosition.z, 0.1);
   }
 `;
 
@@ -779,7 +780,7 @@ export default function LogoParticleIntro({
           camera.position.set(0, PIVOT_Y, dist);
           camera.lookAt(target);
           if (symbolMat) {
-            symbolMat.uniforms.uSize.value = 34 * nextDpr;
+            symbolMat.uniforms.uSize.value = DOT_SIZE * nextDpr;
           }
           if (haloMat) {
             haloMat.uniforms.uDpr.value = nextDpr;
@@ -802,7 +803,7 @@ export default function LogoParticleIntro({
         const symbolUniforms = {
           uTime: { value: 0 },
           uAssemble: { value: reducedMotion ? 1 : 0 },
-          uSize: { value: 34 * dpr },
+          uSize: { value: DOT_SIZE * dpr },
           uGlint: { value: -9 },
           uShine: { value: 99 },
           uHead: { value: new THREE.Vector2(0, 0) },

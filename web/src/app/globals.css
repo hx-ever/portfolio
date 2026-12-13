@@ -116,6 +116,9 @@ summary:focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
+}
+
+:focus-visible:not([data-glass-host]) {
   border-radius: 4px;
 }
 

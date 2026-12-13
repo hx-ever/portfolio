@@ -1,3 +1,4 @@
+import ButtonGlass from "@/components/ButtonGlass";
 import Link from "next/link";
 import styles from "./not-found.module.css";
 
@@ -16,7 +17,8 @@ export default function NotFound() {
       <p className={styles.support}>
         This page doesn&rsquo;t exist — or wandered off with the drone.
       </p>
-      <Link href="/" className={styles.home}>
+      <Link data-glass-host="" href="/" className={styles.home}>
+        <ButtonGlass />
         Back to the start →
       </Link>
     </main>

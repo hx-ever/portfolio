@@ -1,0 +1,36 @@
+.slider {
+  position: relative;
+  margin-top: 5px;
+  border-radius: 999px;
+}
+
+.slider:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.slider input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  accent-color: var(--signature);
+  touch-action: pan-y;
+  cursor: grab;
+}
+
+.slider input:active { cursor: grabbing; }
+
+.slider canvas {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+}
+
+.slider canvas[data-ready] + input { opacity: 0; }
+
+@media (forced-colors: active), (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .slider canvas { display: none; }
+  .slider canvas[data-ready] + input { opacity: 1; }
+}

@@ -5,13 +5,12 @@
   background: var(--bg);
 }
 
-/* Same warm surface as the contact dock. */
 .card {
   display: flex;
   align-items: center;
   gap: clamp(16px, 3vw, 28px);
   padding: 16px clamp(20px, 3vw, 30px);
-  border-radius: 999px;
+  border-radius: 20px;
   background: var(--reading);
   border: 1px solid var(--hairline);
   box-shadow: var(--shadow-small);

@@ -15,6 +15,8 @@ export type LandingMaskStatus = "active" | "dropping" | "dismissed";
 export interface LandingMaskContextValue {
   status: LandingMaskStatus;
   isVisible: boolean; // status === "active" || status === "dropping"
+  introComplete: boolean;
+  finishIntro: () => void;
   canLoadDesigns: boolean; // status !== "active"
   sharedNoteId: string | null;
   startDrop: () => void;
@@ -123,6 +125,8 @@ export function LandingMaskProvider({ children }: { children: React.ReactNode })
   const querySharedNoteId = useMemo(() => parseSharedNoteId(search), [search]);
   const sharedNoteId = pathSharedNoteId ?? querySharedNoteId;
   const isSharedRoute = pathSharedNoteId !== null || (pathname === "/" && querySharedNoteId !== null);
+  const [introComplete, setIntroComplete] = useState(false);
+  const finishIntro = useCallback(() => setIntroComplete(true), []);
   const [prevRoute, setPrevRoute] = useState({ pathname, search });
   const [status, setStatus] = useState<LandingMaskStatus>(() =>
     pathname === "/" || pathname === "/designs" || pathSharedNoteId !== null ? "active" : "dismissed",
@@ -151,12 +155,14 @@ export function LandingMaskProvider({ children }: { children: React.ReactNode })
     () => ({
       status,
       isVisible: status === "active" || status === "dropping",
+      introComplete: introComplete || status !== "active" || isSharedRoute,
+      finishIntro,
       canLoadDesigns: status !== "active",
       sharedNoteId,
       startDrop,
       finishDrop,
     }),
-    [status, sharedNoteId, startDrop, finishDrop],
+    [status, sharedNoteId, startDrop, finishDrop, introComplete, finishIntro, isSharedRoute],
   );
 
   return <LandingMaskContext.Provider value={value}>{children}</LandingMaskContext.Provider>;

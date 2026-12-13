@@ -211,6 +211,16 @@
     background-color 180ms var(--ease-settle);
 }
 
+/* The skip control appears before the WebGL glass engine starts. */
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  .controlBtn {
+    background: linear-gradient(155deg, #ffffffc9, #ffffff52);
+    backdrop-filter: blur(9px) saturate(140%);
+    border-color: #ffffffd9;
+    box-shadow: inset 0 1px 4px #203b7026, inset 0 -2px 3px #fff, var(--shadow-small);
+  }
+}
+
 .controlBtn:hover,
 .controlBtn:focus-visible {
   color: var(--fg);

@@ -1,5 +1,6 @@
 "use client";
 
+import ButtonGlass, { ComposerGlass } from "@/components/ButtonGlass";
 import {
   useCallback, useEffect, useLayoutEffect, useRef, useState,
   type FormEvent, type ReactNode, type RefObject,
@@ -1082,6 +1083,9 @@ export default function Guestbook({
   const showSignature = signatureOpen && ownMark !== null && (!ownMark.signature || signatureConfirmed);
   const signaturePreview = signatureConfirmed ? ownMark?.signature : signatureInput.trim();
   const shareCopied = Boolean(ownMark && copiedNoteId === ownMark.id);
+  const showSend = !showSignature && (hasText || submitting || sent);
+  const showShare = !showSend && ownMark !== null;
+  const actionApart = showSend ? !submitting && !sent : showShare && !shareCopied;
   const isSignatureInvalid = feedback?.kind === "validation" && feedback.target === "signature";
   const isMessageInvalid = feedback?.kind === "validation" && feedback.target !== "signature";
   const sendAriaLabel = activeOwnId
@@ -1118,12 +1122,14 @@ export default function Guestbook({
                 data-long-token={/[!-~]{48}/.test(note.message)}
               >
                 <Bubble
+                  data-glass-host={isOwn ? "" : undefined}
                   className={styles.bubble}
                   data-shared-highlight={isSharedHighlight ? "true" : undefined}
                   type={isOwn ? "button" : undefined}
                   aria-label={isOwn ? `Edit your note${note.signature ? ` (${note.signature})` : ""}: ${note.message}` : undefined}
                   onClick={isOwn ? () => selectOwnNote(note.message) : undefined}
                 >
+                  {isOwn && <ButtonGlass />}
                   {note.signature && (
                     <SignatureAvatar signature={note.signature} size={32} reveal={justSignedId === note.id} />
                   )}
@@ -1166,12 +1172,14 @@ export default function Guestbook({
                     return (
                       <li key={id}>
                         <Badge
+                          data-glass-host={signedOwnNote ? "" : undefined}
                           className={styles.avatarBadge}
                           type={signedOwnNote ? "button" : undefined}
                           aria-label={signedOwnNote ? `Edit your note signed ${signature}` : undefined}
                           data-shared-highlight={highlightedSharedId === id || undefined}
                           onClick={signedOwnNote ? () => selectOwnNote(signedOwnNote.message) : undefined}
                         >
+                          {signedOwnNote && <ButtonGlass />}
                           <SignatureAvatar signature={signature} size={32} reveal={justSignedId === id} />
                           {!signedOwnNote && <span className="sr-only">{signature}</span>}
                         </Badge>
@@ -1194,23 +1202,20 @@ export default function Guestbook({
           id="guestbook-feedback"
           role="status"
           aria-live="polite"
+          data-background-error={liveError && !feedback}
           data-error={feedback?.kind === "error" || feedback?.kind === "validation"}
           data-success={feedback?.kind === "success"}
           data-info={feedback?.kind === "info"}
         >
-          {feedback?.text ?? (liveError ? (
-            <button
-              type="button"
-              className={styles.retry}
-              tabIndex={revealed ? undefined : -1}
-              onClick={refresh}
-            >
-              Couldn’t load notes. Retry
-            </button>
-          ) : null)}
+          {feedback?.text ?? (liveError && (
+            <span className="sr-only">Couldn’t load notes. Retrying automatically.</span>
+          ))}
         </div>
         <form
           className={styles.form}
+          data-glass-host=""
+          data-apart={actionApart}
+          data-action={showSend || showShare}
           data-state={feedback?.kind ?? "idle"}
           aria-busy={submitting || signingSignature}
           onSubmit={(event) => {
@@ -1223,6 +1228,7 @@ export default function Guestbook({
           }}
           noValidate
         >
+          <ComposerGlass apart={actionApart} />
           {showSignature ? (
             <div
               key="signature"
@@ -1258,15 +1264,18 @@ export default function Guestbook({
                 }}
               />
               <button
+                data-glass-host=""
                 type="button"
                 className={styles.skipSignature}
                 disabled={signingSignature || signatureConfirmed}
                 aria-label="Skip signing"
                 onClick={skipSignature}
               >
+                <ButtonGlass />
                 <NoteGlyph size={18}><path d="m7 7 10 10M17 7 7 17" /></NoteGlyph>
               </button>
               <button
+                data-glass-host=""
                 ref={signButtonRef}
                 type="submit"
                 className={styles.signButton}
@@ -1275,6 +1284,7 @@ export default function Guestbook({
                 aria-disabled={signingSignature || signatureConfirmed}
                 aria-label={signatureConfirmed ? "Signature locked" : signingSignature ? "Locking signature" : "Sign"}
               >
+                <ButtonGlass tinted={!signingSignature && !signatureConfirmed} />
                 <NoteGlyph>
                   <g className={styles.actionStroke}><SealStroke /></g>
                   <g className={styles.signSpinner}>
@@ -1305,25 +1315,30 @@ export default function Guestbook({
                 tabIndex={revealed ? undefined : -1}
                 aria-describedby={feedback ? "guestbook-feedback" : undefined}
                 aria-invalid={isMessageInvalid}
-                placeholder={avatarsOnly ? "Leave a note…" : "Note…"}
+                placeholder="Leave a note…"
                 value={draft}
                 readOnly={submitting}
+                onFocus={() => { if (liveError) void refresh(); }}
                 onChange={(event) => {
                   setDraft(event.target.value);
                   if (sent) clearSent();
                   if (feedback) setFeedback(null);
                 }}
               />
+            </div>
+          )}
+          <span className={styles.actionSlot} data-glass-drop="">
+            {showSend ? (
               <button
+                key="send"
                 className={styles.send}
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || sent}
                 tabIndex={revealed ? undefined : -1}
                 aria-busy={submitting}
                 data-submitting={submitting}
-                data-ready={hasText && !submitting}
                 data-sent={sent && !submitting}
-                aria-label={sendAriaLabel}
+                aria-label={sent ? "Note updated" : sendAriaLabel}
               >
                 <span className={styles.sendIcons} aria-hidden="true">
                   <svg
@@ -1383,28 +1398,30 @@ export default function Guestbook({
                   </svg>
                 </span>
               </button>
-            </div>
-          )}
+            ) : showShare ? (
+              <button
+                type="button"
+                key="share"
+                className={styles.shareButton}
+                tabIndex={revealed ? undefined : -1}
+                data-copied={shareCopied}
+                aria-label={shareCopied ? "Share link copied" : "Share your note"}
+                onClick={() => void handleShareNote(ownMark)}
+              >
+                <NoteGlyph>
+                  <g className={styles.actionStroke}>
+                    <path d="M12 15V3m-4 4 4-4 4 4M7.5 10H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1.5" />
+                  </g>
+                  <ConfirmationStroke />
+                </NoteGlyph>
+              </button>
+            ) : null}
+          </span>
         </form>
         {ownMark && !ownMark.signature && !showSignature && (
-          <button type="button" className={styles.dockButton} aria-label="Sign your note" onClick={openSignature}>
+          <button data-glass-host="" type="button" className={styles.dockButton} aria-label="Sign your note" onClick={openSignature}>
+            <ButtonGlass />
             <NoteGlyph><SealStroke /></NoteGlyph>
-          </button>
-        )}
-        {ownMark && (
-          <button
-            type="button"
-            className={`${styles.dockButton} ${styles.shareButton}`}
-            data-copied={shareCopied}
-            aria-label={shareCopied ? "Share link copied" : "Share your note"}
-            onClick={() => void handleShareNote(ownMark)}
-          >
-            <NoteGlyph>
-              <g className={styles.actionStroke}>
-                <path d="M12 15V3m-4 4 4-4 4 4M7.5 10H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1.5" />
-              </g>
-              <ConfirmationStroke />
-            </NoteGlyph>
           </button>
         )}
       </div>

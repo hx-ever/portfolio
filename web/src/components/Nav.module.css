@@ -37,12 +37,6 @@
   box-shadow: var(--shadow);
 }
 
-/* "Thicker" glass while a link is hovered: deeper shadow + brighter
-   specular (the blur increase itself is local to the hover pill). */
-.nav[data-thick="true"] {
-  box-shadow: var(--shadow);
-}
-
 /* Specular highlight: an angled sheen plus a soft top-edge hotspot that
    slides a few px toward the cursor via --spec-shift. */
 .nav::before {
@@ -64,10 +58,6 @@
   transform: translateX(var(--spec-shift, 0px));
   opacity: 0.8;
   transition: transform 250ms ease-out, opacity 300ms ease;
-}
-
-.nav[data-thick="true"]::before {
-  opacity: 1;
 }
 
 .defs {
@@ -97,57 +87,34 @@
 
 .links a {
   position: relative;
-  z-index: 1; /* text sits on top of the glass pill */
+  z-index: 1;
   padding: 8px 14px;
   display: flex;
   align-items: center;
   min-height: 44px;
   border-radius: 999px;
-  color: var(--muted); /* solid color, full contrast */
+  color: var(--muted);
   transition: color 0.25s ease;
   white-space: nowrap;
 }
 
-.links a:hover {
+/* Prepaint the lens so crossing between links has no shader startup delay. */
+.links a > canvas {
+  opacity: 0;
+}
+
+.links a[aria-current="page"] {
   color: var(--signature);
 }
 
-.links a.active {
-  background: var(--signature);
-  color: var(--reading);
-}
+@media (hover: hover) and (pointer: fine) {
+  .links a:hover {
+    background: var(--mint-tint);
+  }
 
-/* Hover pill: one continuous glass shape that slides and resizes between
-   links. Its own stronger backdrop blur is the local "thicker material". */
-.pill {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  height: 38px;
-  margin-top: -19px;
-  border-radius: 999px;
-  background: var(--mint-tint);
-  border: 1px solid var(--hairline);
-  backdrop-filter: blur(14px);
-  opacity: 0;
-  scale: 0.85;
-  pointer-events: none;
-  transition:
-    transform 320ms var(--ease-glide),
-    width 320ms var(--ease-glide),
-    opacity 220ms ease,
-    scale 320ms var(--ease-spring);
-}
-
-.pill[data-visible="true"] {
-  opacity: 1;
-  scale: 1;
-}
-
-/* Appearing from hidden (or reduced motion): position/size snap into
-   place while opacity and scale still ease. */
-.pill.snap {
-  transition-property: opacity, scale;
+  .links a:hover > canvas {
+    opacity: 1;
+  }
 }
 
 /* Very narrow screens: tighten the link row so the last link ("Contact")
@@ -157,17 +124,20 @@
     padding: 0 12px;
   }
   .links {
-    gap: 2px;
+    gap: 6px;
     font-size: 13px;
   }
   .links a {
-    padding: 8px 9px;
+    padding: 8px;
   }
 }
 
 @media (max-width: 340px) {
+  .links {
+    gap: 4px;
+  }
   .links a {
-    padding-inline: 6px;
+    padding-inline: 5px;
   }
 }
 
@@ -180,8 +150,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nav::before,
-  .pill {
+  .nav::before {
     transition: none;
   }
 }
@@ -195,10 +164,5 @@
   }
   .nav::before {
     display: none;
-  }
-  .pill {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    background: var(--signature-tint);
   }
 }

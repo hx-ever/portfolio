@@ -41,7 +41,6 @@
   pointer-events: none;
 }
 
-.overlay[data-revealed="false"] .retry,
 .overlay[data-revealed="false"] .lane[data-own="true"] .bubble,
 .overlay[data-revealed="false"] .lane[data-own="true"] .bubble * {
   pointer-events: none;
@@ -200,26 +199,10 @@ button.avatarBadge { pointer-events: auto; }
 
 .dockButton:active { box-shadow: none; }
 
-.shareButton[data-copied="true"],
 .signButton[data-confirmed="true"] {
   border-color: var(--success);
   background: var(--success-surface);
   color: var(--success);
-}
-
-.shareButton[data-copied="true"]::after {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  border: 1px solid var(--success);
-  border-radius: inherit;
-  pointer-events: none;
-  animation: copyPulse 520ms var(--ease-glide) both;
-}
-
-@keyframes copyPulse {
-  from { opacity: .6; scale: 1; }
-  to { opacity: 0; scale: 1.28; }
 }
 
 .dock {
@@ -322,7 +305,12 @@ button.avatarBadge { pointer-events: auto; }
   display: flex;
   align-items: center;
   width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 4px 12px 4px 9px;
   gap: 6px;
+  border-radius: inherit;
+  transition: width 250ms var(--ease-glide), padding-right 200ms var(--ease-glide);
   animation: swapComposer 260ms var(--ease-glide) both;
 }
 
@@ -421,42 +409,40 @@ button.avatarBadge { pointer-events: auto; }
 }
 
 .form {
+  --field-height: 52px;
   flex: 1;
   min-width: 0;
+  height: var(--field-height);
   position: relative;
   isolation: isolate;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 4px 4px 6px;
-  border: 1px solid var(--control-line);
-  border-radius: 9999px;
-  background: var(--matte-grain) repeat, var(--glass);
-  backdrop-filter: blur(12px);
-  box-shadow: var(--shadow);
+  border-radius: 999px;
   pointer-events: auto;
-  transition:
-    opacity 540ms var(--ease-glide),
-    transform 540ms var(--ease-glide),
-    border-color 180ms var(--ease-settle);
+  transition: opacity 540ms var(--ease-glide), transform 540ms var(--ease-glide);
 }
 
-.form:hover {
-  border-color: var(--signature);
+/* The single action droplet uses one field height and a quarter-height gap. */
+.form[data-apart="true"] .composerFields {
+  width: calc(100% - var(--field-height) * 1.25);
 }
 
-.form:has(.input:focus-visible) {
+.form[data-action="true"][data-apart="false"] .composerFields {
+  padding-right: var(--field-height);
+}
+
+.form:not([data-glass-ready]) .composerFields,
+.form:not([data-glass-ready])[data-apart="true"] .actionSlot {
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  box-shadow: inset 0 0 0 1px var(--control-line), var(--shadow-small);
+}
+
+.composerFields:has(.input:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
-.form[data-state="error"],
-.form[data-state="validation"] {
-  border-color: var(--error);
-}
-
-.form[data-state="success"] {
-  border-color: var(--success);
+.form:is([data-state="error"], [data-state="validation"]) .composerFields {
+  outline: 2px solid var(--error);
 }
 
 .input {
@@ -485,83 +471,53 @@ button.avatarBadge { pointer-events: auto; }
   color: var(--error);
 }
 
-.send {
-  position: relative;
-  overflow: hidden;
-  flex: none;
-  width: 44px;
-  height: 44px;
+.actionSlot {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--field-height);
   border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--control-line);
-  background: var(--raised);
+  pointer-events: none;
+}
+
+.send,
+.shareButton {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
   color: var(--signature);
-  transition:
-    background-color 200ms var(--ease-settle),
-    border-color 200ms var(--ease-settle),
-    color 200ms var(--ease-settle),
-    transform 200ms var(--ease-spring);
+  pointer-events: auto;
+  animation: revealAction 260ms var(--ease-spring) both;
+  transition: translate 200ms var(--ease-glide);
 }
 
-.send:hover:not(:disabled) {
-  border-color: var(--signature);
-  background: var(--signature-tint);
+@keyframes revealAction {
+  from { opacity: 0; transform: translateX(-10px) scale(0.6); }
+  to { opacity: 1; transform: none; }
 }
 
-.send[data-ready="true"] {
-  border-color: var(--signature);
-  background: var(--signature);
-  color: var(--reading);
+.form[data-apart="false"] .actionSlot button {
+  translate: -3px;
 }
 
-.send[data-ready="true"]:hover:not(:disabled) {
-  border-color: var(--signature-deep);
-  background: var(--signature-deep);
-  transform: translateY(-1px) scale(1.02);
-}
-
-.send[data-ready="true"]:active:not(:disabled) {
-  transform: scale(0.98);
-}
-
-.send:focus-visible {
+.actionSlot button:focus-visible {
   border-radius: 50%;
   outline-offset: 2px;
 }
 
-.send:disabled {
-  cursor: wait;
-  border-color: var(--hairline);
-  background: var(--raised);
-  color: var(--dim);
-  transform: none;
+.actionSlot button:hover:not(:disabled) {
+  color: var(--signature-deep);
 }
 
-.send[data-submitting="true"]:disabled {
-  border-color: var(--signature);
-  color: var(--signature);
-}
+.send[data-submitting="true"] { cursor: wait; }
 
-.send[data-sent="true"],
-.send[data-sent="true"]:hover:not(:disabled) {
-  border-color: var(--success);
-  background: var(--success-surface);
+.actionSlot .shareButton[data-copied="true"],
+.actionSlot .shareButton[data-copied="true"]:hover,
+.send[data-sent="true"] {
   color: var(--success);
-  animation: sendConfirm 340ms var(--ease-spring) both;
-}
-
-@keyframes sendConfirm {
-  0% {
-    transform: scale(0.92);
-  }
-  55% {
-    transform: scale(1.05);
-  }
-  100% {
-    transform: scale(1);
-  }
+  cursor: default;
 }
 
 .sendIcons {
@@ -659,6 +615,7 @@ button.avatarBadge { pointer-events: auto; }
   color: var(--fg);
 }
 
+.feedback[data-background-error="true"],
 .feedback[data-success="true"] {
   /* The send button shows success without taking up wall space. Keep this
      live announcement available to assistive technology. */
@@ -668,22 +625,6 @@ button.avatarBadge { pointer-events: auto; }
   border: 0;
   overflow: hidden;
   clip-path: inset(50%);
-}
-
-.retry {
-  min-width: 44px;
-  min-height: 44px;
-  padding-inline: 6px;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
-  text-underline-offset: 3px;
-  pointer-events: auto;
-}
-
-.retry:hover {
-  color: var(--fg);
 }
 
 @media (max-width: 860px) {
@@ -758,7 +699,8 @@ button.avatarBadge { pointer-events: auto; }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .bubble,
-  .form {
+  .form:not([data-glass-ready]) .composerFields,
+  .form:not([data-glass-ready])[data-apart="true"] .actionSlot {
     backdrop-filter: none;
     background: var(--reading);
   }
@@ -783,16 +725,17 @@ button.avatarBadge { pointer-events: auto; }
 
   .send[data-submitting="true"] .spinnerIcon,
   .signButton[data-signing="true"] .signSpinner,
-  .shareButton[data-copied="true"]::after,
   .composerFields,
   :is(.shareButton[data-copied="true"], .signButton[data-confirmed="true"]) .confirmationStroke > * {
     animation: none;
     stroke-dashoffset: 0;
   }
 
-  .send[data-sent="true"],
-  .send[data-sent="true"]:hover:not(:disabled) {
+  .composerFields,
+  .send,
+  .shareButton {
     animation: none;
+    transition: none;
   }
 
   .sendIcon,

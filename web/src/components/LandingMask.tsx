@@ -1,5 +1,6 @@
 "use client";
 
+import ButtonGlass from "@/components/ButtonGlass";
 import {
   useCallback,
   useEffect,
@@ -78,6 +79,7 @@ function LandingMaskStage({
   startDrop: () => void;
   finishDrop: () => void;
 }) {
+  const { finishIntro } = useLandingMask();
   const stageRef = useRef<HTMLElement>(null);
   const introOverlayRef = useRef<HTMLDivElement>(null);
   const workButtonRef = useRef<HTMLButtonElement>(null);
@@ -135,7 +137,8 @@ function LandingMaskStage({
   const enterPhase = useCallback((next: LandingPhase) => {
     phaseRef.current = next;
     setPhase(next);
-  }, []);
+    if (next === "cta") finishIntro();
+  }, [finishIntro]);
 
   const triggerReveal = useCallback(() => {
     if (phaseRef.current !== "intro") return;
@@ -370,7 +373,8 @@ function LandingMaskStage({
 
       {showIntro && !isDropping && (
         <div className={styles.controls} data-landing-controls data-guestbook-obstacle>
-          <button type="button" className={styles.controlBtn} aria-label="Skip intro" onClick={handleSkipIntro}>
+          <button data-glass-host="" type="button" className={styles.controlBtn} aria-label="Skip intro" onClick={handleSkipIntro}>
+            <ButtonGlass />
             <svg
               width="22"
               height="22"
@@ -454,6 +458,7 @@ function LandingMaskStage({
       {/* The work entrance appears last in its reserved slot. */}
       <div className={styles.ctaAnchor} data-landing-cta data-guestbook-obstacle>
         <button
+          data-glass-host=""
           type="button"
           className={styles.viewWork}
           ref={workButtonRef}
@@ -463,6 +468,7 @@ function LandingMaskStage({
           tabIndex={ctaVisible && !isDropping ? 0 : -1}
           onClick={handleViewWork}
         >
+          <ButtonGlass tinted />
           <svg
             width="24"
             height="24"

@@ -2,6 +2,7 @@
 
 import { motion, useReducedMotion, useSpring, useTransform } from "framer-motion";
 import { useEffect } from "react";
+import { StaticGlass } from "./ButtonGlass";
 import { HERO_ACCENT } from "@/lib/sections";
 import { useLiveStats } from "@/lib/useLiveStats";
 import styles from "./LiveStatusWidget.module.css";
@@ -34,7 +35,8 @@ export default function LiveStatusWidget() {
       style={{ "--accent": HERO_ACCENT } as React.CSSProperties}
       aria-label="Live site activity"
     >
-      <div className={styles.card}>
+      <div className={styles.card} data-glass-host="">
+        <StaticGlass />
         {isError ? (
           <p className={styles.unavailable}>Analytics unavailable</p>
         ) : (

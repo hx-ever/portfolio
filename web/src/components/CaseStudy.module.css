@@ -153,6 +153,21 @@
   gap: 4px;
 }
 
+.sideToggle {
+  position: relative;
+  isolation: isolate;
+}
+
+.sideChip {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  transition: left 200ms ease, width 200ms ease;
+}
+
 .sideToggle button,
 .zoomControls button {
   display: grid;
@@ -169,6 +184,10 @@
   transition: color 200ms ease, background-color 200ms ease, border-color 200ms ease;
 }
 
+.sideToggle button {
+  position: relative;
+}
+
 .sideToggle button:hover,
 .zoomControls button:hover:not([aria-disabled="true"]) {
   background: var(--raised);
@@ -179,6 +198,12 @@
   color: var(--fg);
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, var(--reading));
+}
+
+.sideToggle .sideChip:not([hidden]) ~ button[aria-pressed="true"] {
+  background: var(--reading);
+  border-color: transparent;
+  transition: none;
 }
 
 .zoomControls button[aria-disabled="true"] {
@@ -426,8 +451,16 @@
   background: color-mix(in srgb, var(--accent) 8%, var(--reading));
 }
 
-.peekChevron { transition: rotate 220ms var(--ease-glide); }
-.peek[open] .peekChevron { rotate: 180deg; }
+.peekChevron path {
+  transform-box: view-box;
+  vector-effect: non-scaling-stroke;
+  transform-origin: 6px 6px;
+  transform: matrix(1, 0, 0, 1, 0, 0);
+  transition: transform 160ms cubic-bezier(.45, 0, .55, 1);
+}
+
+.peek[open] .peekChevron path:first-child { transform: matrix(1, -2, 0, 1, 0, -3); }
+.peek[open] .peekChevron path:last-child { transform: matrix(1, 2, 0, 1, 0, -3); }
 
 .peek pre {
   color-scheme: dark;
@@ -455,7 +488,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .repoLink:is(:hover, :focus-visible) .repoArrow { translate: none; }
-  .peekChevron { transition: none; }
+  .peekChevron path,
+  .sideChip,
+  .sideToggle button { transition: none; }
 }
 
 @media (max-width: 640px) {

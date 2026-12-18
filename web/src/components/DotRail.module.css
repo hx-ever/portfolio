@@ -58,18 +58,24 @@
   content: "";
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: 999px;
   background: var(--dim);
   transition:
-    height 0.3s ease,
-    background 0.3s ease,
-    box-shadow 0.3s ease;
+    height 160ms cubic-bezier(.22, 1, .36, 1),
+    background-color 160ms ease;
 }
 
 .dot[data-active="true"]::before {
   height: 22px;
-  border-radius: 999px;
   background: var(--dot-color, var(--signature));
+  transition-duration: 220ms, 160ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot::before,
+  .dot[data-active="true"]::before {
+    transition: none;
+  }
 }
 
 @media (max-width: 880px), (hover: none), (pointer: coarse) {

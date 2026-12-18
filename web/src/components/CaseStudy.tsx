@@ -4,6 +4,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentType,
@@ -15,6 +16,7 @@ import Image from "next/image";
 import type { ShowcaseSection } from "@/lib/sections";
 import ctaStyles from "./Showcase.module.css";
 import styles from "./CaseStudy.module.css";
+import { bracketPath, channel, sideHighlight, zoomProgress } from "./pcbMotion";
 
 // ---------------------------------------------------------------------------
 // Case-study registry. A section opts in with `caseStudy: true` in
@@ -624,7 +626,8 @@ function CaseStudyModal({
                         <svg className={styles.peekChevron} width="12" height="12" viewBox="0 0 12 12"
                           fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
                           strokeLinejoin="round" aria-hidden="true">
-                          <path d="m3 4.5 3 3 3-3" />
+                          <path d="M3 4.5L6 7.5" />
+                          <path d="M6 7.5L9 4.5" />
                         </svg>
                       </summary>
                       <pre>
@@ -662,6 +665,8 @@ function CaseStudyModal({
   );
 }
 
+const INITIAL_BRACKET_PATH = bracketPath(0);
+
 /**
  * Top/bottom board viewer over the KiCad layout exports (kicad-cli, editor
  * theme — red front copper, blue back copper; the bottom side is mirrored as
@@ -681,6 +686,11 @@ function PcbViewer({
   const instructionsId = useId();
   const frameRef = useRef<HTMLDivElement | null>(null);
   const innerRef = useRef<HTMLDivElement | null>(null);
+  const sideGroupRef = useRef<HTMLDivElement | null>(null);
+  const sideChipRef = useRef<HTMLSpanElement | null>(null);
+  const sideHighlightRef = useRef<ReturnType<typeof sideHighlight> | null>(null);
+  const bracketPathRef = useRef<SVGPathElement | null>(null);
+  const bracketChannelRef = useRef<ReturnType<typeof channel> | null>(null);
   const view = useRef({ s: 1, x: 0, y: 0 });
   const drag = useRef<{ x: number; y: number; pointerId: number } | null>(null);
 
@@ -702,9 +712,10 @@ function PcbViewer({
     view.current = { s: 1, x: 0, y: 0 };
     setScale(1);
     apply();
+    bracketChannelRef.current?.to(0, 200);
   };
 
-  const zoomTo = (requested: number, cx = 0, cy = 0) => {
+  const zoomTo = (requested: number, cx = 0, cy = 0, durationMs = 200) => {
     const v = view.current;
     const next = Math.min(6, Math.max(1, requested));
     if (next === v.s) return;
@@ -715,6 +726,7 @@ function PcbViewer({
     setScale(next);
     clampPan();
     apply();
+    bracketChannelRef.current?.to(zoomProgress(next, 6), durationMs);
   };
 
   const onWheel = useEffectEvent((e: WheelEvent) => {
@@ -727,6 +739,7 @@ function PcbViewer({
       view.current.s * Math.exp(-delta * 0.0016),
       e.clientX - rect.left - rect.width / 2,
       e.clientY - rect.top - rect.height / 2,
+      0,
     );
   });
 
@@ -745,6 +758,34 @@ function PcbViewer({
       frame.removeEventListener("wheel", handleWheel);
     };
   }, []);
+
+  useEffect(() => {
+    const bracketChannel = channel(
+      zoomProgress(view.current.s, 6),
+      (p) => bracketPathRef.current?.setAttribute("d", bracketPath(p)),
+    );
+    bracketChannelRef.current = bracketChannel;
+    return () => {
+      bracketChannel.dispose();
+      bracketChannelRef.current = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const group = sideGroupRef.current;
+    const chip = sideChipRef.current;
+    if (!group || !chip) return;
+    const highlight = sideHighlight(group, chip);
+    sideHighlightRef.current = highlight;
+    return () => {
+      highlight.dispose();
+      sideHighlightRef.current = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    sideHighlightRef.current?.update();
+  }, [side]);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!e.isPrimary || e.button !== 0 || view.current.s <= 1) return;
@@ -786,7 +827,8 @@ function PcbViewer({
   return (
     <div>
       <div className={styles.viewerBar}>
-        <div className={styles.sideToggle} role="group" aria-label="Board side">
+        <div ref={sideGroupRef} className={styles.sideToggle} role="group" aria-label="Board side">
+          <span ref={sideChipRef} className={styles.sideChip} hidden aria-hidden="true" />
           {pcb.sides.map((s) => (
             <button
               key={s.id}
@@ -807,7 +849,7 @@ function PcbViewer({
           <button type="button" aria-label="Reset zoom" aria-disabled={scale === 1} onClick={reset}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" />
+              <path ref={bracketPathRef} d={INITIAL_BRACKET_PATH} />
               <circle cx="12" cy="12" r="2.5" />
             </svg>
           </button>

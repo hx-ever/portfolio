@@ -18,7 +18,7 @@ import Guestbook from "./Guestbook";
 import { useLandingMask, type LandingMaskStatus } from "./LandingMaskContext";
 import LogoParticleIntro from "./three/LogoParticleIntro";
 import ModelCanvas, { supportsWebGL } from "./three/ModelCanvas";
-import type { CharacterPlacement } from "./three/HeroCharacter";
+import type { CharacterPlacement, CharacterSalute } from "./three/HeroCharacter";
 import styles from "./LandingMask.module.css";
 
 const loadHeroCharacter = () => import("./three/HeroCharacter");
@@ -43,8 +43,11 @@ function subscribeToPhoneCover(onChange: () => void) {
   return () => query.removeEventListener("change", onChange);
 }
 
-const isPhoneCover = () => window.matchMedia(PHONE_COVER_QUERY).matches;
-const serverPhoneCover = () => false;
+type LayoutMode = "pending" | "phone" | "desktop";
+
+const getLayoutMode = (): LayoutMode =>
+  window.matchMedia(PHONE_COVER_QUERY).matches ? "phone" : "desktop";
+const getServerLayoutMode = (): LayoutMode => "pending";
 
 type LandingPhase = "intro" | "revealing" | "stage" | "cta";
 
@@ -91,18 +94,25 @@ function LandingMaskStage({
   const introStartedAtRef = useRef<number>(0);
   const dropFinishedRef = useRef(false);
 
-  const phoneCover = useSyncExternalStore(subscribeToPhoneCover, isPhoneCover, serverPhoneCover);
+  const layoutMode = useSyncExternalStore(subscribeToPhoneCover, getLayoutMode, getServerLayoutMode);
+  const phoneCover = layoutMode === "phone";
+  const nonPhoneWall = layoutMode === "desktop";
+  const layoutReady = layoutMode !== "pending";
   const skipIntro = Boolean(sharedNoteId);
   const [phase, setPhase] = useState<LandingPhase>(() => (skipIntro ? "cta" : "intro"));
   const [canMountModel, setCanMountModel] = useState<boolean | null>(null);
   const [placement, setPlacement] = useState<CharacterPlacement | null>(null);
+  const saluteRef = useRef<CharacterSalute | null>(null);
+  const handleNoteSalute = useCallback((salute: CharacterSalute) => {
+    saluteRef.current = salute;
+  }, []);
 
   const phaseRef = useRef<LandingPhase>(phase);
   const showIntro = phase === "intro";
   const isRevealing = phase === "revealing";
   const showIntroOverlay = showIntro || isRevealing;
-  const stageVisible = phase !== "intro";
-  const ctaVisible = phase === "cta";
+  const stageVisible = layoutReady && phase !== "intro";
+  const ctaVisible = layoutReady && phase === "cta";
   const isDropping = status === "dropping";
 
   const clearSafetyTimers = useCallback(() => {
@@ -165,7 +175,7 @@ function LandingMaskStage({
 
   // Defer ModelCanvas WebGL init until after the intro overlay finishes fading and unmounts.
   useEffect(() => {
-    if (showIntro || isRevealing) return;
+    if (!layoutReady || showIntro || isRevealing) return;
     const frame = requestAnimationFrame(() => {
       if (!supportsWebGL()) {
         setCanMountModel(false);
@@ -174,7 +184,7 @@ function LandingMaskStage({
       setCanMountModel(true);
     });
     return () => cancelAnimationFrame(frame);
-  }, [showIntro, isRevealing]);
+  }, [layoutReady, showIntro, isRevealing]);
 
   // Ensure "revealing" resolves after the 900ms opacity transition even if transitionend is skipped.
   useEffect(() => {
@@ -283,7 +293,7 @@ function LandingMaskStage({
 
   const mascotReady = placement !== null;
   useEffect(() => {
-    if (phase !== "stage") return;
+    if (!layoutReady || phase !== "stage") return;
     // Give the figure and notes a beat before the CTA. A slow or unavailable
     // renderer must still leave visitors a way into the portfolio.
     const delay = usesPhoneCover(stageRef.current) ? 240 : canMountModel !== false && !mascotReady ? 1800 : 520;
@@ -291,7 +301,7 @@ function LandingMaskStage({
       enterPhase("cta");
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [phase, canMountModel, mascotReady, enterPhase]);
+  }, [layoutReady, phase, canMountModel, mascotReady, enterPhase]);
 
   // Ensure mask drop always resolves cleanly even if transitionend is skipped.
   const completeDrop = useCallback(() => {
@@ -356,6 +366,7 @@ function LandingMaskStage({
       data-phase={phase}
       data-stage={stageVisible}
       data-dropping={isDropping}
+      data-wall-mode={nonPhoneWall ? "adaptive" : phoneCover ? "phone" : undefined}
       onTransitionEnd={handleMaskTransitionEnd}
     >
       <h1 className="sr-only">{`${LINE_0} ${LINE_1} ${LINE_2}.`}</h1>
@@ -421,12 +432,29 @@ function LandingMaskStage({
           revealed={stageVisible}
           sharedNoteId={sharedNoteId}
           avatarsOnly={phoneCover}
+          adaptiveWall={nonPhoneWall}
+          onNoteSalute={handleNoteSalute}
         />
         <div
           className={styles.characterLayer}
           data-revealed={stageVisible && (mascotReady || canMountModel === false)}
           aria-hidden="true"
         >
+          {nonPhoneWall && stageVisible && characterBounds && (
+            <div
+              className={styles.characterShadow}
+              style={{
+                left: `${Math.round(characterBounds.x + characterBounds.width * 0.02)}px`,
+                top: `${Math.round(
+                  characterBounds.y +
+                    characterBounds.height -
+                    Math.max(14, Math.round(characterBounds.height * 0.036)),
+                )}px`,
+                width: `${Math.round(characterBounds.width * 0.96)}px`,
+                height: `${Math.max(14, Math.round(characterBounds.height * 0.055))}px`,
+              }}
+            />
+          )}
           {canMountModel === false && (
             <Image
               src="/hxever-still.webp"
@@ -444,6 +472,8 @@ function LandingMaskStage({
               modelProps={{
                 stageRef,
                 ctaVisible: ctaVisible && !isDropping,
+                nonPhoneFocus: nonPhoneWall,
+                saluteRef,
                 onPlacementChange: updatePlacement,
                 onUnavailable: clearPlacement,
               }}

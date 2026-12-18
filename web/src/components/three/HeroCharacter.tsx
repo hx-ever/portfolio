@@ -25,10 +25,13 @@ const REST_ARMS: Record<string, [number, number, number, number]> = {
 };
 
 export type CharacterPlacement = { bounds: SceneRect; settled: boolean };
+export type CharacterSalute = { start: number; side: number; pitch: number };
 
 type HeroCharacterProps = {
   stageRef: RefObject<HTMLElement | null>;
   ctaVisible?: boolean;
+  nonPhoneFocus?: boolean;
+  saluteRef?: RefObject<CharacterSalute | null>;
   onPlacementChange?: (placement: CharacterPlacement) => void;
   onUnavailable?: () => void;
 };
@@ -42,6 +45,8 @@ let cachedFit: { scale: number; center: THREE.Vector3 } | null = null;
 export default function HeroCharacter({
   stageRef,
   ctaVisible = false,
+  nonPhoneFocus = false,
+  saluteRef,
   onPlacementChange,
   onUnavailable,
 }: HeroCharacterProps) {
@@ -97,7 +102,10 @@ export default function HeroCharacter({
       if (element) observer.observe(element);
     }
     const mutationObserver = new MutationObserver(markDirty);
-    mutationObserver.observe(stage, { attributes: true, attributeFilter: ["data-guestbook-compact-long"] });
+    mutationObserver.observe(stage, {
+      attributes: true,
+      attributeFilter: ["data-guestbook-compact-long", "data-wall-mode", "data-phase"],
+    });
     if (feedback) {
       mutationObserver.observe(feedback, {
         childList: true,
@@ -168,8 +176,13 @@ export default function HeroCharacter({
   useFrame((state, delta) => {
     const g = root.current;
     if (!g || !ready.current) return;
+    const isReduced = reducedMotionRef.current;
     const dt = Math.min(delta, 0.05); // guard against a large first-frame stall
-    mixer.update(dt);
+    if (nonPhoneFocus && isReduced) {
+      if (!hasPositioned.current) mixer.setTime(0.36);
+    } else {
+      mixer.update(dt);
+    }
 
     const stage = stageRef.current;
     const measured = obstacles.current;
@@ -204,7 +217,6 @@ export default function HeroCharacter({
     }
 
     const t = state.clock.elapsedTime;
-    const isReduced = reducedMotionRef.current;
     const isCtaActive = ctaVisibleRef.current || stage.dataset.phase === "cta";
     const ctaLift = isCtaActive && !isReduced ? Math.min(0.04, frame.scale * 0.055) : 0;
     const ctaBreath = isCtaActive && !isReduced ? Math.sin(t * 1.45) * 0.008 : 0;
@@ -224,13 +236,35 @@ export default function HeroCharacter({
       g.position.y = THREE.MathUtils.damp(g.position.y, targetY, dampRate, dt);
       g.position.z = THREE.MathUtils.damp(g.position.z, frame.position.z, dampRate, dt);
     }
+    if (nonPhoneFocus) {
+      const beat = saluteRef?.current ?? null;
+      if (beat && !isReduced) {
+        const elapsed = performance.now() - beat.start;
+        const u = Math.min(1, Math.max(0, elapsed / 1220));
+        const turn = Math.sin(Math.PI * u) ** 2;
+        g.rotation.y = turn * beat.side * 0.153;
+        g.rotation.x = turn * beat.pitch * 0.05;
+        if (elapsed >= 1220 && saluteRef) {
+          saluteRef.current = null;
+        }
+      } else {
+        g.rotation.y = 0;
+        g.rotation.x = 0;
+        if (beat && isReduced && saluteRef) {
+          saluteRef.current = null;
+        }
+      }
+    } else if (g.rotation.x !== 0 || g.rotation.y !== 0) {
+      g.rotation.set(0, 0, 0);
+    }
     g.visible = true;
 
     // Ease the raised arms in the authored clip toward the relaxed A-pose.
     armTargets.forEach(({ bone, target }, i) => {
-      sway.setFromAxisAngle(swayAxis, Math.sin(t * 0.8 + i) * 0.025);
+      const swayAngle = nonPhoneFocus && isReduced ? 0 : Math.sin(t * 0.8 + i) * 0.025;
+      sway.setFromAxisAngle(swayAxis, swayAngle);
       tmpQ.copy(target).multiply(sway);
-      bone.quaternion.slerp(tmpQ, 0.2);
+      bone.quaternion.slerp(tmpQ, nonPhoneFocus && isReduced ? 1 : 0.2);
     });
 
     if (!onPlacementChange || !resized) return;
@@ -244,9 +278,20 @@ export default function HeroCharacter({
 
   return (
     <>
-      <SceneLights accent={ACCENT} accentIntensity={1.1} />
-      {/* Neutral front fill keeps the jacket color readable under the blue rim light. */}
-      <directionalLight position={[0, 1, 7]} intensity={0.9} color="#ffffff" />
+      {nonPhoneFocus ? (
+        <>
+          <hemisphereLight args={["#f8fbff", "#e5e7ff", 0.65]} />
+          <directionalLight color="#fff0da" position={[-3, 4, 5]} intensity={1.58} />
+          <directionalLight color="#dfefff" position={[4, 1, 3]} intensity={0.67} />
+          <directionalLight color="#c4ecff" position={[2.8, 3.1, -3.8]} intensity={1.94} />
+        </>
+      ) : (
+        <>
+          <SceneLights accent={ACCENT} accentIntensity={1.1} />
+          {/* Neutral front fill keeps the jacket color readable under the blue rim light. */}
+          <directionalLight position={[0, 1, 7]} intensity={0.9} color="#ffffff" />
+        </>
+      )}
       <group ref={root} visible={false}>
         <primitive
           object={scene}

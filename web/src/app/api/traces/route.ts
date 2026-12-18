@@ -80,7 +80,7 @@ export async function GET(request: Request) {
         ? trimmedNote
         : null;
 
-    const { marks, ownMarkId, sharedMark, signatureSummary } = await readTraces({
+    const { marks, ownMarkId, ownMark, sharedMark, signatureSummary } = await readTraces({
       limit,
       cookieDeviceId,
       headerKeyHash,
@@ -94,6 +94,7 @@ export async function GET(request: Request) {
         {
           marks,
           ownMarkId,
+          ownMark,
           challenge,
           signatureSummary,
           sharedMark,
@@ -103,7 +104,7 @@ export async function GET(request: Request) {
       );
     }
 
-    return jsonNoStore({ marks, ownMarkId, challenge, signatureSummary }, 200);
+    return jsonNoStore({ marks, ownMarkId, ownMark, challenge, signatureSummary }, 200);
   } catch {
     return errorResponse("Trace storage is temporarily unavailable.", 503);
   }

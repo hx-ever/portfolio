@@ -46,6 +46,145 @@ function projectMascotBounds(
   };
 }
 
+function fitAdaptiveHeroFrame(
+  camera: THREE.Camera,
+  stage: HTMLElement,
+  stageBox: DOMRect,
+  size: { width: number; height: number },
+  stacked: boolean,
+  copy: Element | null,
+  dock: Element | null,
+  controls?: Element | null,
+  cta?: Element | null,
+  feedback?: Element | null,
+) {
+  const viewport: SceneRect = { x: 0, y: 0, width: size.width, height: size.height };
+  const wide = size.width > 860 && !stacked;
+  const copyBox = copy?.getBoundingClientRect();
+  const resolvedControls = controls ?? stage.querySelector("[data-landing-controls]");
+  const resolvedCta = cta ?? stage.querySelector("[data-landing-cta]");
+  const resolvedDock = dock ?? stage.querySelector("[data-landing-dock], [data-hero-dock]");
+  const resolvedFeedback = feedback ?? stage.querySelector('#guestbook-feedback, [role="status"]');
+
+  const controlsBox = resolvedControls?.getBoundingClientRect();
+  const controlsBottom =
+    controlsBox && controlsBox.width > 0 && controlsBox.height > 0
+      ? controlsBox.bottom - stageBox.top
+      : 0;
+  const dockBox = resolvedDock?.getBoundingClientRect();
+  const dockTop =
+    dockBox && dockBox.width > 0 && dockBox.height > 0
+      ? dockBox.top - stageBox.top
+      : stageBox.height - 156;
+  const ctaHidden = resolvedCta ? getComputedStyle(resolvedCta).visibility === "hidden" : false;
+  const ctaBox = ctaHidden ? undefined : resolvedCta?.getBoundingClientRect();
+  const ctaTop =
+    ctaBox && ctaBox.width > 0 && ctaBox.height > 0
+      ? ctaBox.top - stageBox.top
+      : stageBox.height;
+  const feedbackBox = resolvedFeedback?.getBoundingClientRect();
+  const feedbackTop =
+    feedbackBox && feedbackBox.width > 0 && feedbackBox.height > 0
+      ? feedbackBox.top - stageBox.top
+      : stageBox.height;
+
+  const top = Math.max(
+    controlsBottom > 0 ? controlsBottom + 12 : 0,
+    wide ? 22 : SAFE_BOUNDS.navMarginPx,
+    !wide && copyBox && copyBox.width > 0 && copyBox.height > 0
+      ? copyBox.bottom - stageBox.top + 10
+      : 0,
+  );
+  const bottom = Math.min(
+    ctaTop - 16,
+    feedbackTop - 10,
+    dockTop - 16,
+    stageBox.height - SAFE_BOUNDS.bottomMarginPx,
+  );
+  const sideMargin = Math.max(12, Math.round(size.width * 0.14));
+  const left = wide
+    ? (copyBox && copyBox.width > 0
+        ? Math.max(22, copyBox.right - stageBox.left + 16)
+        : Math.round(size.width * 0.45))
+    : sideMargin;
+  const right = wide ? size.width - 22 : size.width - sideMargin;
+  if (bottom - top < 2 * PADDING || right - left < 2 * PADDING) return null;
+
+  camera.updateMatrixWorld();
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const worldAt = (x: number, y: number) => {
+    ndc.set(2 * (x - viewport.x) / viewport.width - 1, 1 - 2 * (y - viewport.y) / viewport.height);
+    raycaster.setFromCamera(ndc, camera);
+    return raycaster.ray.intersectPlane(stagePlane, new THREE.Vector3());
+  };
+
+  const desiredCenterX = wide ? size.width * 0.625 : size.width * 0.5;
+  const desiredCenterY = wide ? size.height * 0.46 : (top + bottom) / 2;
+  const targetPxHeight = wide
+    ? Math.min(size.height * 0.62, size.width * 0.42, 740)
+    : size.height <= 660 && size.width <= 860
+      ? Math.min(size.height * 0.35, size.width * 0.62, 380)
+      : Math.min(size.height * 0.39, size.width * 0.62, 380);
+
+  const probeCenter = worldAt(desiredCenterX, desiredCenterY);
+  if (!probeCenter) return null;
+
+  const verticalCenter = (TOP + BOTTOM) / 2;
+  const unitProbePos = probeCenter.clone();
+  unitProbePos.y -= verticalCenter;
+  const unitBounds = projectMascotBounds(camera, viewport, unitProbePos, 1, IDLE_EXTENTS);
+  const unitW = Math.max(1, unitBounds.width - 2 * PADDING);
+  const unitH = Math.max(1, unitBounds.height - 2 * PADDING);
+  const targetScale = Math.min(0.95, targetPxHeight / unitH);
+
+  const halfW = (unitW * targetScale) / 2 + PADDING;
+  const halfH = (unitH * targetScale) / 2 + PADDING;
+  const centerX =
+    right - left >= 2 * halfW
+      ? Math.min(right - halfW, Math.max(left + halfW, desiredCenterX))
+      : (left + right) / 2;
+  const centerY =
+    bottom - top >= 2 * halfH
+      ? Math.min(bottom - halfH, Math.max(top + halfH, desiredCenterY))
+      : (top + bottom) / 2;
+
+  const center = worldAt(centerX, centerY);
+  if (!center) return null;
+
+  const position = center.clone();
+  const fits = (scale: number) => {
+    position.y = center.y - verticalCenter * scale;
+    const b = projectMascotBounds(camera, viewport, position, scale, IDLE_EXTENTS);
+    return b.x >= left && b.x + b.width <= right && b.y >= top && b.y + b.height <= bottom;
+  };
+
+  let chosenScale = 0;
+  if (fits(targetScale)) {
+    chosenScale = targetScale;
+  } else {
+    let low = 0;
+    let high = targetScale;
+    for (let step = 0; step < 12; step++) {
+      const mid = (low + high) / 2;
+      if (fits(mid)) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    chosenScale = low;
+  }
+  if (chosenScale === 0) return null;
+
+  position.y = center.y - verticalCenter * chosenScale;
+  return {
+    position,
+    scale: chosenScale,
+    bounds: projectMascotBounds(camera, viewport, position, chosenScale, IDLE_EXTENTS),
+  };
+}
+
 export function fitHeroFrame(
   camera: THREE.Camera,
   stage: HTMLElement,
@@ -66,6 +205,9 @@ export function fitHeroFrame(
   const style = getComputedStyle(stage);
   const stacked = style.getPropertyValue("--hero-stacked").trim() === "1";
   const phoneCover = style.getPropertyValue("--cover-phone").trim() === "1";
+  if (stage.dataset.wallMode === "adaptive" && !phoneCover) {
+    return fitAdaptiveHeroFrame(camera, stage, stageBox, size, stacked, copy, dock, controls, cta, feedback);
+  }
   const artBox = phoneCover ? stage.querySelector("[data-cover-art]")?.getBoundingClientRect() : null;
   const compactLong = stage.dataset.guestbookCompactLong === "true" && stageBox.width <= 520 && stageBox.height > stageBox.width;
   const copyBox = copy?.getBoundingClientRect();

@@ -174,7 +174,7 @@ if includeSignatures then
     end
     offset = offset + #entries / 2
     redis.call("SET", KEYS[7], offset)
-    if offset < total then return {"", {}, "", "", -1, {}} end
+    if offset < total then return {"", "", {}, "", "", -1, {}} end
   end
 
   signedTotal = redis.call("ZCARD", KEYS[6])
@@ -188,16 +188,25 @@ if includeSignatures then
 end
 
 local ownMarkId = false
+local ownRaw = false
 if deviceId ~= "" then
   local byDev = redis.call("HGET", KEYS[3], deviceId)
-  if byDev and redis.call("HEXISTS", KEYS[2], byDev) == 1 then
-    ownMarkId = byDev
+  if byDev then
+    local raw = redis.call("HGET", KEYS[2], byDev)
+    if raw then
+      ownMarkId = byDev
+      ownRaw = raw
+    end
   end
 end
 if not ownMarkId and keyHash ~= "" then
   local byKey = redis.call("HGET", KEYS[4], keyHash)
-  if byKey and redis.call("HEXISTS", KEYS[2], byKey) == 1 then
-    ownMarkId = byKey
+  if byKey then
+    local raw = redis.call("HGET", KEYS[2], byKey)
+    if raw then
+      ownMarkId = byKey
+      ownRaw = raw
+    end
   end
 end
 
@@ -221,74 +230,33 @@ if sharedRef ~= "" then
   end
 end
 
-local ids = redis.call("ZREVRANGE", KEYS[1], 0, limit - 1)
 local rows = {}
-local ownIncluded = false
-local sharedIncluded = false
-for i = 1, #ids do
-  local id = ids[i]
-  local raw = redis.call("HGET", KEYS[2], id)
-  if raw then
-    rows[#rows + 1] = {id, raw}
-    if ownMarkId and id == ownMarkId then
-      ownIncluded = true
+if limit > 0 then
+  local cursor = 0
+  local total = redis.call("ZCARD", KEYS[1])
+  while #rows < limit and cursor < total do
+    local need = limit - #rows
+    local ids = redis.call("ZREVRANGE", KEYS[1], cursor, cursor + need - 1)
+    if #ids == 0 then
+      break
     end
-    if sharedMarkId and id == sharedMarkId then
-      sharedIncluded = true
+    cursor = cursor + #ids
+    for i = 1, #ids do
+      local id = ids[i]
+      local raw = redis.call("HGET", KEYS[2], id)
+      if raw then
+        rows[#rows + 1] = {id, raw}
+      end
     end
   end
 end
 
-if ownMarkId and not ownIncluded and limit > 0 then
-  local ownRaw = redis.call("HGET", KEYS[2], ownMarkId)
-  if ownRaw then
-    if #rows < limit then
-      rows[#rows + 1] = {ownMarkId, ownRaw}
-    else
-      local replaced = false
-      for i = #rows, 1, -1 do
-        if not sharedMarkId or rows[i][1] ~= sharedMarkId then
-          rows[i] = {ownMarkId, ownRaw}
-          replaced = true
-          break
-        end
-      end
-      if not replaced then
-        rows[#rows] = {ownMarkId, ownRaw}
-        if sharedMarkId then
-          sharedIncluded = false
-        end
-      end
-    end
-    if sharedMarkId and ownMarkId == sharedMarkId then
-      sharedIncluded = true
-    end
-  end
-end
-
-if sharedRaw and sharedMarkId and not sharedIncluded and limit > 0 then
-  if #rows < limit then
-    rows[#rows + 1] = {sharedMarkId, sharedRaw}
-  else
-    local replaced = false
-    for i = #rows, 1, -1 do
-      if not ownMarkId or rows[i][1] ~= ownMarkId then
-        rows[i] = {sharedMarkId, sharedRaw}
-        replaced = true
-        break
-      end
-    end
-    if not replaced then
-      rows[#rows] = {sharedMarkId, sharedRaw}
-    end
-  end
-end
-
-return {ownMarkId or "", rows, sharedMarkId or "", sharedRaw or "", signedTotal, signedRows}
+return {ownMarkId or "", ownRaw or "", rows, sharedMarkId or "", sharedRaw or "", signedTotal, signedRows}
 `;
 
 type ReadScriptResult = [
   ownMarkId: string,
+  ownRaw: unknown,
   rows: Array<[id: string, raw: unknown]>,
   sharedMarkId: string,
   sharedRaw: unknown,
@@ -305,6 +273,7 @@ export async function readTraces(params: {
 }): Promise<{
   marks: TraceMark[];
   ownMarkId: string | null;
+  ownMark: TraceMark | null;
   sharedMark: TraceMark | null;
   signatureSummary?: TraceSignatureSummary;
 }> {
@@ -325,8 +294,8 @@ export async function readTraces(params: {
     ],
   );
   let result = await read();
-  while (result[4] === -1) result = await read();
-  const [ownMarkIdRaw, rows, resolvedSharedIdRaw, sharedRaw, signedTotal, signedRows] = result;
+  while (result[5] === -1) result = await read();
+  const [ownMarkIdRaw, ownRaw, rows, resolvedSharedIdRaw, sharedRaw, signedTotal, signedRows] = result;
 
   const slugCache = new Map<string, string>();
   async function resolveSlug(id: string, record: StoredTraceRecord): Promise<string> {
@@ -351,6 +320,17 @@ export async function readTraces(params: {
     ),
   );
 
+  const ownMarkId = ownMarkIdRaw ? String(ownMarkIdRaw) : null;
+  let ownMark: TraceMark | null = null;
+  if (ownMarkId && ownRaw) {
+    const ownRecord = parseStoredRecord(ownRaw);
+    ownMark = toPublicMark(
+      ownMarkId,
+      ownRecord,
+      await resolveSlug(ownMarkId, ownRecord),
+    );
+  }
+
   const resolvedSharedId = resolvedSharedIdRaw ? String(resolvedSharedIdRaw) : "";
   let sharedMark: TraceMark | null = null;
   if (resolvedSharedId && sharedRaw) {
@@ -364,7 +344,8 @@ export async function readTraces(params: {
 
   return {
     marks,
-    ownMarkId: ownMarkIdRaw ? String(ownMarkIdRaw) : null,
+    ownMarkId,
+    ownMark,
     sharedMark,
     signatureSummary: params.includeSignatures ? {
       total: signedTotal,

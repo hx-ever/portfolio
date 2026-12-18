@@ -710,3 +710,202 @@
     transform: none;
   }
 }
+
+/* ── Non-phone adaptive comment wall (scoped strictly to data-adaptive-wall="true") ── */
+.ruler {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
+.overlay[data-adaptive-wall="true"] .lane {
+  max-width: none;
+  width: max-content;
+  visibility: visible;
+}
+
+.overlay[data-adaptive-wall="true"][data-ready="false"] .list {
+  opacity: 0;
+}
+
+.overlay[data-adaptive-wall="true"] .bubble {
+  min-height: 50px;
+  border: 1px solid #a7b8d1;
+  box-shadow: 0 3px 10px #1b365908;
+  background: #fbfdffde;
+  backdrop-filter: blur(10px);
+  color: #314567;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow: hidden;
+}
+
+.overlay[data-adaptive-wall="true"] .message {
+  font-weight: 600;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  min-width: 0;
+  unicode-bidi: plaintext;
+}
+
+.overlay[data-adaptive-wall="true"] .noteAvatar,
+.overlay[data-adaptive-wall="true"] .noteAvatarStub {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  filter: saturate(0.79);
+}
+
+.overlay[data-adaptive-wall="true"] .lane[data-scroll="true"] .bubble {
+  overflow: visible;
+}
+
+.overlay[data-adaptive-wall="true"] .lane[data-scroll="true"] .message {
+  max-height: var(--cap);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  text-wrap: wrap;
+}
+
+.overlay[data-adaptive-wall="true"] .lane[data-scroll="true"] .bubble:focus-within {
+  outline: 2px solid var(--signature);
+  outline-offset: 2px;
+}
+
+.overlay[data-adaptive-wall="true"] .lane[data-scroll="true"] .message:focus-visible {
+  outline: none;
+}
+
+.overlay[data-adaptive-wall="true"] .lane[data-fresh="true"] .bubble {
+  animation: adaptiveArrive 320ms cubic-bezier(0.18, 0.82, 0.22, 1) var(--adaptive-lag, 0ms) backwards;
+  transform-origin: var(--adaptive-origin, 50%) center;
+}
+
+@keyframes adaptiveArrive {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.overlay[data-adaptive-wall="true"] .lane[data-shared="true"] .bubble[data-shared-highlight="true"] {
+  --bubble-surface: var(--lemon);
+  background: var(--lemon);
+  border-color: var(--signature);
+}
+
+.sharedDetailCard {
+  position: absolute;
+  left: 50%;
+  bottom: calc(
+    var(--guestbook-dock-offset, 0px) +
+    max(var(--landing-bottom, clamp(12px, 2.5svh, 32px)), env(safe-area-inset-bottom)) +
+    68px
+  );
+  transform: translateX(-50%);
+  z-index: 5;
+  width: min(380px, calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  padding: 12px 14px;
+  border: 1px solid #a7b8d1;
+  border-radius: 16px;
+  background: #fbfdfff2;
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow);
+  color: #314567;
+  pointer-events: auto;
+  display: grid;
+  gap: 8px;
+}
+
+.sharedDetailCard[data-shared-highlight="true"] {
+  border-color: var(--signature);
+  box-shadow: var(--shadow), 0 0 0 2px var(--signature-tint);
+}
+
+.sharedDetailHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sharedDetailMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sharedDetailAuthor {
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sharedDetailClose {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 50%;
+  color: var(--muted);
+  transition: background-color 160ms var(--ease-settle), color 160ms var(--ease-settle);
+}
+
+.sharedDetailClose:is(:hover, :focus-visible) {
+  background: var(--raised);
+  color: var(--fg);
+}
+
+.sharedDetailMessage {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  max-height: min(32svh, 180px);
+  overflow-y: auto;
+}
+
+@media (max-width: 860px) {
+  .overlay[data-adaptive-wall="true"] .bubble {
+    min-height: 44px;
+    border-width: 1px;
+    gap: 6px;
+    padding: 7px 9px;
+    font-size: 0.8125rem;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .overlay[data-adaptive-wall="true"] .bubble,
+  .sharedDetailCard {
+    backdrop-filter: none;
+    background: var(--reading);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay[data-adaptive-wall="true"] .lane[data-fresh="true"] .bubble {
+    animation: none;
+  }
+}

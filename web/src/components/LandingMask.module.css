@@ -587,3 +587,59 @@
     filter: none;
   }
 }
+
+/* Non-phone adaptive focus stage: strictly scoped under data-wall-mode="adaptive". */
+.mask[data-wall-mode="adaptive"] .stageArt {
+  display: none;
+}
+
+.mask[data-wall-mode="adaptive"] .stageRole {
+  background: transparent;
+  color: #364a70;
+  padding: 0;
+  font-weight: 550;
+  letter-spacing: -0.015em;
+}
+
+.mask[data-wall-mode="adaptive"] .characterShadow {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 24% 36% at 29% 30%, #23335136, transparent),
+    radial-gradient(ellipse 24% 36% at 71% 30%, #23335136, transparent),
+    radial-gradient(ellipse 50% 45% at center, #1c305522, transparent);
+  filter: blur(3px);
+}
+
+.mask[data-wall-mode="adaptive"] .characterStill {
+  position: absolute;
+  display: block;
+  left: 62.5%;
+  top: 46%;
+  height: min(62dvh, 42vw, 740px);
+  width: auto;
+  transform: translate(-50%, -50%);
+}
+
+@media (min-width: 861px) and (min-height: 531px) {
+  .mask[data-wall-mode="adaptive"] .stageTitle {
+    left: max(4.8%, env(safe-area-inset-left));
+    top: 46%;
+  }
+}
+
+@media (max-width: 860px), (max-height: 530px) {
+  .mask[data-wall-mode="adaptive"] .characterStill {
+    left: 50%;
+    top: 50%;
+    height: min(39dvh, 62vw, 380px);
+  }
+}
+
+@media (max-height: 660px) and (max-width: 860px) {
+  .mask[data-wall-mode="adaptive"] .characterStill {
+    top: 49%;
+    height: 32dvh;
+  }
+}

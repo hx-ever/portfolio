@@ -3,8 +3,8 @@
 import ButtonGlass, { ComposerGlass, StaticGlass } from "@/components/ButtonGlass";
 import { BounceIcon } from "./BounceIcon";
 import {
-  useCallback, useEffect, useLayoutEffect, useRef, useState,
-  type FormEvent, type ReactNode, type RefObject,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  type CSSProperties, type FormEvent, type ReactNode, type RefObject,
 } from "react";
 import {
   getDeviceSummary,
@@ -12,6 +12,18 @@ import {
   type DeviceIdentitySummary,
   type DeviceProofPayload,
 } from "@/lib/deviceIdentity";
+import {
+  compose,
+  normalizeAdaptiveFeed,
+  reach,
+  safe,
+  type AdaptiveMeasuredNote,
+  type AdaptivePlacedBubble,
+  type AdaptiveRect,
+  type AdaptiveScene,
+  type AdaptiveVariant,
+} from "@/lib/guestbookAdaptiveLayout";
+import { prefersReducedMotion } from "@/lib/reducedMotion";
 import {
   packGuestbookScene, sceneHorizontalOverhead,
   type GuestbookLayout, type SceneRect,
@@ -53,6 +65,7 @@ type Note = {
 type TracesResponse = {
   marks: Note[];
   ownMarkId?: string | null;
+  ownMark?: Note | null;
   challenge?: string;
   sharedMark?: Note | null;
   sharedNoteMissing?: boolean;
@@ -70,7 +83,12 @@ type Feedback = {
   text: string;
   target?: "message" | "signature";
 };
-type GuestbookProps = {
+export type CharacterSalute = {
+  start: number;
+  side: number;
+  pitch: number;
+};
+export type GuestbookProps = {
   stageRef: RefObject<HTMLElement | null>;
   characterBounds: SceneRect | null;
   characterUnavailable?: boolean;
@@ -78,6 +96,8 @@ type GuestbookProps = {
   revealed?: boolean;
   sharedNoteId?: string | null;
   avatarsOnly?: boolean;
+  adaptiveWall?: boolean;
+  onNoteSalute?: (salute: CharacterSalute) => void;
 };
 
 const NOTE_LIMIT = 12;
@@ -184,6 +204,290 @@ function fallbackBounds(
   return { x: center - span / 2, y: top, width: span, height: room };
 }
 
+const EMPTY_NOTES: Note[] = [];
+const SCROLL_CAPS = [112, 76, 56, 38] as const;
+
+type AdaptiveLayoutState = {
+  feedRef: readonly Note[];
+  plan: AdaptivePlacedBubble[];
+  notes: Note[];
+  cap: number;
+  scene: AdaptiveScene;
+  sceneStamp: string;
+  freshIds: ReadonlySet<string>;
+  submittedId: string | null;
+  outwardOrder: ReadonlyMap<string, number>;
+  verified: boolean;
+};
+
+function clampNum(value: number, low: number, high: number): number {
+  return Math.max(low, Math.min(high, value));
+}
+
+function notesEqual(a: Note | null, b: Note | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.id === b.id
+    && (a.slug ?? "") === (b.slug ?? "")
+    && a.message === b.message
+    && (a.signature ?? "") === (b.signature ?? "")
+    && (a.createdAt ?? "") === (b.createdAt ?? "")
+    && (a.updatedAt ?? "") === (b.updatedAt ?? "")
+  );
+}
+
+function signaturesEqual(
+  a: TraceSignatureSummary | null,
+  b: TraceSignatureSummary | undefined,
+): boolean {
+  if (!b) return true;
+  if (!a) return false;
+  return (
+    a.total === b.total
+    && a.recent.length === b.recent.length
+    && a.recent.every((item, i) => item.id === b.recent[i].id && item.signature === b.recent[i].signature)
+  );
+}
+
+function buildAdaptiveScene(
+  stage: HTMLElement,
+  overlayEl: HTMLElement | null,
+  characterBounds: SceneRect | null,
+  characterUnavailable: boolean | undefined,
+): AdaptiveScene | null {
+  const stageRect = stage.getBoundingClientRect();
+  const w = stage.clientWidth || Math.round(stageRect.width);
+  const h = stage.clientHeight || Math.round(stageRect.height);
+  if (w <= 0 || h <= 0 || !Number.isFinite(w + h)) return null;
+
+  const wide = w > 860;
+  const rel = (el: Element | null): AdaptiveRect | null => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    const x = Math.floor(r.left - stageRect.left);
+    const y = Math.floor(r.top - stageRect.top);
+    return {
+      x,
+      y,
+      w: Math.ceil(r.right - stageRect.left) - x,
+      h: Math.ceil(r.bottom - stageRect.top) - y,
+    };
+  };
+
+  const still = characterUnavailable ? stage.querySelector("[data-cover-still]") : null;
+  const a: AdaptiveRect | null = characterBounds
+    ? {
+        x: characterBounds.x,
+        y: characterBounds.y,
+        w: characterBounds.width,
+        h: characterBounds.height,
+      }
+    : rel(still);
+  if (!a || a.w <= 0 || a.h <= 0) return null;
+
+  const obstacles: AdaptiveRect[] = [];
+  const handled = new Set<Element>();
+
+  const copyEl = stage.querySelector("[data-hero-copy]");
+  if (copyEl) {
+    handled.add(copyEl);
+    const copyRect = rel(copyEl);
+    if (copyRect) {
+      if (wide) {
+        copyRect.w += 14;
+        copyRect.y -= 12;
+        copyRect.h += 24;
+      }
+      obstacles.push(copyRect);
+    }
+  }
+
+  const controlsEl = stage.querySelector("[data-landing-controls]");
+  if (controlsEl) {
+    handled.add(controlsEl);
+    const r = rel(controlsEl);
+    if (r) obstacles.push(r);
+  }
+
+  const dockEl = stage.querySelector("[data-hero-dock], [data-landing-dock]");
+  if (dockEl) {
+    handled.add(dockEl);
+    const r = rel(dockEl);
+    if (r) obstacles.push(r);
+  }
+
+  const ctaEl = stage.querySelector("[data-landing-cta]");
+  if (ctaEl) {
+    handled.add(ctaEl);
+    const r = rel(ctaEl);
+    if (r) obstacles.push(r);
+  }
+
+  const navEl = document.querySelector('nav[aria-label="Primary"]');
+  if (navEl && !controlsEl) {
+    const navStyle = getComputedStyle(navEl);
+    const isNavVisible =
+      !(navEl as HTMLElement).inert
+      && navStyle.visibility !== "hidden"
+      && navStyle.display !== "none"
+      && Number.parseFloat(navStyle.opacity) > 0;
+    if (isNavVisible) {
+      handled.add(navEl);
+      const r = rel(navEl);
+      if (r) obstacles.push(r);
+    }
+  }
+
+  const feedbackEl = overlayEl?.querySelector("#guestbook-feedback") ?? null;
+  if (feedbackEl && feedbackEl.textContent?.trim()) {
+    handled.add(feedbackEl);
+    const r = rel(feedbackEl);
+    if (r) obstacles.push(r);
+  }
+
+  const detailEl = overlayEl?.querySelector("[data-shared-detail-card]") ?? null;
+  if (detailEl) {
+    handled.add(detailEl);
+    const r = rel(detailEl);
+    if (r) obstacles.push(r);
+  }
+
+  for (const extraEl of stage.querySelectorAll("[data-guestbook-obstacle]")) {
+    if (handled.has(extraEl)) continue;
+    const r = rel(extraEl);
+    if (r) obstacles.push(r);
+  }
+
+  const extra = Math.ceil(a.h * 0.05);
+  const body: AdaptiveRect = {
+    x: a.x - extra,
+    y: a.y - 9,
+    w: a.w + 2 * extra,
+    h: a.h + Math.ceil(a.h * 0.04) + 12,
+  };
+  const face: AdaptiveRect = {
+    x: a.x - a.w * 0.24,
+    y: a.y - a.h * 0.07,
+    w: a.w * 1.48,
+    h: a.h * 0.288,
+  };
+  const gap = wide ? 18 : 10;
+  const edge = wide ? 22 : 10;
+  const focus = { x: body.x + body.w / 2, y: a.y + a.h * 0.345 };
+  const limit = wide
+    ? clampNum(Math.round((w * h) / 113000), 4, 11)
+    : clampNum(Math.round((w * h) / 54000), 2, 9);
+
+  return {
+    w,
+    h,
+    gap,
+    edge,
+    obstacles: [...obstacles, body, face],
+    body,
+    focus,
+    center: { x: focus.x / w, y: (a.y + a.h * 0.43) / h },
+    limit,
+  };
+}
+
+function measureAdaptiveNotes(
+  rulerEl: HTMLElement,
+  scene: AdaptiveScene,
+  feed: readonly Note[],
+  cap = 0,
+): AdaptiveMeasuredNote[] {
+  const wide = scene.w > 860;
+  const edge = scene.edge ?? (wide ? 22 : 10);
+  const gap = scene.gap ?? (wide ? 18 : 10);
+  const sideRoom = Math.floor((scene.body?.x ?? 0) - edge - gap - 3);
+  const widths = wide
+    ? [166, 216, 262, 318, 360]
+    : [clampNum(sideRoom, 94, 135), 158, 210, Math.min(scene.w - 28, 300)];
+  const limit = cap > 0 ? 1 : (scene.limit ?? 11);
+  const slice = feed.slice(0, limit);
+  const frag = document.createDocumentFragment();
+  const rows: Array<{
+    note: Note;
+    els: Array<{ key: number; bubble: HTMLDivElement; msg: HTMLSpanElement }>;
+  }> = [];
+
+  for (const note of slice) {
+    const els: Array<{ key: number; bubble: HTMLDivElement; msg: HTMLSpanElement }> = [];
+    for (const key of widths) {
+      const lane = document.createElement("div");
+      lane.className = styles.lane;
+      lane.style.maxWidth = `${key}px`;
+      if (cap > 0) {
+        lane.dataset.scroll = "true";
+        lane.style.setProperty("--cap", `${cap}px`);
+      }
+
+      const bubble = document.createElement("div");
+      bubble.className = styles.bubble;
+      if (note.signature) {
+        const av = document.createElement("span");
+        av.className = styles.noteAvatarStub;
+        av.setAttribute("aria-hidden", "true");
+        bubble.appendChild(av);
+      }
+
+      const msg = document.createElement("span");
+      msg.className = styles.message;
+      msg.dir = "auto";
+      msg.textContent = note.message;
+      bubble.appendChild(msg);
+      lane.appendChild(bubble);
+      frag.appendChild(lane);
+      els.push({ key, bubble, msg });
+    }
+    rows.push({ note, els });
+  }
+
+  rulerEl.replaceChildren(frag);
+
+  const measured: AdaptiveMeasuredNote[] = rows.map(({ note, els }) => {
+    const variants: Array<AdaptiveVariant & { lines: number }> = [];
+    for (const { key, bubble, msg } of els) {
+      const size = bubble.getBoundingClientRect();
+      const w = Math.ceil(size.width);
+      const h = Math.ceil(size.height);
+      if (
+        msg.scrollWidth > msg.clientWidth + 1
+        || bubble.scrollWidth > bubble.clientWidth + 1
+        || variants.some((v) => v.w === w && v.h === h)
+      ) {
+        continue;
+      }
+      const lineHeight = Number.parseFloat(getComputedStyle(msg).lineHeight) || 20;
+      const lines = Math.round(msg.offsetHeight / lineHeight);
+      const penalty =
+        0.065 * Math.max(0, lines - 2)
+        + 0.23 * Math.max(0, h / w - 0.55)
+        + 0.11 * Math.max(0, w / 250 - 1);
+      if (h <= scene.h * 0.36 && h <= w * 1.25) {
+        variants.push({ w, h, key, penalty, lines });
+      }
+    }
+    if (variants.length > 0) {
+      const minLines = Math.min(...variants.map((v) => v.lines));
+      for (const v of variants) {
+        v.penalty = (v.penalty ?? 0) + (v.lines - minLines) * 0.19;
+      }
+    }
+    return {
+      id: note.id,
+      variants,
+      weight: /\p{Extended_Pictographic}/u.test(note.message) ? 1.08 : 1,
+    };
+  });
+
+  rulerEl.replaceChildren();
+  return measured;
+}
+
 export default function Guestbook({
   stageRef,
   characterBounds,
@@ -192,10 +496,14 @@ export default function Guestbook({
   revealed = true,
   sharedNoteId = null,
   avatarsOnly = false,
+  adaptiveWall = false,
+  onNoteSalute,
 }: GuestbookProps) {
+  const useAdaptive = Boolean(adaptiveWall) && !avatarsOnly;
   const normalizedSharedNoteId = sharedNoteId?.trim() || null;
   const overlay = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const rulerRef = useRef<HTMLDivElement>(null);
   const phoneNote = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const signatureInputRef = useRef<HTMLInputElement>(null);
@@ -208,11 +516,30 @@ export default function Guestbook({
   const liveRead = useRef<AbortController | null>(null);
   const posting = useRef<AbortController | null>(null);
   const signingRef = useRef<AbortController | null>(null);
+  const fetchSeqRef = useRef<number>(0);
   const highlightedSharedKeyRef = useRef<string | null>(null);
   const missingSharedKeyRef = useRef<string | null>(null);
   const deviceSummaryRef = useRef<Promise<DeviceIdentitySummary | null> | null>(null);
   const challengeRef = useRef<string | null>(null);
+  const adaptiveSeedRef = useRef<number | null>(null);
+  const adaptiveLayoutRef = useRef<AdaptiveLayoutState | null>(null);
+  const verifiedPlanRef = useRef<AdaptivePlacedBubble[] | null>(null);
+  const lastPlacedRef = useRef<AdaptivePlacedBubble[]>([]);
+  const lastSceneStampRef = useRef<string>("");
+  const knownArrivalIdsRef = useRef<Set<string>>(new Set());
+  const submittedIdRef = useRef<string | null>(null);
+  const pendingSaluteIdRef = useRef<string | null>(null);
   const [marks, setMarks] = useState<Note[]>([]);
+  const [fetchedOwnMark, setFetchedOwnMark] = useState<Note | null>(null);
+  const [fetchedSharedMark, setFetchedSharedMark] = useState<Note | null>(null);
+  const [dismissedSharedKey, setDismissedSharedKey] = useState<string | null>(null);
+  const [fontsReady, setFontsReady] = useState(false);
+  const [adaptiveResizeTick, setAdaptiveResizeTick] = useState(0);
+  const [adaptiveLayout, setAdaptiveLayout] = useState<AdaptiveLayoutState | null>(null);
+  const [scrollRevealed, setScrollRevealed] = useState<{
+    id: string;
+    plan: AdaptivePlacedBubble[];
+  } | null>(null);
   const [signatureSummary, setSignatureSummary] = useState<TraceSignatureSummary | null>(null);
   const [liveError, setLiveError] = useState(false);
   const [ownMarkId, setOwnMarkId] = useState<string | null>(null);
@@ -229,6 +556,10 @@ export default function Guestbook({
   const [highlightedSharedId, setHighlightedSharedId] = useState<string | null>(null);
 
   useEffect(() => {
+    adaptiveLayoutRef.current = adaptiveLayout;
+  }, [adaptiveLayout]);
+
+  useEffect(() => {
     return () => {
       window.clearTimeout(copyTimerRef.current);
       window.clearTimeout(sharedHighlightTimerRef.current);
@@ -240,6 +571,80 @@ export default function Guestbook({
     setOwnMarkId(nextId);
     setSavedId(nextId);
   }, []);
+
+  const applyTracesSnapshot = useCallback((
+    data: TracesResponse,
+    hasKeyFingerprint: boolean,
+  ) => {
+    const {
+      marks: latest,
+      ownMarkId: latestOwnMarkId,
+      ownMark: latestOwnMark,
+      challenge: latestChallenge,
+      sharedMark: latestSharedMark,
+      sharedNoteMissing: latestSharedNoteMissing,
+      signatureSummary: latestSignatures,
+    } = data;
+
+    if (latestSignatures) {
+      setSignatureSummary((current) =>
+        signaturesEqual(current, latestSignatures) ? current : latestSignatures,
+      );
+    }
+
+    if (Array.isArray(latest)) {
+      setMarks((current) => (
+        current.length === latest.length
+        && current.every((note, i) => notesEqual(note, latest[i]))
+          ? current
+          : latest
+      ));
+    }
+
+    if (typeof latestChallenge === "string" && latestChallenge) {
+      challengeRef.current = latestChallenge;
+    }
+
+    if (typeof latestOwnMarkId === "string" && latestOwnMarkId) {
+      syncOwnMarkId(latestOwnMarkId);
+      if (latestOwnMark !== undefined) {
+        const nextOwn = latestOwnMark ?? null;
+        setFetchedOwnMark((current) => (notesEqual(current, nextOwn) ? current : nextOwn));
+      }
+    } else if (latestOwnMarkId === null && hasKeyFingerprint && Array.isArray(latest)) {
+      setOwnMarkId((prev) => (prev && latest.some((note) => note.id === prev) ? prev : null));
+      setSavedId((prev) => (prev && latest.some((note) => note.id === prev) ? prev : null));
+      setFetchedOwnMark((prev) => {
+        if (latestOwnMark === null) return null;
+        return prev && latest.some((note) => note.id === prev.id) ? prev : null;
+      });
+    } else if (latestOwnMark !== undefined) {
+      const nextOwn = latestOwnMark ?? null;
+      setFetchedOwnMark((current) => (notesEqual(current, nextOwn) ? current : nextOwn));
+    }
+
+    if (normalizedSharedNoteId) {
+      if (latestSharedMark) {
+        missingSharedKeyRef.current = null;
+        setFetchedSharedMark((current) =>
+          notesEqual(current, latestSharedMark) ? current : latestSharedMark,
+        );
+      } else if (latestSharedNoteMissing) {
+        setFetchedSharedMark((current) => (current === null ? current : null));
+        if (missingSharedKeyRef.current !== normalizedSharedNoteId) {
+          missingSharedKeyRef.current = normalizedSharedNoteId;
+          setFeedback((current) =>
+            current?.kind === "error" || current?.kind === "validation"
+              ? current
+              : { kind: "info", text: SHARED_MISSING_MESSAGE },
+          );
+        }
+      }
+    } else {
+      missingSharedKeyRef.current = null;
+      setFetchedSharedMark((current) => (current === null ? current : null));
+    }
+  }, [normalizedSharedNoteId, syncOwnMarkId]);
 
   const resolveDeviceSummary = useCallback((): Promise<DeviceIdentitySummary | null> => {
     if (!deviceSummaryRef.current) {
@@ -253,66 +658,29 @@ export default function Guestbook({
 
   const refresh = useCallback(async () => {
     if (liveRead.current || posting.current || signingRef.current) return;
+    const reqSeq = ++fetchSeqRef.current;
     const controller = new AbortController();
     liveRead.current = controller;
     const timeout = window.setTimeout(() => controller.abort("timeout"), POLL_INTERVAL);
     try {
       const summary = await resolveDeviceSummary();
-      if (controller.signal.aborted) return;
-      const {
-        marks: latest,
-        ownMarkId: latestOwnMarkId,
-        challenge: latestChallenge,
-        sharedMark: latestSharedMark,
-        sharedNoteMissing: latestSharedNoteMissing,
-        signatureSummary: latestSignatures,
-      } = await getNotes(controller.signal, summary?.keyFingerprint, normalizedSharedNoteId, avatarsOnly);
-      if (!controller.signal.aborted) {
-        if (latestSignatures) setSignatureSummary(latestSignatures);
-        if (Array.isArray(latest)) {
-          setMarks((current) => (
-            current.length === latest.length
-            && current.every(
-              (note, i) =>
-                note.id === latest[i].id
-                && (note.slug ?? "") === (latest[i].slug ?? "")
-                && note.message === latest[i].message
-                && (note.signature ?? "") === (latest[i].signature ?? ""),
-            )
-              ? current
-              : latest
-          ));
-        }
-        if (typeof latestChallenge === "string" && latestChallenge) {
-          challengeRef.current = latestChallenge;
-        }
-        if (typeof latestOwnMarkId === "string" && latestOwnMarkId) {
-          syncOwnMarkId(latestOwnMarkId);
-        } else if (latestOwnMarkId === null && summary?.keyFingerprint && Array.isArray(latest)) {
-          setOwnMarkId((prev) => (prev && latest.some((note) => note.id === prev) ? prev : null));
-          setSavedId((prev) => (prev && latest.some((note) => note.id === prev) ? prev : null));
-        }
-        if (normalizedSharedNoteId && latestSharedNoteMissing) {
-          if (missingSharedKeyRef.current !== normalizedSharedNoteId) {
-            missingSharedKeyRef.current = normalizedSharedNoteId;
-            setFeedback((current) =>
-              current?.kind === "error" || current?.kind === "validation"
-                ? current
-                : { kind: "info", text: SHARED_MISSING_MESSAGE },
-            );
-          }
-        } else if (normalizedSharedNoteId && latestSharedMark) {
-          missingSharedKeyRef.current = null;
-        }
-        setLiveError(false);
-      }
+      if (controller.signal.aborted || reqSeq !== fetchSeqRef.current) return;
+      const data = await getNotes(
+        controller.signal,
+        summary?.keyFingerprint,
+        normalizedSharedNoteId,
+        avatarsOnly,
+      );
+      if (controller.signal.aborted || reqSeq !== fetchSeqRef.current) return;
+      applyTracesSnapshot(data, Boolean(summary?.keyFingerprint));
+      setLiveError(false);
     } catch {
       if (!controller.signal.aborted || controller.signal.reason === "timeout") setLiveError(true);
     } finally {
       window.clearTimeout(timeout);
       if (liveRead.current === controller) liveRead.current = null;
     }
-  }, [resolveDeviceSummary, syncOwnMarkId, normalizedSharedNoteId, setFeedback, avatarsOnly]);
+  }, [resolveDeviceSummary, applyTracesSnapshot, normalizedSharedNoteId, avatarsOnly]);
 
   useEffect(() => {
     if (!revealed) return;
@@ -362,12 +730,42 @@ export default function Guestbook({
 
   const notesReady = revealed && characterSettled;
   const activeOwnId = ownMarkId ?? savedId;
-  const ownMark = marks.find((m) => m.id === activeOwnId) ?? null;
+  const ownMark = marks.find((m) => m.id === activeOwnId)
+    ?? (activeOwnId && fetchedOwnMark?.id === activeOwnId ? fetchedOwnMark : null);
   const showPhoneNote = avatarsOnly && ownMark !== null;
   const sharedMarkInWall = normalizedSharedNoteId
     ? marks.find((note) => matchesSharedRef(note, normalizedSharedNoteId)) ?? null
     : null;
-  const priorityNoteId = sharedMarkInWall?.id ?? normalizedSharedNoteId ?? activeOwnId;
+  const priorityNoteId = useAdaptive ? null : (sharedMarkInWall?.id ?? normalizedSharedNoteId ?? activeOwnId);
+  const adaptiveFeed = useMemo(
+    () => (useAdaptive ? normalizeAdaptiveFeed(marks) : EMPTY_NOTES),
+    [useAdaptive, marks],
+  );
+  const adaptiveReady = useAdaptive && notesReady && fontsReady && (characterBounds !== null || characterUnavailable === true);
+  const visibleAdaptiveNotes = useAdaptive && adaptiveLayout ? adaptiveLayout.notes : EMPTY_NOTES;
+  const visibleSharedInAdaptive = useAdaptive && normalizedSharedNoteId
+    ? visibleAdaptiveNotes.find((note) => matchesSharedRef(note, normalizedSharedNoteId)) ?? null
+    : null;
+  const sharedTarget = useMemo(() => {
+    if (!normalizedSharedNoteId) return null;
+    const source = useAdaptive ? adaptiveFeed : marks;
+    const inFeed = source.find((note) => matchesSharedRef(note, normalizedSharedNoteId));
+    if (inFeed) return inFeed;
+    if (fetchedSharedMark && matchesSharedRef(fetchedSharedMark, normalizedSharedNoteId)) {
+      return fetchedSharedMark;
+    }
+    return null;
+  }, [normalizedSharedNoteId, useAdaptive, adaptiveFeed, marks, fetchedSharedMark]);
+  const showSharedDetailCard = Boolean(
+    useAdaptive
+    && adaptiveReady
+    && normalizedSharedNoteId
+    && adaptiveLayout
+    && adaptiveLayout.feedRef === adaptiveFeed
+    && sharedTarget
+    && !visibleSharedInAdaptive
+    && dismissedSharedKey !== normalizedSharedNoteId,
+  );
   const shelfSignatures = new Map<string, string>();
   if (avatarsOnly) {
     for (const note of [ownMark, sharedMarkInWall, ...(signatureSummary?.recent ?? [])]) {
@@ -397,7 +795,7 @@ export default function Guestbook({
   }, [showPhoneNote, stageRef]);
   // Keep the wider phone layout when a short note follows a long one, or when
   // signed bubbles or the author's bubble need room on narrow portrait screens.
-  const needsWideNotes = !avatarsOnly && (
+  const needsWideNotes = !useAdaptive && !avatarsOnly && (
     marks.slice(0, 3).some((note) =>
       isLongNote(note.signature ? `${note.message} ${note.signature}` : note.message),
     )
@@ -413,17 +811,88 @@ export default function Guestbook({
     || Boolean(ownMark)
   );
   useLayoutEffect(() => {
+    if (useAdaptive) return;
     const stage = stageRef.current;
     if (!stage) return;
     stage.dataset.guestbookCompactLong = String(needsWideNotes);
     return () => {
       delete stage.dataset.guestbookCompactLong;
     };
-  }, [stageRef, needsWideNotes]);
+  }, [stageRef, needsWideNotes, useAdaptive]);
+
+  useEffect(() => {
+    if (!useAdaptive) return;
+    let cancelled = false;
+    const bump = () => setAdaptiveResizeTick((t) => t + 1);
+    if (typeof document === "undefined" || !document.fonts?.ready) {
+      const frame = requestAnimationFrame(() => {
+        if (!cancelled) setFontsReady(true);
+      });
+      return () => {
+        cancelled = true;
+        cancelAnimationFrame(frame);
+      };
+    }
+    document.fonts.ready.then(() => {
+      if (!cancelled) setFontsReady(true);
+    }).catch(() => {
+      if (!cancelled) setFontsReady(true);
+    });
+    document.fonts.addEventListener("loadingdone", bump);
+    return () => {
+      cancelled = true;
+      document.fonts.removeEventListener("loadingdone", bump);
+    };
+  }, [useAdaptive]);
+
+  useEffect(() => {
+    if (!useAdaptive) return;
+    const stage = stageRef.current;
+    if (!stage) return;
+    let frame = 0;
+    const scheduleTick = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        setAdaptiveResizeTick((t) => t + 1);
+      });
+    };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleTick);
+    observer?.observe(stage);
+    const still = characterUnavailable ? stage.querySelector("[data-cover-still]") : null;
+    if (still) {
+      observer?.observe(still);
+      still.addEventListener("load", scheduleTick);
+    }
+    for (const el of stage.querySelectorAll("[data-hero-copy], [data-landing-controls], [data-hero-dock], [data-landing-dock], [data-landing-cta]")) {
+      observer?.observe(el);
+    }
+    window.addEventListener("resize", scheduleTick);
+    window.visualViewport?.addEventListener("resize", scheduleTick);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      if (still) still.removeEventListener("load", scheduleTick);
+      window.removeEventListener("resize", scheduleTick);
+      window.visualViewport?.removeEventListener("resize", scheduleTick);
+    };
+  }, [useAdaptive, stageRef, characterUnavailable, revealed, showSharedDetailCard]);
+
+  useEffect(() => {
+    if (!showSharedDetailCard || !normalizedSharedNoteId) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (document.querySelector("dialog[open]")) return;
+      setDismissedSharedKey(normalizedSharedNoteId);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showSharedDetailCard, normalizedSharedNoteId]);
 
   useEffect(() => {
     if (!normalizedSharedNoteId || !notesReady) return;
-    const matchedNote = marks.find((note) => matchesSharedRef(note, normalizedSharedNoteId));
+    const matchedNote = useAdaptive
+      ? (visibleSharedInAdaptive ?? (showSharedDetailCard ? sharedTarget : null))
+      : marks.find((note) => matchesSharedRef(note, normalizedSharedNoteId));
     if (!matchedNote) return;
     if (highlightedSharedKeyRef.current === normalizedSharedNoteId) return;
     highlightedSharedKeyRef.current = normalizedSharedNoteId;
@@ -437,7 +906,7 @@ export default function Guestbook({
       }, SHARED_HIGHLIGHT_MS);
     });
     return () => cancelAnimationFrame(frame);
-  }, [normalizedSharedNoteId, notesReady, marks]);
+  }, [normalizedSharedNoteId, notesReady, marks, useAdaptive, visibleSharedInAdaptive, showSharedDetailCard, sharedTarget]);
 
   useEffect(() => {
     if (feedback?.kind !== "success") return;
@@ -491,8 +960,236 @@ export default function Guestbook({
     };
   }, [stageRef]);
 
+  // Adaptive non-phone measurement + compose pass.
   useLayoutEffect(() => {
-    if (avatarsOnly || !marks.length) {
+    if (!useAdaptive || !adaptiveReady) {
+      if (!useAdaptive || !revealed) {
+        lastPlacedRef.current = [];
+        lastSceneStampRef.current = "";
+        verifiedPlanRef.current = null;
+        knownArrivalIdsRef.current.clear();
+        submittedIdRef.current = null;
+        pendingSaluteIdRef.current = null;
+        if (adaptiveLayoutRef.current !== null) {
+          adaptiveLayoutRef.current = null;
+          setAdaptiveLayout(null);
+        }
+      }
+      return;
+    }
+
+    const stage = stageRef.current;
+    const rulerEl = rulerRef.current;
+    if (!stage || !rulerEl) return;
+
+    const scene = buildAdaptiveScene(stage, overlay.current, characterBounds, characterUnavailable);
+    if (!scene) return;
+    const sceneStamp = JSON.stringify(scene);
+
+    const prevState = adaptiveLayoutRef.current;
+    if (
+      prevState
+      && prevState.sceneStamp === sceneStamp
+      && prevState.feedRef === adaptiveFeed
+    ) {
+      return;
+    }
+
+    if (adaptiveSeedRef.current === null) {
+      adaptiveSeedRef.current = Math.floor(Math.random() * 0x7fffffff) + 1;
+    }
+    const seed = adaptiveSeedRef.current;
+    const reusePrevious = sceneStamp === lastSceneStampRef.current ? lastPlacedRef.current : [];
+
+    let cap = 0;
+    let plan: AdaptivePlacedBubble[] = [];
+    if (adaptiveFeed.length > 0) {
+      plan = compose(scene, measureAdaptiveNotes(rulerEl, scene, adaptiveFeed, 0), {
+        seed,
+        previous: reusePrevious,
+      });
+      if (!plan.length) {
+        for (const candidateCap of SCROLL_CAPS) {
+          const trial = compose(
+            scene,
+            measureAdaptiveNotes(rulerEl, scene, adaptiveFeed.slice(0, 1), candidateCap),
+            { seed },
+          );
+          if (trial.length) {
+            cap = candidateCap;
+            plan = trial;
+            break;
+          }
+        }
+      }
+    }
+
+    const notesById = new Map(adaptiveFeed.map((n) => [n.id, n]));
+    const placedNotes: Note[] = [];
+    for (const b of plan) {
+      const note = notesById.get(b.id);
+      if (note) placedNotes.push(note);
+    }
+
+    const freshIds = new Set<string>();
+    for (const b of plan) {
+      if (!knownArrivalIdsRef.current.has(b.id)) {
+        freshIds.add(b.id);
+      }
+    }
+
+    const outwardSorted = plan.slice().sort((a, b) => reach(a, scene) - reach(b, scene));
+    const outwardOrder = new Map<string, number>();
+    outwardSorted.forEach((b, idx) => outwardOrder.set(b.id, idx));
+
+    const nextState: AdaptiveLayoutState = {
+      feedRef: adaptiveFeed,
+      plan,
+      notes: placedNotes,
+      cap,
+      scene,
+      sceneStamp,
+      freshIds,
+      submittedId: submittedIdRef.current,
+      outwardOrder,
+      verified: plan.length === 0,
+    };
+
+    if (plan.length === 0) {
+      lastPlacedRef.current = [];
+      lastSceneStampRef.current = sceneStamp;
+      pendingSaluteIdRef.current = null;
+      submittedIdRef.current = null;
+    }
+
+    adaptiveLayoutRef.current = nextState;
+    setAdaptiveLayout(nextState);
+  }, [
+    useAdaptive,
+    adaptiveReady,
+    revealed,
+    stageRef,
+    characterBounds,
+    characterUnavailable,
+    adaptiveFeed,
+    feedback,
+    showSharedDetailCard,
+    adaptiveResizeTick,
+  ]);
+
+  // Pre-paint DOM verification of rendered adaptive bubbles + salute trigger + scroll focus restore.
+  useLayoutEffect(() => {
+    if (!useAdaptive || !adaptiveLayout) return;
+    const field = list.current;
+    if (!field || adaptiveLayout.plan.length === 0) return;
+    if (verifiedPlanRef.current === adaptiveLayout.plan) return;
+
+    const { plan, scene, sceneStamp } = adaptiveLayout;
+    const focusedScrollId = document.activeElement
+      ?.closest("[data-scroll-note-id]")
+      ?.getAttribute("data-scroll-note-id") ?? null;
+
+    const blocks: AdaptivePlacedBubble[] = [];
+    let dropFrom = plan.length;
+    for (let i = 0; i < plan.length; i++) {
+      const li = field.children[i] as HTMLElement | undefined;
+      const bubbleEl = li?.querySelector<HTMLElement>("[data-guestbook-bubble]");
+      const msgEl = li?.querySelector<HTMLElement>("[data-guestbook-msg]");
+      if (!li || !bubbleEl || !msgEl) {
+        dropFrom = i;
+        break;
+      }
+      const b = plan[i];
+      const actual: AdaptivePlacedBubble = {
+        ...b,
+        w: Math.max(b.w, bubbleEl.offsetWidth),
+        h: Math.max(b.h, bubbleEl.offsetHeight),
+      };
+      const overflowX =
+        msgEl.scrollWidth > msgEl.clientWidth + 1
+        || bubbleEl.scrollWidth > bubbleEl.clientWidth + 1;
+      if (!safe(actual, scene, blocks) || overflowX) {
+        dropFrom = i;
+        break;
+      }
+      blocks.push(actual);
+    }
+
+    if (dropFrom < plan.length) {
+      const trimmedPlan = plan.slice(0, dropFrom);
+      const trimmedNotes = adaptiveLayout.notes.slice(0, dropFrom);
+      const trimmedState: AdaptiveLayoutState = {
+        ...adaptiveLayout,
+        plan: trimmedPlan,
+        notes: trimmedNotes,
+        verified: true,
+      };
+      verifiedPlanRef.current = trimmedPlan;
+      lastPlacedRef.current = blocks;
+      lastSceneStampRef.current = sceneStamp;
+      for (const b of blocks) knownArrivalIdsRef.current.add(b.id);
+      if (submittedIdRef.current && blocks.some((b) => b.id === submittedIdRef.current)) {
+        submittedIdRef.current = null;
+      }
+      if (pendingSaluteIdRef.current && (!blocks.length || blocks[0].id !== pendingSaluteIdRef.current)) {
+        pendingSaluteIdRef.current = null;
+      }
+      adaptiveLayoutRef.current = trimmedState;
+      setAdaptiveLayout(trimmedState);
+      return;
+    }
+
+    verifiedPlanRef.current = plan;
+    lastPlacedRef.current = blocks;
+    lastSceneStampRef.current = sceneStamp;
+    for (const b of blocks) knownArrivalIdsRef.current.add(b.id);
+    if (submittedIdRef.current && blocks.some((b) => b.id === submittedIdRef.current)) {
+      submittedIdRef.current = null;
+    }
+
+    if (pendingSaluteIdRef.current && blocks.length > 0 && blocks[0].id === pendingSaluteIdRef.current) {
+      const b = blocks[0];
+      const focus = scene.focus ?? { x: scene.w * 0.5, y: scene.h * 0.45 };
+      pendingSaluteIdRef.current = null;
+      onNoteSalute?.({
+        start: performance.now(),
+        side: Math.sign(b.x + b.w / 2 - focus.x),
+        pitch: Math.sign(b.y + b.h / 2 - focus.y),
+      });
+    } else if (pendingSaluteIdRef.current) {
+      pendingSaluteIdRef.current = null;
+    }
+
+    if (focusedScrollId) {
+      const scrollEl = field.querySelector<HTMLElement>(
+        `[data-scroll-note-id="${CSS.escape(focusedScrollId)}"] [data-guestbook-msg]`,
+      );
+      if (scrollEl && document.activeElement !== scrollEl) {
+        scrollEl.focus({ preventScroll: true });
+      }
+    }
+  }, [useAdaptive, adaptiveLayout, onNoteSalute]);
+
+  useEffect(() => {
+    if (!useAdaptive || !adaptiveLayout || adaptiveLayout.cap <= 0 || adaptiveLayout.plan.length !== 1) {
+      return;
+    }
+    const currentPlan = adaptiveLayout.plan;
+    const b = currentPlan[0];
+    const isFresh = adaptiveLayout.freshIds.has(b.id);
+    const isSubmitted = adaptiveLayout.submittedId === b.id;
+    if (!isFresh || isSubmitted || prefersReducedMotion()) {
+      return;
+    }
+    const lagMs = 380 + (adaptiveLayout.outwardOrder.get(b.id) ?? 0) * 135;
+    const timer = window.setTimeout(() => {
+      setScrollRevealed({ id: b.id, plan: currentPlan });
+    }, lagMs + 20);
+    return () => window.clearTimeout(timer);
+  }, [useAdaptive, adaptiveLayout]);
+
+  useLayoutEffect(() => {
+    if (useAdaptive || avatarsOnly || !marks.length) {
       previousLayout.current = undefined;
       return;
     }
@@ -599,7 +1296,7 @@ export default function Guestbook({
       window.visualViewport?.removeEventListener("resize", measure);
       document.fonts?.removeEventListener("loadingdone", measure);
     };
-  }, [stageRef, marks, avatarsOnly, characterBounds, characterUnavailable, notesReady, needsWideNotes, priorityNoteId]);
+  }, [useAdaptive, stageRef, marks, avatarsOnly, characterBounds, characterUnavailable, notesReady, needsWideNotes, priorityNoteId]);
 
   function focusComposer(getTarget: () => HTMLElement | null) {
     cancelAnimationFrame(focusFrameRef.current);
@@ -646,6 +1343,7 @@ export default function Guestbook({
     }
 
     liveRead.current?.abort();
+    const reqSeq = ++fetchSeqRef.current;
     const controller = new AbortController();
     signingRef.current = controller;
     const timeout = window.setTimeout(() => controller.abort("timeout"), POLL_INTERVAL);
@@ -657,16 +1355,11 @@ export default function Guestbook({
       if (!challenge) {
         const summary = await resolveDeviceSummary();
         const latestData = await getNotes(controller.signal, summary?.keyFingerprint, normalizedSharedNoteId, avatarsOnly);
-        if (latestData.signatureSummary) setSignatureSummary(latestData.signatureSummary);
-        if (Array.isArray(latestData.marks)) {
-          setMarks(latestData.marks);
-        }
-        if (typeof latestData.ownMarkId === "string" && latestData.ownMarkId) {
-          syncOwnMarkId(latestData.ownMarkId);
-        }
-        if (typeof latestData.challenge === "string" && latestData.challenge) {
-          challengeRef.current = latestData.challenge;
-          challenge = latestData.challenge;
+        if (!controller.signal.aborted && reqSeq === fetchSeqRef.current) {
+          applyTracesSnapshot(latestData, Boolean(summary?.keyFingerprint));
+          if (typeof latestData.challenge === "string" && latestData.challenge) {
+            challenge = latestData.challenge;
+          }
         }
       }
       if (!challenge) {
@@ -776,11 +1469,12 @@ export default function Guestbook({
 
       const { mark } = payload;
       signed = true;
+      setFetchedOwnMark(mark);
       setSignatureSummary((current) => current && { ...current, total: current.total + 1 });
       setMarks((current) =>
         current.some((note) => note.id === mark.id)
           ? current.map((note) => (note.id === mark.id ? mark : note))
-          : [mark, ...current].slice(0, NOTE_LIMIT),
+          : current,
       );
       if (typeof payload.ownMarkId === "string" && payload.ownMarkId) {
         syncOwnMarkId(payload.ownMarkId);
@@ -851,6 +1545,7 @@ export default function Guestbook({
       return;
     }
     liveRead.current?.abort();
+    const reqSeq = ++fetchSeqRef.current;
     const controller = new AbortController();
     posting.current = controller;
     const timeout = window.setTimeout(() => controller.abort("timeout"), POLL_INTERVAL);
@@ -861,20 +1556,17 @@ export default function Guestbook({
       if (!challenge) {
         const summary = await resolveDeviceSummary();
         const latestData = await getNotes(controller.signal, summary?.keyFingerprint, normalizedSharedNoteId, avatarsOnly);
-        if (latestData.signatureSummary) setSignatureSummary(latestData.signatureSummary);
-        if (Array.isArray(latestData.marks)) {
-          setMarks(latestData.marks);
-        }
-        if (typeof latestData.ownMarkId === "string" && latestData.ownMarkId) {
-          syncOwnMarkId(latestData.ownMarkId);
-          setLiveError(false);
-          setDraft("");
-          setFeedback({ kind: "error", text: ALREADY_POSTED_MESSAGE });
-          return;
-        }
-        if (typeof latestData.challenge === "string" && latestData.challenge) {
-          challengeRef.current = latestData.challenge;
-          challenge = latestData.challenge;
+        if (!controller.signal.aborted && reqSeq === fetchSeqRef.current) {
+          applyTracesSnapshot(latestData, Boolean(summary?.keyFingerprint));
+          if (typeof latestData.ownMarkId === "string" && latestData.ownMarkId) {
+            setLiveError(false);
+            setDraft("");
+            setFeedback({ kind: "error", text: ALREADY_POSTED_MESSAGE });
+            return;
+          }
+          if (typeof latestData.challenge === "string" && latestData.challenge) {
+            challenge = latestData.challenge;
+          }
         }
       }
       if (!challenge) {
@@ -968,6 +1660,11 @@ export default function Guestbook({
       }
 
       const { mark } = payload;
+      if (useAdaptive) {
+        submittedIdRef.current = mark.id;
+        pendingSaluteIdRef.current = mark.id;
+      }
+      setFetchedOwnMark(mark);
       setMarks((current) => [mark, ...current.filter((note) => note.id !== mark.id)].slice(0, NOTE_LIMIT));
       const resolvedOwnId =
         typeof payload.ownMarkId === "string" && payload.ownMarkId
@@ -1010,6 +1707,8 @@ export default function Guestbook({
   const isSignatureInvalid = feedback?.kind === "validation" && feedback.target === "signature";
   const isMessageInvalid = feedback?.kind === "validation" && feedback.target !== "signature";
 
+  const isReducedMotion = useAdaptive ? prefersReducedMotion() : false;
+
   return (
     <div
       ref={overlay}
@@ -1018,13 +1717,103 @@ export default function Guestbook({
       aria-label="Guestbook"
       inert={!revealed || undefined}
       data-revealed={revealed}
-      data-ready={notesReady}
-      data-compact-long={needsWideNotes}
+      data-ready={useAdaptive ? adaptiveReady : notesReady}
+      data-adaptive-wall={useAdaptive ? "true" : undefined}
+      data-compact-long={useAdaptive ? undefined : needsWideNotes}
     >
       <span className="sr-only" aria-live="polite">
         {copiedNoteId ? "Share link copied to clipboard." : ""}
       </span>
-      {!avatarsOnly && marks.length > 0 && (
+      {useAdaptive && (
+        <div ref={rulerRef} className={styles.ruler} aria-hidden="true" inert />
+      )}
+      {useAdaptive && adaptiveReady && adaptiveLayout && adaptiveLayout.plan.length > 0 && (
+        <ul ref={list} className={styles.list} aria-label="Recent notes">
+          {adaptiveLayout.plan.map((b, index) => {
+            const note = adaptiveLayout.notes[index];
+            if (!note) return null;
+            const isOwn = activeOwnId !== null && activeOwnId === note.id;
+            const isSharedNote = matchesSharedRef(note, normalizedSharedNoteId);
+            const isSharedHighlight = highlightedSharedId !== null && highlightedSharedId === note.id;
+            const isScroll = adaptiveLayout.cap > 0;
+            const isFresh = adaptiveLayout.freshIds.has(b.id);
+            const isSubmitted = adaptiveLayout.submittedId === b.id;
+            const focusX = adaptiveLayout.scene.focus?.x ?? adaptiveLayout.scene.w * 0.5;
+            const originX = b.x + b.w / 2 < focusX ? "100%" : "0%";
+            const outwardIdx = adaptiveLayout.outwardOrder.get(b.id) ?? index;
+            const lagMs = isSubmitted ? 0 : 380 + outwardIdx * 135;
+            const isScrollInert =
+              isScroll
+              && isFresh
+              && !isSubmitted
+              && !isReducedMotion
+              && !(scrollRevealed?.id === note.id && scrollRevealed?.plan === adaptiveLayout.plan);
+            const laneStyle: CSSProperties & Record<string, string> = {
+              maxWidth: `${b.key}px`,
+              "--bubble-x": `${b.x}px`,
+              "--bubble-y": `${b.y}px`,
+            };
+            if (isScroll) {
+              laneStyle["--cap"] = `${adaptiveLayout.cap}px`;
+            }
+            if (isFresh && !isReducedMotion) {
+              laneStyle["--adaptive-origin"] = originX;
+              laneStyle["--adaptive-lag"] = `${lagMs}ms`;
+            }
+            return (
+              <li
+                key={note.id}
+                className={styles.lane}
+                style={laneStyle}
+                data-id={note.id}
+                data-placed="true"
+                data-own={isOwn}
+                data-shared={isSharedNote ? "true" : undefined}
+                data-fresh={isFresh && !isReducedMotion ? "true" : undefined}
+                data-scroll={isScroll ? "true" : undefined}
+                data-scroll-note-id={isScroll ? note.id : undefined}
+              >
+                <div
+                  data-glass-host={isOwn ? "" : undefined}
+                  data-guestbook-bubble=""
+                  className={styles.bubble}
+                  role="group"
+                  aria-label={note.signature ? `Note by ${note.signature}` : "Visitor note"}
+                  data-shared-highlight={isSharedHighlight ? "true" : undefined}
+                  inert={isScrollInert || undefined}
+                  onAnimationStart={
+                    isScroll ? () => setScrollRevealed({ id: note.id, plan: adaptiveLayout.plan }) : undefined
+                  }
+                >
+                  {isOwn && <StaticGlass />}
+                  {note.signature && (
+                    <>
+                      <SignatureAvatar
+                        signature={note.signature}
+                        size={32}
+                        reveal={justSignedId === note.id}
+                        className={styles.noteAvatar}
+                      />
+                      <span className="sr-only">{note.signature}: </span>
+                    </>
+                  )}
+                  <span
+                    className={styles.message}
+                    data-guestbook-msg=""
+                    dir="auto"
+                    tabIndex={isScroll ? 0 : undefined}
+                    role={isScroll ? "region" : undefined}
+                    aria-label={isScroll ? `Comment by ${note.signature || "Visitor"}` : undefined}
+                  >
+                    {note.message}
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {!useAdaptive && !avatarsOnly && marks.length > 0 && (
         <ul ref={list} className={styles.list} aria-label="Recent notes">
           {marks.map((note) => {
             const isOwn = activeOwnId !== null && activeOwnId === note.id;
@@ -1056,6 +1845,44 @@ export default function Guestbook({
             );
           })}
         </ul>
+      )}
+      {showSharedDetailCard && sharedTarget && (
+        <div
+          className={styles.sharedDetailCard}
+          data-shared-detail-card="true"
+          data-guestbook-obstacle
+          data-shared-highlight={highlightedSharedId === sharedTarget.id ? "true" : undefined}
+          role="region"
+          aria-label={sharedTarget.signature ? `Shared note by ${sharedTarget.signature}` : "Shared note"}
+        >
+          <div className={styles.sharedDetailHeader}>
+            <div className={styles.sharedDetailMeta}>
+              {sharedTarget.signature && (
+                <SignatureAvatar
+                  signature={sharedTarget.signature}
+                  size={32}
+                  className={styles.noteAvatar}
+                />
+              )}
+              <span className={styles.sharedDetailAuthor}>
+                {sharedTarget.signature ? sharedTarget.signature : "Shared note"}
+              </span>
+            </div>
+            <button
+              type="button"
+              className={styles.sharedDetailClose}
+              aria-label="Close shared note"
+              onClick={() => {
+                if (normalizedSharedNoteId) setDismissedSharedKey(normalizedSharedNoteId);
+              }}
+            >
+              <NoteGlyph size={16}><path d="m7 7 10 10M17 7 7 17" /></NoteGlyph>
+            </button>
+          </div>
+          <span className={styles.sharedDetailMessage} dir="auto">
+            {sharedTarget.message}
+          </span>
+        </div>
       )}
       <div
         id="leave-a-trace"

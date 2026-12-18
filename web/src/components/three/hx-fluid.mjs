@@ -1,45 +1,64 @@
 const svgURL="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB3aWR0aD0iMjA4LjUyIiBoZWlnaHQ9IjIzMi41NSIgdmlld0JveD0iNjI2LjI4IDM0NC43NSAyMDguNTIgMjMyLjU1Ij4KPGRlZnM+CjxjbGlwUGF0aCBpZD0iY2xpcC0wIj4KPHBhdGggY2xpcC1ydWxlPSJub256ZXJvIiBkPSJNIDc4OS44NDc2NTYgMzU5Ljc0NjA5NCBMIDgxNy42Njc5NjkgMzU5Ljc0NjA5NCBMIDgxNy42Njc5NjkgNDQxLjM3ODkwNiBMIDc4OS44NDc2NTYgNDQxLjM3ODkwNiBaIE0gNzg5Ljg0NzY1NiAzNTkuNzQ2MDk0ICIvPgo8L2NsaXBQYXRoPgoKPGNsaXBQYXRoIGlkPSJjbGlwLTEiPgo8cGF0aCBjbGlwLXJ1bGU9Im5vbnplcm8iIGQ9Ik0gNjQzLjQwMjM0NCAzNjIuNSBMIDY3MC4zMDQ2ODggMzYyLjUgTCA2NzAuMzA0Njg4IDU1OS4zOTA2MjUgTCA2NDMuNDAyMzQ0IDU1OS4zOTA2MjUgWiBNIDY0My40MDIzNDQgMzYyLjUgIi8+CjwvY2xpcFBhdGg+Cgo8Y2xpcFBhdGggaWQ9ImNsaXAtMiI+CjxwYXRoIGNsaXAtcnVsZT0ibm9uemVybyIgZD0iTSA2NDMgNDMyIEwgODE4IDQzMiBMIDgxOCA1NjAgTCA2NDMgNTYwIFogTSA2NDMgNDMyICIvPgo8L2NsaXBQYXRoPgo8Y2xpcFBhdGggaWQ9ImNsaXAtMyI+CjxwYXRoIGNsaXAtcnVsZT0ibm9uemVybyIgZD0iTSA3MTIuNDk2MDk0IDQzMi4yMDcwMzEgQyA2NTQuMTAxNTYyIDQzMi4yMDcwMzEgNjQzLjQwMjM0NCA0OTEuNTE5NTMxIDY0My40MDIzNDQgNDkxLjUxOTUzMSBMIDY0My40MDIzNDQgNTU5LjM5MDYyNSBMIDY3MS41MjczNDQgNTU5LjM5MDYyNSBMIDY3MS4yMjI2NTYgNTAwLjk5NjA5NCBDIDY3MC42MTMyODEgNDYxLjU1ODU5NCA3MTEuMjczNDM4IDQ2MC45NDUzMTIgNzExLjI3MzQzOCA0NjAuOTQ1MzEyIEwgNzQ1LjgyMDMxMiA0NjAuNjQwNjI1IEMgNzkwLjQ1NzAzMSA0NjAuMzM1OTM4IDc4OS44NDc2NTYgNDk5LjE2NDA2MiA3ODkuODQ3NjU2IDQ5OS4xNjQwNjIgTCA3ODkuODQ3NjU2IDU1OS4zOTA2MjUgTCA4MTcuNjY3OTY5IDU1OS4zOTA2MjUgTCA4MTcuNjY3OTY5IDQ5OS43NzM0MzggQyA4MTcuMzYzMjgxIDQzMi41MTE3MTkgNzQ3Ljk2MDkzOCA0MzIuMjA3MDMxIDc0Ny45NjA5MzggNDMyLjIwNzAzMSBaIE0gNzEyLjQ5NjA5NCA0MzIuMjA3MDMxICIvPgo8L2NsaXBQYXRoPgoKPC9kZWZzPgo8ZyBjbGlwLXBhdGg9InVybCgjY2xpcC0wKSI+CjxwYXRoIGZpbGwtcnVsZT0ibm9uemVybyIgZmlsbD0iIzI4M2ZmNCIgZD0iTSA4MTcuNjY3OTY5IDM1OS43NDYwOTQgTCA3ODkuODQ3NjU2IDM1OS43NDYwOTQgTCA3ODkuODQ3NjU2IDQ0MS4zNzg5MDYgTCA4MTcuNjY3OTY5IDQ0MS4zNzg5MDYgWiBNIDgxNy42Njc5NjkgMzU5Ljc0NjA5NCAiLz4KPC9nPgo8ZyBjbGlwLXBhdGg9InVybCgjY2xpcC0xKSI+CjxwYXRoIGZpbGwtcnVsZT0ibm9uemVybyIgZmlsbD0iIzI4M2ZmNCIgZD0iTSA2NzAuMzA0Njg4IDM2Mi41IEwgNjQzLjQwMjM0NCAzNjIuNSBMIDY0My40MDIzNDQgNTU5LjM5MDYyNSBMIDY3MC4zMDQ2ODggNTU5LjM5MDYyNSBaIE0gNjcwLjMwNDY4OCAzNjIuNSAiLz4KPC9nPgo8ZyBjbGlwLXBhdGg9InVybCgjY2xpcC0yKSI+CjxnIGNsaXAtcGF0aD0idXJsKCNjbGlwLTMpIj4KPHBhdGggZmlsbC1ydWxlPSJub256ZXJvIiBmaWxsPSIjMjgzZmY0IiBkPSJNIDgxNy42MjEwOTQgNDI5LjI5Njg3NSBMIDY0MS4yNzczNDQgNDMyLjI0MjE4OCBMIDY0My40NDkyMTkgNTYyLjMwMDc4MSBMIDgxOS43OTI5NjkgNTU5LjM1NTQ2OSBaIE0gODE3LjYyMTA5NCA0MjkuMjk2ODc1ICIvPgo8L2c+CjwvZz4KPC9zdmc+Cg=="
-function sampleMark(N,still){
- const mask=document.createElement('canvas')
- mask.width=1043;mask.height=1163
+// Measure local coverage rather than classifying a point as inside or outside.
+// A separable Gaussian on the mask is computed once, never on the rendered frame.
+function sampleMark(N,still,softness){
+ const L=360,S=256,mask=document.createElement('canvas')
+ mask.width=mask.height=L
  const ctx=mask.getContext('2d')
- ctx.drawImage(still,0,0,1043,1163)
- const pixels=ctx.getImageData(0,0,1043,1163).data
- let state=29
- const random=()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296)
- const out=[]
- for(let j=0;j<N;j++)for(let i=0;i<N;i++){
-  const x=(i+.08+.84*random())/N-.5,y=(j+.08+.84*random())/N-.5
-  const u=Math.floor(x*1000+521.5),v=Math.floor(581.5-y*1000)
-  if(u>=0&&u<1043&&pixels[4*(v*1043+u)+3]>127)out.push(x,y,2*random()-1,2*random()-1)
- }
- return new Float32Array(out)
-}
-function initialState(W,still){
- let seed=108,N,data,home,mob,age,life,kind
-const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
- const points=sampleMark(W<600?245:329,still)
- N=points.length/4
- data=new Float32Array(N*4);home=new Float32Array(N*2)
- ;[mob,age,life,kind]=Array.from({length:4},()=>new Float32Array(N))
- for(let i=0;i<N;i++){
-  const t=rnd(),x=points[4*i],y=points[4*i+1]
-  kind[i]=t<.50?0:t<.75?1:2
-  mob[i]=.7+.6*rnd()
-  home[2*i]=data[4*i]=x;home[2*i+1]=data[4*i+1]=y
-  life[i]=1.45+rnd()*1.55;age[i]=rnd()*life[i]
-  if(kind[i]===2){
-   const q=rnd(),side=rnd()<.5?-1:1
-   let X,Y
-   if(q<.34){X=-.37+.067*side;Y=rnd()-.5}
-   else if(q<.57){X=.366+.068*side;Y=.092+.405*rnd()}
-   else if(q<.76){X=.366+.068*side;Y=-.5+.3*rnd()}
-   else {const a=rnd()*Math.PI;X=(.279+.067*side)*Math.cos(a)+(a>Math.PI/2?-.083:.083);Y=-.21+(.277+.067*side)*Math.sin(a)}
-   home[2*i]=data[4*i]=X+.003*(rnd()-.5);home[2*i+1]=data[4*i+1]=Y+.003*(rnd()-.5)
+ ctx.drawImage(still,(L-1.043*S)/2,(L-1.163*S)/2,1.043*S,1.163*S)
+ const pixels=ctx.getImageData(0,0,L,L).data
+ const raw=new Float32Array(L*L)
+ for(let j=0;j<raw.length;j++)raw[j]=pixels[j*4+3]/255
+ function soften(sigma){
+  const pass=new Float32Array(L*L),field=new Float32Array(L*L)
+  const radius=Math.ceil(sigma*S*3)
+  const weights=Float32Array.from({length:radius*2+1},(_,i)=>Math.exp(-.5*((i-radius)/(sigma*S))**2))
+  const total=weights.reduce((a,b)=>a+b,0)
+  for(let i=0;i<weights.length;i++)weights[i]/=total
+  for(let k=0;k<2;k++){
+   const src=k?pass:raw,dest=k?field:pass,stride=k?L:1
+   for(let j=0;j<src.length;j++){
+    const q=src[j]
+    if(q===0)continue
+    const c=k?Math.floor(j/L):j%L
+    const hi=Math.min(radius,L-1-c)
+    for(let i=Math.max(-radius,-c);i<=hi;i++)dest[j+i*stride]+=weights[i+radius]*q
+   }
   }
-  data[4*i+2]=kind[i]===2?.7+.65*rnd():1.05+rnd()**2*1.35
+  return field
  }
- return {N,home,mob,age,life,kind,data}
+ const body=soften(.010+.023*softness),mist=soften(.024+.061*softness)
+ let seed=108
+ const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+ const out=[]
+ // Warp density locally to keep the grain from following parallel contour bands.
+ const count=Math.ceil(1.36*N)
+ for(let j=0;j<count;j++)for(let i=0;i<count;i++){
+  const x=(i+rnd())/N-.68,y=(j+rnd())/N-.68
+  const u=x+(.35+softness)*(.009*Math.sin(30*y+9*x)+.0045*Math.cos(67*y-27*x))
+  const v=y+(.35+softness)*(.010*Math.cos(24*x-13*y)+.003*Math.sin(59*x+51*y))
+  const idx=Math.floor(L/2+S*u)+L*Math.floor(L/2-S*v)
+  // Keep the small diagonal notch below the detached stroke readable.
+  // A continuous reduction in density leaves individual grains free to cross.
+  const nx=x-.31,ny=y-.061
+  const gap=Math.exp(-((nx*.8-ny*.6)**2/.013+(nx*.6+ny*.8)**2/.00106))
+  const d=(.76*body[idx]+.24*mist[idx])*(1-.95*gap)
+  if(rnd()<d)out.push(x,y,d)
+ }
+ return {points:out,rnd}
+}
+function initialState(W,still,softness){
+ const {points,rnd}=sampleMark(W<600?245:329,still,softness)
+ const N=points.length/3,home=new Float32Array(N*2)
+ const [size,density]=Array.from({length:2},()=>new Float32Array(N))
+ for(let i=0;i<N;i++){
+  const x=points[3*i],y=points[3*i+1],d=points[3*i+2]
+  home[2*i]=x;home[2*i+1]=y;density[i]=d
+  // Preserve the previous dot-size sequence without per-grain lifetime timers.
+  rnd();rnd();rnd();rnd()
+  size[i]=(.99+rnd()**2*1.43)*(.89+.14*d)
+ }
+ return {N,home,size,density}
 }
 function liquid(canvas,initial){
  const g=canvas.getContext('webgl2',{alpha:true,antialias:false})
@@ -71,12 +90,28 @@ function liquid(canvas,initial){
  precision highp float;precision highp sampler2D;
  in vec2 uv;out vec4 frag;
  uniform sampler2D A,B,C,D;
- uniform float dt,clock;
+ uniform float dt,clock,air;
  uniform vec2 point,moveBy;
  const float h=1./192.;
  const vec2 X=vec2(h,0),Y=vec2(0,h);
  vec2 rot(vec2 x){return vec2(-x.y,x.x);}
- vec2 eddy(vec2 p,vec2 c,float r){vec2 d=p-c;return rot(d)*exp(-dot(d,d)/(r*r));}
+ // A travelling patch of moving air. The return flow on its flanks is
+ // the rotated gradient of a smooth stream function, not a per-dot offset.
+ float weather(float n){return fract(52.982*n*fract(.06711056*n+.113));}
+ vec2 breeze(vec2 p,float seconds,float slot){
+   float eventId=floor(seconds/3.65)+slot;
+   float start=eventId*3.65+.83*(weather(eventId+14.)-.5);
+   float phase=clamp((seconds-start)/(3.90+.92*weather(eventId+7.)),0.,1.);
+   float ramp=smoothstep(0.,.33,phase)*(1.-smoothstep(.61,1.,phase));
+   float angle=.48*(weather(eventId+21.)-.5)+.14;
+   vec2 dir=vec2(cos(angle),sin(angle)),side=rot(dir);
+   float crosswind=.72*(weather(eventId+19.)-.5);
+   vec2 r=p-dir*mix(-.94,.94,phase)-side*crosswind;
+   float width=.17+.085*weather(eventId+9.);
+   float x=dot(r,dir)/.39,y=dot(r,side)/width;
+   float amp=.093+.060*weather(eventId+27.);
+   return amp*ramp*exp(-.5*(x*x+y*y))*((1.-y*y)*dir+(width/.39)*x*y*side);
+ }
  vec2 back(){vec2 v=texture(A,uv).xy;return uv-.5*dt*texture(A,uv-.25*dt*v).xy;}
  void main(){
  ${body}
@@ -92,17 +127,9 @@ function liquid(canvas,initial){
  float a=clamp(-dot(d,moveBy)/max(dot(moveBy,moveBy),.000001),0.,1.);
  vec2 r=d+a*moveBy;
  v+=moveBy*4.5*exp(-dot(r,r)*162.);
- float t=clock*.38;
- vec2 f=eddy(p,vec2(-.37+.11*sin(t),.25+.17*cos(t)),.21)*2.4
- -eddy(p,vec2(.28+.1*cos(t),.16+.09*sin(t)),.19)*2.8
- +eddy(p,vec2(.38,-.29+.13*sin(t)),.18)*2.1
- -eddy(p,vec2(-.26,-.24+.15*cos(t)),.2)*2.6;
- for(int i=0;i<10;i++){
-   float b=float(i)*32.37;
-   vec2 c=vec2(.52*sin(b+t*.83),.49*cos(3.15*b+t));
-   f+=eddy(p,c,.096)*4.5*cos(b);
- }
- v+=dt*.32*f;
+ // Apply the external force to the shared velocity grid before projection.
+ float seconds=clock+.42;
+ v+=dt*air*(breeze(p,seconds,-1.)+breeze(p,seconds,0.)+breeze(p,seconds,1.));
  frag=vec4(v*min(1.,3./max(.001,length(v))),0,1);`)
  const curl=shader(`float w=texture(A,uv+X).y-texture(A,uv-X).y-texture(A,uv+Y).x+texture(A,uv-Y).x;
  frag=vec4(w*.5,0,0,1);`)
@@ -121,53 +148,88 @@ function liquid(canvas,initial){
  const particle=shader(`
  vec4 prev=texture(B,uv),home=texture(C,uv),info=texture(D,uv);
  vec2 x=prev.xy,v=prev.zw;
- float type=home.z;
- if(type>1.5 && mod(clock+info.y,info.z)<dt){x=home.xy;v=vec2(0);}
+ // Persistent particles respond to local drag and elastic restoring force.
+ // The movement is shared by neighbours, with slightly looser attachment at the rim.
  vec2 flow=texture(A,x*.5+.5).xy;
- float speed=length(flow);
- float pull=type<.5?8.5:(type<1.5?2.1:.27);
- float follow=type<.5?.46:(type<1.5?.94:1.);
- float fast=smoothstep(.24,1.1,speed);
- vec2 target=flow*mix(follow,1.,fast)+(home.xy-x)*pull*(1.-.83*fast)/home.w;
- v=mix(v,target,1.-exp(-dt*(type>1.5?42.:21.)));
+ float d=smoothstep(.10,.98,info.w);
+ float pull=mix(3.1,6.8,d);
+ float follow=mix(.87,.59,d);
+ float fast=smoothstep(.19,1.05,length(flow));
+ vec2 target=flow*mix(follow,1.,fast)+(home.xy-x)*pull*(1.-.75*fast);
+ v=mix(v,target,1.-exp(-dt*16.));
  frag=vec4(x+v*dt,v);`)
  const dots=program(`#version 300 es
  precision highp float;precision highp sampler2D;
- uniform sampler2D A,B,C;
- uniform float scale,clock;
+ uniform sampler2D A,B,C,D;
+ uniform float scale,clock,intro;
  uniform vec2 size;
  out float opacity;
  void main(){
  ivec2 id=ivec2(gl_VertexID%${P},gl_VertexID/${P});
- vec4 a=texelFetch(A,id,0),b=texelFetch(B,id,0),c=texelFetch(C,id,0);
- float age=mod(clock+c.y,c.z);
- opacity=b.z<.5?.97:(b.z<1.5?.8:.56*min(1.,min(age*3.,(c.z-age)*1.8)));
- gl_Position=vec4(a.xy*size,0,1);gl_PointSize=max(1.12,scale*c.x);
+ vec4 a=texelFetch(A,id,0),c=texelFetch(C,id,0);
+ // Fixed opacity after assembly. No lifespan, fading or reseeding in idle.
+ opacity=mix(.45,.98,sqrt(c.w));
+ // The solver runs throughout the entrance. Each visible grain converges
+ // to its own live fluid position, with zero endpoint velocity offset.
+ vec2 position=a.xy*size;
+ if(intro<2.20){
+   vec4 spawn=texelFetch(D,id,0);
+   vec2 p=spawn.xy;
+   float t=intro;
+   float delay=.20+.42*spawn.z;
+   float duration=1.12+.46*spawn.w;
+   float u=clamp((t-delay)/duration,0.,1.);
+   float gather=u*u*u*(10.+u*(-15.+6.*u));
+   // Smooth, shared currents keep nearby grains moving together.
+   float n=3.6*p.x+1.7*p.y;
+   float m=4.1*p.y-1.4*p.x;
+   vec2 current=vec2(cos(m-1.65*t),sin(n+1.3*t));
+   current+=.36*vec2(sin(9.*p.y+2.2*t),cos(8.*p.x-1.8*t));
+   vec2 lateral=vec2(-p.y,p.x);
+   vec2 source=p+(.065+.048*t)*current;
+   source+=.014*vec2(cos(7.*t+34.*spawn.z),sin(6.*t+23.*spawn.w));
+   float arc=4.*gather*(1.-gather);
+   position=mix(source,position,gather)
+       +arc*(.16*current+.27*lateral*sin(n+m*.5+1.1));
+   float margin=1.-smoothstep(.71,.97,abs(position.y));
+   opacity=mix((.44+.52*spawn.w)*margin,opacity,gather);
+ }
+ gl_Position=vec4(position,0,1);gl_PointSize=max(1.12,scale*c.x*(1.+.46*(1.-smoothstep(.48,1.7,intro))));
  }`,`#version 300 es
  precision highp float;in float opacity;out vec4 frag;
  void main(){float a=opacity*(1.-smoothstep(.22,.5,length(gl_PointCoord-.5)));frag=vec4(vec3(.11,.19,.955)*a,a);}`)
- const arr=()=>new Float32Array(P*P*4),H=arr(),I=arr(),Z=arr()
+ const arr=()=>new Float32Array(P*P*4),H=arr(),I=arr(),Z=arr(),cloud=arr()
+ // Only the opening changes on reload. Mark samples and idle physics stay fixed.
+ const phase=Math.random()*Math.PI*2
+ const gaussian=()=>Math.sqrt(-2*Math.log(Math.max(.00001,Math.random())))*Math.cos(Math.random()*Math.PI*2)
  for(let i=0;i<initial.N;i++){
+  const a=2*Math.random()-1
+  const branch=Math.floor(Math.random()*5)
+  const dispersed=Math.random()<.32
+  const sx=dispersed?2.15*Math.random()-1.075:a*.87+.072*gaussian()
+  const sy=dispersed?1.86*Math.random()-.93:
+     .325*Math.sin(3.1*a+phase*.5+branch*.91)+.155*(branch-2)+gaussian()*(branch%2===0?.045:.108)
+  cloud.set([sx,sy,Math.random(),Math.random()],4*i)
   const x=initial.home[i*2],y=initial.home[i*2+1]
-  H.set([x,y,initial.kind[i],initial.mob[i]],4*i);Z.set([x,y,0,0],4*i)
-  I.set([initial.data[4*i+2],initial.age[i],initial.life[i],0],4*i)
+  H.set([x,y,0,0],4*i);Z.set([x,y,0,0],4*i)
+  I.set([initial.size[i],0,0,initial.density[i]],4*i)
  }
- let a=target(),b=target(),p=target(),q=target(),aux=target(),state=target(P,Z),next=target(P,arr()),home=target(P,H),info=target(P,I)
+ let a=target(),b=target(),p=target(),q=target(),aux=target(),state=target(P,Z),next=target(P,arr()),home=target(P,H),info=target(P,I),spawn=target(P,cloud)
  const cache=new Map()
  function use(pr,out,inputs){
   g.useProgram(pr);g.bindFramebuffer(g.FRAMEBUFFER,out?out.f:null)
   g.viewport(0,0,out?out.n:canvas.width,out?out.n:canvas.height)
-  if(!cache.has(pr))cache.set(pr,Object.fromEntries('A B C D point moveBy dt clock size scale'.split(' ').map(k=>[k,g.getUniformLocation(pr,k)])))
+  if(!cache.has(pr))cache.set(pr,Object.fromEntries('A B C D point moveBy dt clock air size scale intro'.split(' ').map(k=>[k,g.getUniformLocation(pr,k)])))
   const u=cache.get(pr)
   inputs.forEach((t,i)=>{g.activeTexture(g.TEXTURE0+i);g.bindTexture(g.TEXTURE_2D,t.t);g.uniform1i(u['ABCD'[i]],i)})
   return u
  }
  function pass(pr,out,...inputs){use(pr,out,inputs);g.drawArrays(g.TRIANGLES,0,3)}
  return {
-  step(dt,time,x,y,dx,dy){
+  step(dt,time,x,y,dx,dy,air){
    g.disable(g.BLEND)
    const u=use(transport,b,[a])
-   g.uniform1f(u.clock,time);g.uniform1f(u.dt,dt)
+   g.uniform1f(u.air,air);g.uniform1f(u.clock,time);g.uniform1f(u.dt,dt)
    g.uniform2f(u.point,x,y);g.uniform2f(u.moveBy,dx,dy);g.drawArrays(g.TRIANGLES,0,3)
    pass(curl,aux,b)
    g.uniform1f(use(confine,a,[b,aux]).dt,dt);g.drawArrays(g.TRIANGLES,0,3)
@@ -177,8 +239,9 @@ function liquid(canvas,initial){
    const t=use(particle,next,[a,state,home,info])
    g.uniform1f(t.clock,time);g.uniform1f(t.dt,dt);g.drawArrays(g.TRIANGLES,0,3);[state,next]=[next,state]
   },
-  draw(time,w,h,U,D){
-   const t=use(dots,null,[state,home,info])
+  draw(time,w,h,U,D,intro){
+   const t=use(dots,null,[state,home,info,spawn])
+   g.uniform1f(t.intro,intro)
    g.uniform1f(t.clock,time);g.uniform2f(t.size,2*U/w,2*U/h);g.uniform1f(t.scale,D*Math.max(.85,U/(w<600?245:325)))
    g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_ALPHA);g.clear(g.COLOR_BUFFER_BIT);g.drawArrays(g.POINTS,0,initial.N)
   },
@@ -191,18 +254,19 @@ function liquid(canvas,initial){
 }
 // Pass a dedicated, sized, position:relative (or absolute) decorative container.
 // Leave the host mounted only while the landing intro is visible.
-export function mountHXFluid(host, { onReady, onFallback, pointerSurface = host } = {}) {
+export function mountHXFluid(host, { onReady, onFallback, pointerSurface = host, softness = 0.08, airflow = 0.50 } = {}) {
  const canvas=document.createElement('canvas'),still=new Image()
  const media=matchMedia('(prefers-reduced-motion: reduce)')
  const events=new AbortController(),signal=events.signal
  const listen=(el,type,fn)=>el.addEventListener(type,fn,{passive:true,signal})
- let gpu,frame=0,last=0,time=0,W,H,D,U,mouse=null,prev=null,visible=true,broken=false,ready=false,decoded=false
+ let gpu,frame=0,last=null,time=0,intro=0,W,H,D,U,mouse=null,prev=null,visible=true,broken=false,ready=false,decoded=false
  still.alt='';still.src=svgURL
  for(const node of [canvas,still]){
   node.setAttribute('aria-hidden','true')
   Object.assign(node.style,{position:'absolute',inset:'0',margin:'auto',pointerEvents:'none',display:'block'})
   host.appendChild(node)
  }
+ still.style.display=media.matches?'block':'none'
  Object.assign(canvas.style,{width:'100%',height:'100%'})
  function clearPointer(){mouse=prev=null}
  function resize(){
@@ -221,27 +285,29 @@ export function mountHXFluid(host, { onReady, onFallback, pointerSurface = host 
  }
  function render(ms){
   if(signal.aborted||broken)return
-  const dt=last?Math.max(.001,Math.min(.035,(ms-last)*.001)):1/60
+  const elapsed=last===null?0:Math.max(0,(ms-last)*.001)
+  const dt=elapsed?Math.max(.001,Math.min(.035,elapsed)):1/60
+  intro=Math.min(2.2,intro+elapsed)
   last=ms;time+=dt
   const x=mouse?.x??9,y=mouse?.y??9
   let dx=prev?x-prev.x:0,dy=prev?y-prev.y:0
   const distance=Math.hypot(dx,dy)
   const gain=distance>.65?0:Math.min(1,.11/Math.max(.00001,distance),4*dt/Math.max(.00001,distance))
   prev=mouse
-  gpu.step(dt,time,x,y,dx*gain,dy*gain)
-  gpu.draw(time,W,H,U,D)
+  gpu.step(dt,time,x,y,dx*gain,dy*gain,Math.max(0,Math.min(2,airflow)))
+  gpu.draw(time,W,H,U,D,intro)
   frame=requestAnimationFrame(render)
   if(!ready){ready=true;onReady?.()}
  }
  function sync(){
   if(signal.aborted||broken||!decoded)return
-  cancelAnimationFrame(frame);last=0;clearPointer()
+  cancelAnimationFrame(frame);last=null;clearPointer()
   const off=media.matches
   canvas.style.display=off?'none':'block';still.style.display=off?'block':'none'
-  if(off){if(!ready){ready=true;onReady?.()}return}
+  if(off){intro=2.2;if(!ready){ready=true;onReady?.()}return}
   if(document.hidden||!visible)return
   try{
-   if(!gpu)gpu=liquid(canvas,initialState(W,still))
+   if(!gpu)gpu=liquid(canvas,initialState(W,still,Math.min(1,Math.max(0,softness))))
    render(performance.now())
   }catch(e){fallback(e)}
  }

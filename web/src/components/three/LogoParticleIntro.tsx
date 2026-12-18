@@ -179,6 +179,8 @@ export default function LogoParticleIntro({
     try {
       disposeFluid = mountHXFluid(stageEl, {
         pointerSurface: rootEl,
+        softness: 0.08,
+        airflow: 0.50,
         onFallback(err) {
           if (disposed) return;
           fallbackActive = true;

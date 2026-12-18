@@ -603,16 +603,23 @@
 
 .mask[data-wall-mode="adaptive"] .characterShadow {
   position: absolute;
-  z-index: 0;
+  left: 0;
+  top: 0;
+  width: 0;
+  aspect-ratio: 3.75;
   pointer-events: none;
-  background:
-    radial-gradient(ellipse 24% 36% at 29% 30%, #23335136, transparent),
-    radial-gradient(ellipse 24% 36% at 71% 30%, #23335136, transparent),
-    radial-gradient(ellipse 50% 45% at center, #1c305522, transparent);
-  filter: blur(3px);
+  background: radial-gradient(ellipse closest-side, #16264889, #2c41604d 50%, transparent);
+}
+
+.mask[data-wall-mode="adaptive"] .characterShadow::after {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  background: radial-gradient(ellipse closest-side, #243a622b, transparent);
 }
 
 .mask[data-wall-mode="adaptive"] .characterStill {
+  filter: drop-shadow(0 2px 2px #1b33561f);
   position: absolute;
   display: block;
   left: 62.5%;

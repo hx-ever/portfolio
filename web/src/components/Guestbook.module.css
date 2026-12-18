@@ -909,3 +909,25 @@
     animation: none;
   }
 }
+
+/* Keep the same obstacle for character framing when the signed form unmounts. */
+.overlay[data-adaptive-wall="true"] .dock {
+  min-height: 52px;
+}
+
+.overlay[data-adaptive-wall="true"] .dock[data-awaiting-owner] .form {
+  visibility: hidden;
+}
+
+.overlay[data-adaptive-wall="true"] .form[data-complete] {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(7px);
+  transition: transform 240ms ease, opacity 240ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay[data-adaptive-wall="true"] .form[data-complete] {
+    transition: none;
+  }
+}

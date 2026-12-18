@@ -14,6 +14,7 @@ import {
 } from "@/lib/deviceIdentity";
 import {
   compose,
+  outline,
   normalizeAdaptiveFeed,
   reach,
   safe,
@@ -360,36 +361,16 @@ function buildAdaptiveScene(
     if (r) obstacles.push(r);
   }
 
-  const extra = Math.ceil(a.h * 0.05);
-  const body: AdaptiveRect = {
-    x: a.x - extra,
-    y: a.y - 9,
-    w: a.w + 2 * extra,
-    h: a.h + Math.ceil(a.h * 0.04) + 12,
-  };
-  const face: AdaptiveRect = {
-    x: a.x - a.w * 0.24,
-    y: a.y - a.h * 0.07,
-    w: a.w * 1.48,
-    h: a.h * 0.288,
-  };
-  const gap = wide ? 18 : 10;
-  const edge = wide ? 22 : 10;
+  const body = a;
+  const contour = outline(body);
+  const gap = clampNum(Math.round(a.h * 0.032), 11, 18);
+  const edge = wide ? 22 : 12;
   const focus = { x: body.x + body.w / 2, y: a.y + a.h * 0.345 };
-  const limit = wide
-    ? clampNum(Math.round((w * h) / 113000), 4, 11)
-    : clampNum(Math.round((w * h) / 54000), 2, 9);
-
   return {
-    w,
-    h,
-    gap,
-    edge,
-    obstacles: [...obstacles, body, face],
-    body,
-    focus,
-    center: { x: focus.x / w, y: (a.y + a.h * 0.43) / h },
-    limit,
+    w, h, gap, edge, body, contour, focus,
+    obstacles: [...obstacles, ...contour],
+    limit: 11,
+    density: 0.166,
   };
 }
 
@@ -541,6 +522,7 @@ export default function Guestbook({
     plan: AdaptivePlacedBubble[];
   } | null>(null);
   const [signatureSummary, setSignatureSummary] = useState<TraceSignatureSummary | null>(null);
+  const [identityChecked, setIdentityChecked] = useState(false);
   const [liveError, setLiveError] = useState(false);
   const [ownMarkId, setOwnMarkId] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
@@ -678,7 +660,10 @@ export default function Guestbook({
       if (!controller.signal.aborted || controller.signal.reason === "timeout") setLiveError(true);
     } finally {
       window.clearTimeout(timeout);
-      if (liveRead.current === controller) liveRead.current = null;
+      if (liveRead.current === controller) {
+        liveRead.current = null;
+        if (!controller.signal.aborted || controller.signal.reason === "timeout") setIdentityChecked(true);
+      }
     }
   }, [resolveDeviceSummary, applyTracesSnapshot, normalizedSharedNoteId, avatarsOnly]);
 
@@ -732,6 +717,7 @@ export default function Guestbook({
   const activeOwnId = ownMarkId ?? savedId;
   const ownMark = marks.find((m) => m.id === activeOwnId)
     ?? (activeOwnId && fetchedOwnMark?.id === activeOwnId ? fetchedOwnMark : null);
+  const signedWall = useAdaptive && Boolean(ownMark?.signature);
   const showPhoneNote = avatarsOnly && ownMark !== null;
   const sharedMarkInWall = normalizedSharedNoteId
     ? marks.find((note) => matchesSharedRef(note, normalizedSharedNoteId)) ?? null
@@ -916,6 +902,14 @@ export default function Guestbook({
 
   useEffect(() => {
     if (!justSignedId) return;
+    if (signedWall) {
+      const active = document.activeElement;
+      if (active === signButtonRef.current || active === signatureInputRef.current || active === document.body) {
+        const target = list.current?.querySelector<HTMLElement>('[data-own="true"] [data-guestbook-bubble]')
+          ?? stageRef.current?.querySelector<HTMLElement>('[data-landing-cta] button');
+        target?.focus({ preventScroll: true });
+      }
+    }
     const timer = window.setTimeout(() => {
       const active = document.activeElement;
       const restoreFocus = active === signButtonRef.current || active === signatureInputRef.current;
@@ -925,9 +919,9 @@ export default function Guestbook({
         cancelAnimationFrame(focusFrameRef.current);
         focusFrameRef.current = requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
       }
-    }, SIGNATURE_CONFIRM_MS);
+    }, signedWall ? (prefersReducedMotion() ? 0 : 270) : SIGNATURE_CONFIRM_MS);
     return () => window.clearTimeout(timer);
-  }, [justSignedId]);
+  }, [justSignedId, signedWall, stageRef]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -999,7 +993,8 @@ export default function Guestbook({
       adaptiveSeedRef.current = Math.floor(Math.random() * 0x7fffffff) + 1;
     }
     const seed = adaptiveSeedRef.current;
-    const reusePrevious = sceneStamp === lastSceneStampRef.current ? lastPlacedRef.current : [];
+    // The solver revalidates retained positions against the current silhouette and controls.
+    const reusePrevious = lastPlacedRef.current;
 
     let cap = 0;
     let plan: AdaptivePlacedBubble[] = [];
@@ -1775,6 +1770,7 @@ export default function Guestbook({
               >
                 <div
                   data-glass-host={isOwn ? "" : undefined}
+                  tabIndex={isOwn ? -1 : undefined}
                   data-guestbook-bubble=""
                   className={styles.bubble}
                   role="group"
@@ -1888,6 +1884,7 @@ export default function Guestbook({
         id="leave-a-trace"
         className={styles.dock}
         data-signature-shelf={showShelf || undefined}
+        data-awaiting-owner={(useAdaptive && !identityChecked && !liveError) || undefined}
         data-guestbook-obstacle data-hero-dock data-landing-dock
       >
         {showShelf && (
@@ -1944,7 +1941,9 @@ export default function Guestbook({
             <NoteGlyph><SealStroke /></NoteGlyph>
           </button>
         )}
-        <form
+        {(!signedWall || signatureConfirmed) && <form
+          data-complete={signedWall || undefined}
+          inert={signedWall || undefined}
           className={styles.form}
           data-glass-host=""
           data-apart={actionApart}
@@ -2116,7 +2115,7 @@ export default function Guestbook({
               </button>
             )}
           </span>
-        </form>
+        </form>}
       </div>
     </div>
   );

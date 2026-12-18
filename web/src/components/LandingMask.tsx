@@ -440,20 +440,11 @@ function LandingMaskStage({
           data-revealed={stageVisible && (mascotReady || canMountModel === false)}
           aria-hidden="true"
         >
-          {nonPhoneWall && stageVisible && characterBounds && (
-            <div
-              className={styles.characterShadow}
-              style={{
-                left: `${Math.round(characterBounds.x + characterBounds.width * 0.02)}px`,
-                top: `${Math.round(
-                  characterBounds.y +
-                    characterBounds.height -
-                    Math.max(14, Math.round(characterBounds.height * 0.036)),
-                )}px`,
-                width: `${Math.round(characterBounds.width * 0.96)}px`,
-                height: `${Math.max(14, Math.round(characterBounds.height * 0.055))}px`,
-              }}
-            />
+          {nonPhoneWall && canMountModel && (
+            <>
+              <span className={styles.characterShadow} data-shoe-contact="" />
+              <span className={styles.characterShadow} data-shoe-contact="" />
+            </>
           )}
           {canMountModel === false && (
             <Image

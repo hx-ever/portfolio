@@ -47,6 +47,7 @@ export type AdaptiveScene = {
   density?: number;
   limit?: number;
   obstacles: readonly AdaptiveRect[];
+  contour?: readonly AdaptiveRect[];
   body?: AdaptiveRect | null;
   focus?: AdaptivePoint;
   center?: AdaptivePoint;
@@ -58,19 +59,19 @@ export type AdaptiveComposeOptions = {
   passes?: number;
 };
 
-type ResolvedScene = {
-  w: number;
-  h: number;
-  edge: number;
-  gap: number;
-  density: number;
-  limit?: number;
-  obstacles: readonly AdaptiveRect[];
-  body?: AdaptiveRect | null;
+type ResolvedScene = AdaptiveScene & {
+  body: AdaptiveRect;
   focus: AdaptivePoint;
-  center: AdaptivePoint;
+  contour: readonly AdaptiveRect[];
+  gap: number;
+  limit: number;
 };
-
+type Candidate = AdaptivePlacedBubble & {
+  d: number;
+  side: number;
+  inner: number;
+  charge: number;
+};
 export function seed32(str: string | number): number {
   let h = 2166136261;
   for (const c of String(str)) {
@@ -82,7 +83,7 @@ export function seed32(str: string | number): number {
 function random(seed: string | number): () => number {
   let n = seed32(seed);
   return () => {
-    n = (n + 0x6D2B79F5) | 0;
+    n = (n + 0x6d2b79f5) | 0;
     let t = Math.imul(n ^ (n >>> 15), 1 | n);
     t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
@@ -90,12 +91,7 @@ function random(seed: string | number): () => number {
 }
 
 export function clear(a: AdaptiveRect, b: AdaptiveRect, g = 0): boolean {
-  return (
-    a.x + a.w + g <= b.x ||
-    b.x + b.w + g <= a.x ||
-    a.y + a.h + g <= b.y ||
-    b.y + b.h + g <= a.y
-  );
+  return a.x + a.w + g <= b.x || b.x + b.w + g <= a.x || a.y + a.h + g <= b.y || b.y + b.h + g <= a.y;
 }
 
 function valid(b: AdaptiveRect): boolean {
@@ -132,267 +128,238 @@ const clamp = (v: number, l: number, h: number): number => Math.max(l, Math.min(
 const cx = (b: AdaptiveRect): number => b.x + b.w / 2;
 const cy = (b: AdaptiveRect): number => b.y + b.h / 2;
 
-// Sample legal x intervals along random and obstacle-tangent scanlines.
-// Inflating obstacles by the whole note footprint and gap gives forbidden origins.
-function pool(
-  note: AdaptiveMeasuredNote,
+// Body-normalized clearance to the closest section of the protected silhouette.
+function gapTo(a: AdaptiveRect, b: AdaptiveRect) {
+  return Math.hypot(
+    Math.max(a.x - b.x - b.w, b.x - a.x - a.w, 0),
+    Math.max(a.y - b.y - b.h, b.y - a.y - a.h, 0),
+  );
+}
+export function clearance(b: AdaptiveRect, s: AdaptiveScene) {
+  return Math.min(...(s.contour ?? (s.body ? [s.body] : [])).map((r) => gapTo(b, r)));
+}
+export function reach(b: AdaptiveRect, s: AdaptiveScene) {
+  if (!s.body || !s.focus) return 0;
+  const f = s.focus;
+  return (clearance(b, s) + 0.42 * Math.abs(cy(b) - f.y) + 0.08 * Math.abs(cx(b) - f.x)) / s.body.h;
+}
+export function outline(body: AdaptiveRect): AdaptiveRect[] {
+  const { x, y, w, h } = body;
+  // [start, end, half width] normalized by character height. Allow room for the idle sleeves and nod.
+  return [
+    [-0.03, 0.235, 0.15],
+    [0.23, 0.34, 0.186],
+    [0.33, 0.628, 0.275],
+    [0.62, 0.913, 0.14],
+    [0.91, 1.033, 0.168],
+  ].map(([a, z, r]) => ({ x: x + w / 2 - r * h, y: y + a * h, w: 2 * r * h, h: (z - a) * h }));
+}
+function candidates(
+  row: AdaptiveMeasuredNote,
   s: ResolvedScene,
-  rand: () => number,
+  rng: () => number,
   old?: AdaptivePlacedBubble,
-): AdaptivePlacedBubble[] {
-  const { w: W, h: H, gap: g, edge: e, obstacles } = s;
-  const out: AdaptivePlacedBubble[] = [];
-  for (const v of note.variants) {
-    const { w, h } = v;
-    const r = W - e - w;
-    const b = H - e - h;
-    if (r < e || b < e || !Number.isFinite(r + b) || w <= 0 || h <= 0) continue;
-    const base: Omit<AdaptivePlacedBubble, "x" | "y"> = {
-      id: note.id,
-      w,
-      h,
-      key: v.key,
-      penalty: v.penalty || 0,
-      mass: Math.sqrt(w * h) * (note.weight || 1),
-    };
-    if (old && old.w === w && old.h === h && old.key === v.key && safe(old, s)) {
-      out.push({ ...base, x: old.x, y: old.y });
+) {
+  const out: Candidate[] = [],
+    H = s.body.h,
+    X = s.focus.x;
+  const maxGap = Math.max(66, Math.min(H * 0.27, 138));
+  for (const v of row.variants) {
+    const { w, h, key, penalty = 0 } = v;
+    function tryAt(x: number, y: number) {
+      const b = { id: row.id, x: Math.round(x), y: Math.round(y), w, h, key, penalty };
+      if (!safe(b, s)) return;
+      const d = clearance(b, s);
+      if (d > maxGap || cy(b) < s.body.y - 0.042 * H || cy(b) > s.body.y + 0.92 * H) return;
+      const side = cx(b) < X ? -1 : 1;
+      out.push({
+        ...b,
+        mass: Math.sqrt(w * h) * (row.weight ?? 1),
+        d,
+        side,
+        inner: side < 0 ? b.x + w : b.x,
+        charge: (w + s.gap) * (h + s.gap),
+      });
     }
-    // Start with legal positions flanking the shoulders, then sample free space.
-    if (s.body) {
-      const a = s.body;
-      for (const side of [-1, 1]) {
-        for (const height of [0.22, 0.37, 0.55, 0.73, 0.92]) {
-          const offset = g + (6 + rand() * 28) * (s.w > 860 ? 1 : 0.48);
-          const x = Math.round(side < 0 ? a.x - w - offset : a.x + a.w + offset);
-          const y = Math.round(a.y + height * a.h - h / 2 + (rand() - 0.5) * a.h * 0.14);
-          const q: AdaptivePlacedBubble = { ...base, x: clamp(x, e, r), y: clamp(y, e, b) };
-          if (safe(q, s)) out.push(q);
-        }
-      }
+    if (old) {
+      tryAt(old.x, old.y);
+      tryAt(old.x + old.w - w, old.y);
+      tryAt(old.x + (old.w - w) / 2, old.y + (old.h - h) / 2);
     }
-    const ys = [e, b];
-    for (const o of obstacles) {
-      ys.push(Math.floor(o.y - g - h), Math.ceil(o.y + o.h + g));
-    }
-    for (let j = 0; j < 29; j++) {
-      ys.push(Math.round(e + ((b - e) * (j + rand())) / 29));
-    }
-    for (const y of new Set(ys)) {
-      if (y < e || y > b) continue;
-      let spans: Array<[number, number]> = [[e, r]];
-      for (const o of obstacles) {
-        if (y + h + g <= o.y || o.y + o.h + g <= y) continue;
-        const l = Math.floor(o.x - w - g);
-        const u = Math.ceil(o.x + o.w + g);
-        const tmp: Array<[number, number]> = [];
-        for (const [a, z] of spans) {
-          if (a <= l) tmp.push([a, Math.min(l, z)]);
-          if (z >= u) tmp.push([Math.max(a, u), z]);
-        }
-        spans = tmp;
-      }
-      for (const [a, z] of spans) {
-        const n = 1 + Math.floor((z - a) / 210);
-        for (let k = 0; k < n; k++) {
-          const x = Math.round(a + ((z - a) * (k + rand())) / n);
-          const box: AdaptivePlacedBubble = { ...base, x, y };
-          if (safe(box, s)) out.push(box);
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 60; i++) {
+        const y = Math.round(s.body.y + H * (-0.042 + (0.962 * (i + rng())) / 60) - h / 2);
+        const width = Math.max(
+          0,
+          ...s.contour.filter((r) => r.y < y + h + s.gap && r.y + r.h + s.gap > y).map((r) => r.w / 2),
+        );
+        for (const offset of [s.gap + 1 + rng() * H * 0.075, H * (0.094 + rng() * 0.215)]) {
+          tryAt(X + side * (width + offset) - (side < 0 ? w : 0), y);
         }
       }
     }
   }
   return out;
 }
-
-function displace(b: AdaptivePlacedBubble, p?: AdaptivePlacedBubble | null): number {
-  if (!p) return 0;
-  if (p.x === b.x && p.y === b.y && p.key === b.key) return 0;
-  return 0.42 + Math.min(1, Math.hypot(b.x - p.x, b.y - p.y) / 210);
-}
-
-// Distance from the nearest bubble edge to the protected upper torso.
-// A small centre term prevents a wide bubble spanning an entire distant lane.
-export function reach(
-  b: AdaptiveRect,
-  s: Pick<AdaptiveScene, "w" | "h" | "body" | "focus">,
-): number {
-  const focus = s.focus ?? { x: s.w * 0.5, y: s.h * 0.45 };
-  const x = clamp(focus.x, b.x, b.x + b.w);
-  const y = clamp(focus.y, b.y, b.y + b.h);
-  const unit = Math.max(120, s.body?.h || s.h * 0.5);
-  return (
-    (0.82 * Math.hypot(x - focus.x, (y - focus.y) * 0.92) +
-      0.18 * Math.hypot(cx(b) - focus.x, cy(b) - focus.y)) /
-    unit
-  );
-}
-
-function energy(
-  b: AdaptivePlacedBubble,
-  placed: readonly AdaptivePlacedBubble[],
+function score(
+  b: Candidate,
+  list: Candidate[],
   s: ResolvedScene,
-  previous?: AdaptivePlacedBubble | null,
-): number {
-  const x = cx(b);
-  const y = cy(b);
-  const W = s.w;
-  const H = s.h;
-  let nearest = 2;
-  let align = 0;
-  let repel = 0;
-  for (const a of placed) {
+  goal: { y: number; depth: number; space: number },
+  old?: AdaptivePlacedBubble,
+) {
+  const H = s.body.h,
+    at = cy(b),
+    small = b.w <= 0.26 * H;
+  let balance = 0,
+    nearest = Infinity,
+    lines = 0,
+    parallel = 0;
+  for (const a of list) {
     if (!clear(a, b, s.gap)) return Infinity;
-    const ox = Math.abs(cx(a) - x);
-    const oy = Math.abs(cy(a) - y);
-    const d = Math.hypot(ox / W, oy / H);
-    nearest = Math.min(nearest, d);
-    const edgeDist = Math.hypot(
-      Math.max(0, ox - (a.w + b.w) / 2),
-      Math.max(0, oy - (a.h + b.h) / 2),
-    );
-    repel += Math.max(0, 1 - edgeDist / (s.gap * 2.5)) ** 2;
-    if (Math.min(Math.abs(a.x - b.x), ox) < 9 && oy < H * 0.4) align += 0.12;
-    if (oy < 34 && ox < W * 0.55) align += 0.19 * (1 - oy / 34);
-    const innerEdge = x < s.focus.x ? b.x + b.w : b.x;
-    const adjacent = cx(a) < s.focus.x ? a.x + a.w : a.x;
-    if (oy < H * 0.3 && Math.abs(adjacent - innerEdge) < 36) {
-      align += 0.21 * (1 - Math.abs(adjacent - innerEdge) / 36);
+    balance += (a.side * a.mass) / H;
+    const dy = Math.abs(at - cy(a));
+    if (a.side === b.side) {
+      const dx = Math.abs(a.inner - b.inner);
+      const d = gapTo(a, b);
+      nearest = Math.min(nearest, d);
+      // Penalize repeated near-columns and a mechanical vertical rhythm.
+      lines += Math.max(0, 1 - dx / (0.117 * H)) ** 2 * (dy < 0.36 * H ? 1.42 : 0.55);
+      parallel += Number(dx < 0.062 * H);
+      if (dy < 0.32 * H) lines += 0.56 * Math.max(0, 1 - Math.abs(cx(a) - cx(b)) / (0.105 * H));
+    } else {
+      lines += 0.72 * Math.max(0, 1 - dy / (0.119 * H)) ** 2;
     }
   }
-  const rim = Math.min(b.x, W - b.x - b.w, b.y, H - b.y - b.h);
-  const ring = reach(b, s);
-
-  const side = x < s.focus.x ? -1 : 1;
-  const imbalance = placed.reduce((n, a) => n + (cx(a) < s.focus.x ? -1 : 1), 0);
-  const same =
-    placed.length && Math.sign(imbalance) === side
-      ? Math.min(0.56, 0.28 * Math.abs(imbalance))
-      : 0;
-  const centrality = placed.length < 2 ? 2.8 : 1.58;
-  const aboveOrBelow = Boolean(s.body && x > s.body.x && x < s.body.x + s.body.w);
-  const flankPenalty = aboveOrBelow && placed.length < 3 ? 0.48 : 0;
-  return (
-    ring * centrality +
-    flankPenalty +
-    same +
-    repel * 0.34 +
-    align * 0.85 +
-    b.penalty * 0.9 +
-    Math.max(0, 1 - rim / (s.edge * 2.1)) * 0.16 -
-    Math.min(nearest, 0.23) * 1.42 +
-    displace(b, previous) * 2.2
-  );
-}
-
-function finalScore(
-  arr: readonly AdaptivePlacedBubble[],
-  s: ResolvedScene,
-  previous: Map<string, AdaptivePlacedBubble>,
-): number {
-  if (!arr.length) return -Infinity;
-  let m = 0;
-  let x = 0;
-  let y = 0;
-  let cost = 0;
-  let area = 0;
-  for (let i = 0; i < arr.length; i++) {
-    const b = arr[i];
-    m += b.mass;
-    x += b.mass * cx(b);
-    y += b.mass * cy(b);
-    area += b.w * b.h;
-    cost += energy(b, arr.slice(0, i), s, previous.get(b.id));
-  }
-  const balance = Math.hypot(x / m / s.w - s.center.x, y / m / s.h - s.center.y);
-  const budget = area / (s.w * s.h);
-  return (
-    arr.length * 2.8 -
-    cost * 0.62 -
-    3.0 * balance -
-    18 * Math.max(0, budget - s.density) ** 2
-  );
-}
-
-// Notes must already be eligible, deduplicated and sorted newest-first.
-// A missing variant is a stopping point. Never filter out a failed row.
-export function compose(
-  scene: AdaptiveScene,
-  notes: readonly AdaptiveMeasuredNote[],
-  options: AdaptiveComposeOptions = {},
-): AdaptivePlacedBubble[] {
-  const small = scene.w <= 860;
-  const s: ResolvedScene = {
-    edge: scene.edge ?? (small ? 10 : 22),
-    gap: scene.gap ?? (small ? 10 : 18),
-    density: scene.density ?? (small ? 0.235 : 0.185),
-    ...scene,
-    center: scene.center ?? { x: 0.52, y: 0.43 },
-    focus: scene.focus ?? { x: scene.w * 0.5, y: scene.h * 0.45 },
-  };
-  if (
-    !Number.isFinite(s.w + s.h) ||
-    s.w <= 0 ||
-    s.h <= 0 ||
-    s.obstacles.some((o) => !valid(o))
-  ) {
-    return [];
-  }
-  const limit =
-    s.limit ??
-    (small
-      ? clamp(Math.round((s.w * s.h) / 54000), 2, 9)
-      : clamp(Math.round((s.w * s.h) / 113000), 4, 11));
-  const budget = s.w * s.h * s.density;
-  const seed = String(options.seed ?? 1);
-  const previous = new Map((options.previous ?? []).map((b) => [b.id, b]));
-  const working: Array<{ id: string; candidates: AdaptivePlacedBubble[] }> = [];
-  const seen = new Set<string>();
-  for (const n of notes.slice(0, Math.max(0, limit))) {
-    if (n.id == null || seen.has(n.id)) break;
-    seen.add(n.id);
-    const candidates = pool(n, s, random(`${seed}/${n.id}`), previous.get(n.id));
-    if (!candidates.length) break;
-    working.push({ id: n.id, candidates });
-  }
-  let winner: AdaptivePlacedBubble[] = [];
-  let score = -Infinity;
-  const passes = options.passes ?? 9;
-  for (let pass = 0; pass < passes; pass++) {
-    const rnd = random(`${seed}/trial/${pass}`);
-    const placed: AdaptivePlacedBubble[] = [];
-    let used = 0;
-    for (const n of working) {
-      let best: AdaptivePlacedBubble | undefined;
-      let cost = Infinity;
-      let charge = 0;
-      for (const b of n.candidates) {
-        const footprint = (b.w + s.gap) * (b.h + s.gap);
-        if (placed.length && used + footprint > budget) continue;
-        const v =
-          energy(b, placed, s, pass < 6 ? previous.get(n.id) : null) +
-          rnd() * (pass === 0 ? 0 : 0.28) +
-          (pass % 3 === 2 ? (3 * footprint) / budget : 0);
-        if (v < cost) {
-          best = b;
-          cost = v;
-          charge = footprint;
+  let cost = lines + Math.max(0, parallel - 1) * 2 + b.penalty * 1.23;
+  cost += Math.max(0, b.side * balance) * 2.5;
+  cost += Math.abs((at - s.body.y) / H - goal.y) * 1.4;
+  cost += Math.abs(b.d / H - goal.depth) * 3.9;
+  cost += Math.abs((at - s.focus.y) / H) * 0.64;
+  if (Number.isFinite(nearest)) {
+    cost += Math.abs(nearest / H - goal.space) * 3.9;
+    // A short reaction can sit beside its neighbour with a little vertical offset.
+    for (const a of list)
+      if (a.side === b.side && Math.min(a.w, b.w) < H * 0.23) {
+        const dx = Math.max(a.x - b.x - b.w, b.x - a.x - a.w);
+        const dy = Math.abs(cy(a) - at);
+        if (dx >= s.gap && dx <= s.gap + H * 0.066 && dy > 13 && dy < (a.h + b.h) * 0.54) {
+          cost -= 1.25;
+          break;
         }
       }
-      if (!best) break;
-      placed.push(best);
-      used += charge;
+    if (nearest > H * 0.21) cost += 1.3;
+  }
+  if (b.d > H * 0.17 && nearest > H * 0.15) cost += 1.6;
+  if (!small) cost += Math.max(0, b.d / H - 0.12) * 4;
+  if (old && (b.x !== old.x || b.y !== old.y || b.key !== old.key))
+    cost += 1.1 + Math.min(1, Math.hypot(b.x - old.x, b.y - old.y) / H) * 3;
+  return cost;
+}
+// Measure every message before solving. A blocked row always stops the prefix.
+export function compose(
+  scene: AdaptiveScene,
+  rows: readonly AdaptiveMeasuredNote[],
+  { seed = 1, previous = [], passes = 12 }: AdaptiveComposeOptions = {},
+): AdaptivePlacedBubble[] {
+  if (!scene.body || !valid(scene.body) || !Number.isFinite(scene.w + scene.h)) return [];
+  const body = scene.body;
+  const contour = scene.contour ?? outline(body);
+  const s: ResolvedScene = {
+    ...scene,
+    body,
+    focus: scene.focus ?? { x: cx(body), y: body.y + body.h * 0.345 },
+    gap: scene.gap ?? clamp(Math.round(body.h * 0.032), 11, 18),
+    limit: scene.limit ?? 11,
+    contour,
+    obstacles: scene.contour ? scene.obstacles : [...scene.obstacles, ...contour],
+  };
+
+  const old = new Map(previous.map((b) => [b.id, b]));
+  const budget = s.w * s.h * (s.density ?? 0.166),
+    items: Candidate[][] = [];
+  for (const row of rows.slice(0, s.limit)) {
+    const pool = candidates(row, s, random(seed + ":" + row.id), old.get(row.id));
+    if (!pool.length) break;
+    items.push(pool);
+  }
+  let winner: Candidate[] = [],
+    best = Infinity;
+  for (let p = 0; p < passes; p++) {
+    const list: Candidate[] = [],
+      rng = random(seed + "@" + p);
+    let total = 0,
+      area = 0;
+    for (const pool of items) {
+      let pick,
+        min = Infinity;
+      const goal = {
+        y: list.length < 2 ? 0.18 + rng() * 0.31 : 0.015 + rng() * 0.75,
+        depth: list.length < 2 ? 0.049 + rng() * 0.032 : 0.048 + rng() * 0.136,
+        space: rng() < 0.52 ? 0.036 : 0.139,
+      };
+      for (const b of pool) {
+        if (list.length && b.charge + area > budget) continue;
+        const value = score(b, list, s, goal, p < 9 ? old.get(b.id) : undefined) + rng() * 0.22;
+        if (value < min) {
+          min = value;
+          pick = b;
+        }
+      }
+      if (!pick) break;
+      list.push(pick);
+      total += min;
+      area += pick.charge;
     }
-    if (placed.length < winner.length) continue;
-    const val = finalScore(placed, s, previous);
-    if (placed.length > winner.length || val > score) {
-      winner = placed;
-      score = val;
+    for (const b of list) {
+      const q = old.get(b.id);
+      if (q) total += Math.min(1, Math.hypot(b.x - q.x, b.y - q.y) / s.body.h) * 8;
+    }
+    if (list.length > winner.length || (list.length === winner.length && total < best)) {
+      winner = list;
+      best = total;
     }
   }
-  return winner.every((b, i) => b.id === notes[i].id && safe(b, s, winner.slice(0, i)))
-    ? winner
-    : [];
+  // Repair a single changed footprint first, even if a new arrival displaced the author's row.
+  if (previous.length && winner.length) {
+    const hold: Candidate[] = [];
+    let area = 0,
+      changed = -1;
+    for (let i = 0; i < winner.length; i++) {
+      const q = old.get(rows[i].id);
+      const match =
+        q &&
+        items[i].find((b) => b.key === q.key && b.x === q.x && b.y === q.y && b.w === q.w && b.h === q.h);
+      if (!match) {
+        changed = i;
+        continue;
+      }
+      hold.push(match);
+      area += match.charge;
+    }
+    if (hold.length === winner.length && (area <= budget || hold.length === 1)) return hold;
+    if (hold.length === winner.length - 1) {
+      const prior = old.get(rows[changed].id);
+      const priorEdge = prior && (cx(prior) < s.focus.x ? prior.x + prior.w : prior.x);
+      let choice,
+        min = Infinity;
+      for (const b of items[changed]) {
+        if (hold.length && area + b.charge > budget) continue;
+        const cost =
+          score(b, hold, s, { y: 0.32, space: 0.066, depth: 0.087 }, prior) +
+          (prior && priorEdge !== undefined ? Math.hypot(b.inner - priorEdge, b.y - prior.y) * 0.16 : 0);
+        if (cost < min) {
+          min = cost;
+          choice = b;
+        }
+      }
+      if (choice) {
+        hold.splice(changed, 0, choice);
+        winner = hold;
+      }
+    }
+  }
+  return winner.every((b, i) => b.id === rows[i].id && safe(b, s, winner.slice(0, i))) ? winner : [];
 }
 
 /**

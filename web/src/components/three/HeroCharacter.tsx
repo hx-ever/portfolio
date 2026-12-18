@@ -8,6 +8,7 @@ import SceneLights from "./SceneLights";
 import { SIGNATURE_LIGHT } from "@/lib/palette";
 import { MASCOT_MODEL_URL } from "@/m7/config";
 import type { SceneRect } from "../guestbookLayout";
+import { createShoeContact } from "./shoeContact";
 import { fitHeroFrame } from "./heroFraming";
 
 const ACCENT = SIGNATURE_LIGHT;
@@ -53,6 +54,7 @@ export default function HeroCharacter({
   const root = useRef<THREE.Group>(null);
   const { scene, animations } = useGLTF(MASCOT_MODEL_URL, false, false);
 
+  const contact = useRef<ReturnType<typeof createShoeContact>>(null);
   const mixer = useMemo(() => new THREE.AnimationMixer(scene), [scene]);
   const ready = useRef(false);
   const hasPositioned = useRef(false);
@@ -266,6 +268,14 @@ export default function HeroCharacter({
       tmpQ.copy(target).multiply(sway);
       bone.quaternion.slerp(tmpQ, nonPhoneFocus && isReduced ? 1 : 0.2);
     });
+
+    if (nonPhoneFocus) {
+      g.updateMatrixWorld(true);
+      contact.current ??= createShoeContact(scene, stage, g.position.x);
+      contact.current?.(state.camera, state.size.width, state.size.height);
+    } else {
+      contact.current = null;
+    }
 
     if (!onPlacementChange || !resized) return;
     const { bounds } = frame;

@@ -178,11 +178,12 @@ function fitAdaptiveHeroFrame(
   if (chosenScale === 0) return null;
 
   position.y = center.y - verticalCenter * chosenScale;
-  return {
-    position,
-    scale: chosenScale,
-    bounds: projectMascotBounds(camera, viewport, position, chosenScale, IDLE_EXTENTS),
-  };
+  // The camera-fit box includes near-plane depth and extra padding. Expose
+  // the projected centre plane to the wall, which adds its own pose envelope.
+  const bounds = projectMascotBounds(camera, viewport, position, chosenScale, {
+    ...IDLE_EXTENTS, halfDepth: 0,
+  });
+  return { position, scale: chosenScale, bounds };
 }
 
 export function fitHeroFrame(

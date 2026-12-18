@@ -279,7 +279,7 @@
   padding: 4px 12px 4px 9px;
   gap: 6px;
   border-radius: inherit;
-  transition: width 250ms var(--ease-glide), padding-right 200ms var(--ease-glide);
+  transition: width 250ms var(--ease-glide);
   animation: swapComposer 260ms var(--ease-glide) both;
 }
 
@@ -390,10 +390,6 @@
   width: calc(100% - var(--field-height) * 1.25);
 }
 
-.form[data-action="true"][data-apart="false"] .composerFields {
-  padding-right: var(--field-height);
-}
-
 .form:not([data-glass-ready]) .composerFields,
 .form:not([data-glass-ready])[data-apart="true"] .actionSlot {
   background: var(--glass);
@@ -463,7 +459,7 @@
   pointer-events: auto;
   cursor: pointer;
   animation: revealAction 260ms var(--ease-spring) both;
-  transition: translate 200ms var(--ease-glide), color 180ms var(--ease-settle);
+  transition: color 180ms var(--ease-settle);
 }
 
 .actionButton:disabled {
@@ -474,10 +470,6 @@
 @keyframes revealAction {
   from { opacity: 0; transform: translateX(-10px) scale(0.6); }
   to { opacity: 1; transform: none; }
-}
-
-.form[data-apart="false"] .actionSlot .actionButton {
-  translate: -3px;
 }
 
 .actionSlot .actionButton:focus-visible {

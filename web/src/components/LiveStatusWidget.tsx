@@ -1,29 +1,13 @@
 "use client";
 
-import { motion, useReducedMotion, useSpring, useTransform } from "framer-motion";
-import { useEffect } from "react";
 import { StaticGlass } from "./ButtonGlass";
+import GlassCounter from "./liquid-glass/glass-counter";
 import { HERO_ACCENT } from "@/lib/sections";
 import { useLiveStats } from "@/lib/useLiveStats";
 import styles from "./LiveStatusWidget.module.css";
 
-// Soft, non-bouncy count-up: higher damping so the value settles without
-// overshoot, matching a professional tone rather than a game score.
-const SPRING = { stiffness: 80, damping: 26, mass: 1 };
-
-function AnimatedNumber({ value }: { value: number | null }) {
-  const reduced = useReducedMotion();
-  const spring = useSpring(0, SPRING);
-  const text = useTransform(spring, (v) => Math.round(v).toLocaleString());
-
-  useEffect(() => {
-    if (value == null) return;
-    if (reduced) spring.jump(value);
-    else spring.set(value);
-  }, [value, reduced, spring]);
-
-  if (value == null) return <span className={styles.num}>—</span>;
-  return <motion.span className={styles.num}>{text}</motion.span>;
+function StatCounter({ value }: { value: number | null }) {
+  return <GlassCounter value={value ?? 0} follow locales="en-US" className={styles.num} />;
 }
 
 export default function LiveStatusWidget() {
@@ -46,23 +30,23 @@ export default function LiveStatusWidget() {
                 <span className={styles.halo} />
                 <span className={styles.dot} />
               </span>
-              <span className={styles.onlineText}>
-                <AnimatedNumber value={online} />
+              <span className={styles.onlineText} data-loading={online == null || undefined}>
+                <StatCounter value={online} />
                 <span className={styles.label}>online now</span>
               </span>
             </div>
 
             <span className={styles.divider} aria-hidden="true" />
 
-            <div className={styles.stat}>
-              <AnimatedNumber value={currentPageViews} />
+            <div className={styles.stat} data-loading={currentPageViews == null || undefined}>
+              <StatCounter value={currentPageViews} />
               <span className={styles.label}>views here</span>
             </div>
 
             <span className={styles.divider} aria-hidden="true" />
 
-            <div className={styles.stat}>
-              <AnimatedNumber value={totalViews} />
+            <div className={styles.stat} data-loading={totalViews == null || undefined}>
+              <StatCounter value={totalViews} />
               <span className={styles.label}>total views</span>
             </div>
           </>

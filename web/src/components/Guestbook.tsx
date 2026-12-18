@@ -1006,7 +1006,7 @@ export default function Guestbook({
   const isLocked = Boolean(activeOwnId) && !showSignature;
   const shareCopied = Boolean(ownMark && copiedNoteId === ownMark.id);
   const showAction = hasText || submitting || Boolean(activeOwnId);
-  const actionApart = isShareMode ? !shareCopied : (!submitting && hasText);
+  const actionApart = showAction;
   const isSignatureInvalid = feedback?.kind === "validation" && feedback.target === "signature";
   const isMessageInvalid = feedback?.kind === "validation" && feedback.target !== "signature";
 

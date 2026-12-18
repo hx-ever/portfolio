@@ -392,7 +392,7 @@ function LandingMaskStage({
         </div>
       )}
 
-      {/* Step 1: 26,000-dot WebGL particle logo intro overlay */}
+      {/* Step 1: 2D GPU Fluid logo intro overlay */}
       {showIntroOverlay && (
         <div
           ref={introOverlayRef}

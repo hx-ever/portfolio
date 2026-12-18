@@ -40,7 +40,7 @@
   transition: opacity 280ms var(--ease-settle);
 }
 
-/* Step 1: 26,000-dot WebGL particle intro overlay */
+/* Step 1: 2D GPU Fluid logo intro overlay */
 .introOverlay {
   position: absolute;
   inset: 0;

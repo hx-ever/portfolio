@@ -1,0 +1,306 @@
+@property --project-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #283ff4;
+}
+
+:global(html):has(.galleryRoot) {
+  scroll-snap-type: none;
+  scroll-behavior: auto;
+  scrollbar-gutter: auto;
+}
+
+.galleryRoot {
+  position: relative;
+  width: 100%;
+}
+
+.gallery {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  overflow-x: clip;
+  color: var(--fg);
+  background: var(--bg);
+  transition: --project-accent 360ms ease;
+}
+
+.layout {
+  position: relative;
+  width: 100%;
+  max-width: var(--content-width);
+  margin: 0 auto;
+  min-height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
+  align-items: center;
+  padding: 80px max(var(--page-gutter), 56px) 32px var(--page-gutter);
+  gap: clamp(24px, 4vw, 64px);
+}
+
+.stage {
+  position: relative;
+  isolation: isolate;
+  height: min(68svh, 640px);
+  min-width: 0;
+  min-height: 0;
+}
+
+.slot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.studioStill {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  will-change: transform, opacity;
+}
+
+.studioStill img {
+  display: block;
+  width: min(100%, 150cqh);
+  height: auto;
+  border-radius: 14px;
+}
+
+/* Arx enters from above its stage. Keep the canvas headroom in sync with EchoModel. */
+.bleedTop {
+  position: absolute !important;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: -160px;
+  width: auto !important;
+  height: auto !important;
+}
+
+/* Keep the still in the normal stage when the animated entry is unavailable. */
+.bleedTop .studioStill {
+  top: 160px;
+}
+
+.copy {
+  position: relative;
+  min-width: 0;
+}
+
+.copyText {
+  position: relative;
+}
+
+.copyOutgoing {
+  position: absolute;
+  inset: 0 0 auto 0;
+  pointer-events: none;
+}
+
+.tag {
+  display: inline-block;
+  font: 500 12px/1.5 var(--font-mono), monospace;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.tagIndex {
+  color: var(--project-accent, var(--accent));
+  transition: color 360ms ease;
+}
+
+.titleMask {
+  position: relative;
+  overflow: hidden;
+  margin-top: 12px;
+}
+
+.title {
+  font-family: var(--font-display), sans-serif;
+  font-weight: 700;
+  font-size: clamp(42px, 5.5vw, 76px);
+  line-height: 1;
+  letter-spacing: -0.035em;
+  color: var(--project-accent, var(--accent));
+  transition: color 360ms ease;
+}
+
+.titleIn {
+  animation: title-in 355ms var(--ease-glide) 245ms both;
+}
+
+.titleOut {
+  animation: title-out 285ms var(--ease-settle) forwards;
+}
+
+.description {
+  margin-top: 16px;
+  max-width: 62ch;
+  min-height: calc(3 * 1.6em);
+  font-size: clamp(16px, 1.5vw, 18px);
+  line-height: 1.6;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.detailIn {
+  animation: detail-in 245ms var(--ease-glide) 250ms both;
+}
+
+.detailOut {
+  animation: detail-out 200ms ease forwards;
+}
+
+.ctaRow {
+  position: relative;
+}
+
+.ctaRow :global(button),
+.ctaRow :global(a) {
+  border-color: var(--project-accent, var(--accent));
+  color: var(--project-accent, var(--accent));
+  transition:
+    color 360ms ease,
+    border-color 360ms ease,
+    background-color 200ms var(--ease-settle),
+    box-shadow 220ms var(--ease-glide);
+}
+
+@keyframes title-out {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(-105% * var(--travel-dir, 1)));
+  }
+}
+
+@keyframes title-in {
+  from {
+    transform: translateY(calc(105% * var(--travel-dir, 1)));
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes detail-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(calc(-8px * var(--travel-dir, 1)));
+  }
+}
+
+@keyframes detail-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(9px * var(--travel-dir, 1)));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gallery,
+  .tagIndex,
+  .title,
+  .ctaRow :global(button),
+  .ctaRow :global(a) {
+    transition: none !important;
+  }
+
+  .titleIn,
+  .titleOut,
+  .detailIn,
+  .detailOut {
+    animation: none !important;
+  }
+}
+
+@media (max-width: 880px) {
+  .tag {
+    display: none;
+  }
+
+  .layout {
+    width: 100%;
+    min-height: min(100dvh, 720px);
+    align-self: center;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(144px, 1fr) auto;
+    padding: 80px var(--page-gutter) max(66px, calc(58px + env(safe-area-inset-bottom)));
+    gap: 10px;
+  }
+
+  .stage {
+    height: 100%;
+    min-height: 180px;
+    max-height: none;
+    align-self: stretch;
+  }
+
+  .titleMask {
+    margin-top: 0;
+  }
+
+  .title {
+    font-size: clamp(32px, 8.2vw, 56px);
+  }
+
+  .description {
+    margin-top: 8px;
+    line-height: 1.42;
+    min-height: calc(3 * 1.42em);
+  }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 550px) {
+  .tag {
+    display: none;
+  }
+
+  .layout {
+    width: 100%;
+    min-height: 100vh;
+    min-height: 100dvh;
+    align-self: stretch;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(125px, 1fr);
+    padding-block: var(--touch-nav-clearance) max(58px, calc(52px + env(safe-area-inset-bottom)));
+    padding-inline: max(var(--page-gutter), env(safe-area-inset-left))
+      max(var(--page-gutter), env(safe-area-inset-right));
+    gap: clamp(14px, 4vw, 44px);
+  }
+
+  .stage {
+    height: 100%;
+    min-height: 125px;
+    max-height: none;
+  }
+
+  .titleMask {
+    margin-top: 0;
+  }
+
+  .title {
+    font-size: clamp(29px, 5vw, 46px);
+  }
+
+  .description {
+    margin-top: 8px;
+    font-size: 16px;
+    line-height: 1.4;
+    min-height: auto;
+  }
+}

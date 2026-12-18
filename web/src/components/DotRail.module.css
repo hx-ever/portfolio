@@ -17,12 +17,54 @@
   opacity: 1;
 }
 
+.step,
 .dot {
   position: relative;
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.step {
+  color: var(--accent, var(--signature));
+  transition: background-color 180ms ease, opacity 180ms ease;
+}
+
+.step svg {
+  width: 23px;
+  height: 23px;
+  transition: translate 180ms ease;
+}
+
+.step[aria-disabled="true"] {
+  opacity: 0.22;
+  cursor: default;
+}
+
+.step:focus-visible,
+.dot:focus-visible {
+  outline: 2px solid var(--signature);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .step:not([aria-disabled="true"]):hover {
+    background: var(--glass);
+  }
+
+  .step[data-dir="up"]:not([aria-disabled="true"]):hover svg {
+    translate: 0 -2px;
+  }
+
+  .step[data-dir="down"]:not([aria-disabled="true"]):hover svg {
+    translate: 0 2px;
+  }
 }
 
 .dotLabel {
@@ -61,11 +103,11 @@
   border-radius: 999px;
   background: var(--dim);
   transition:
-    height 160ms cubic-bezier(.22, 1, .36, 1),
+    height 160ms var(--ease-glide, cubic-bezier(.22, 1, .36, 1)),
     background-color 160ms ease;
 }
 
-.dot[data-active="true"]::before {
+.dot:is([data-active="true"], [aria-current="location"])::before {
   height: 22px;
   background: var(--dot-color, var(--signature));
   transition-duration: 220ms, 160ms;
@@ -73,8 +115,16 @@
 
 @media (prefers-reduced-motion: reduce) {
   .dot::before,
-  .dot[data-active="true"]::before {
+  .dot:is([data-active="true"], [aria-current="location"])::before,
+  .step,
+  .step svg {
     transition: none;
+  }
+}
+
+@media (pointer: coarse), (max-height: 420px) {
+  .step {
+    display: none;
   }
 }
 
@@ -85,7 +135,10 @@
     transform: none;
   }
 
-  .dot { display: none; }
+  .step,
+  .dot {
+    display: none;
+  }
 
   .index {
     display: inline-flex;

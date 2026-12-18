@@ -60,6 +60,44 @@ function initialState(W,still,softness){
  }
  return {N,home,size,density}
 }
+// Latest arrival is 0.685 s of drift plus 2.19 s of travel. Keep the
+// live fluid running during the entire entrance and after the last arrival.
+const ASSEMBLY_SECONDS=2.9
+
+// A packet holds neighbouring grains of the finished mark. Spread the packets
+// across the screen by rank so the starting cloud has no logo silhouette.
+// Keep each grain’s index, home and opacity throughout the flight.
+function launchField(initial,cloud){
+ const cells=new Map(),packets=[]
+ // Jitter the cells so adjacent packets interleave as they settle.
+ const cellsPerUnit=Math.sqrt(initial.N)*.39
+ const stride=Math.ceil(1.36*cellsPerUnit)+4
+ const cell=value=>Math.floor(value*cellsPerUnit+2.8*(Math.random()-.5))
+ for(let i=0;i<initial.N;i++){
+  const x=initial.home[2*i],y=initial.home[2*i+1]
+  const key=cell(x)+stride*cell(y)
+  let packet=cells.get(key)
+  if(!packet){
+   packet={x,y,ids:[]}
+   cells.set(key,packet);packets.push(packet)
+  }
+  packet.ids.push(i)
+ }
+ // Match broad regions of the cloud to their nearest strokes. Jitter the
+ // mapping so that particles approach each stroke from different directions.
+ packets.sort((a,b)=>a.y-b.y)
+ const band=Math.ceil(packets.length/10)
+ for(let start=0;start<packets.length;start+=band){
+  const row=packets.slice(start,start+band).sort((a,b)=>a.x-b.x)
+  for(let j=0;j<row.length;j++){
+   const x=3.6*((j+Math.random())/row.length-.5)+.58*(Math.random()-.5)
+   const y=3.6*((start+Math.random()*row.length)/packets.length-.5)
+   const lag=Math.random(),skew=Math.random()
+   const origin=[x,y,lag,skew]
+   for(const i of row[j].ids)cloud.set(origin,4*i)
+  }
+ }
+}
 function liquid(canvas,initial){
  const g=canvas.getContext('webgl2',{alpha:true,antialias:false})
  if(!g||!g.getExtension('EXT_color_buffer_float'))throw Error('需要支持浮点纹理的 WebGL 2 浏览器')
@@ -161,66 +199,54 @@ function liquid(canvas,initial){
  const dots=program(`#version 300 es
  precision highp float;precision highp sampler2D;
  uniform sampler2D A,B,C,D;
- uniform float scale,phase,intro,dotScale,visibility;
+ uniform float scale,phase,intro;
  uniform vec2 size;
  out float opacity;out vec3 ink;
  void main(){
  ivec2 id=ivec2(gl_VertexID%${P},gl_VertexID/${P});
  vec4 a=texelFetch(A,id,0),c=texelFetch(C,id,0);
- // Fixed opacity after assembly. No lifespan, fading or reseeding in idle.
+ // A single point pass. No opacity ramp or second layer for the logo.
  opacity=mix(.45,.98,sqrt(c.w));
- // Keep the original mark, including its live GPU velocity, as the endpoint.
  vec2 position=a.xy*size;
  float diameter=max(1.12,scale*c.x);
  ink=vec3(.11,.19,.955);
- if(intro<2.20){
+ if(intro<${ASSEMBLY_SECONDS}){
    vec4 seed=texelFetch(D,id,0);
-   // Work in units of the short screen dimension so curves remain round
-   // on portrait, landscape and ultrawide displays. The field extends offscreen.
+   // Isotropic coordinates across landscape and portrait viewports.
    vec2 frame=max(size.x,size.y)/size;
    vec2 p=seed.xy*frame;
    float t=intro;
-   float drift=.84+.28*seed.z;
-   // Broad gaps and denser knots ride the same current as the grains.
-   float stream=sin(2.9*p.y+1.3*sin(p.x*2.6+phase)+phase)
-               +.71*cos(3.45*p.x-1.44*p.y+.84*cos(4.1*p.y))
-               +.24*sin(5.3*p.y-6.1*p.x);
-   float density=.16+1.64*smoothstep(-.82,1.15,stream);
-   float prominence=1.-smoothstep(.14,1.,seed.w/(density*visibility));
    float timing=.5+.5*sin(2.4*p.x+1.35*p.y+phase);
-   float delay=.12+.32*timing+.17*seed.z;
-   float travel=fract(seed.z*19.74+seed.w*7.81);
-   float duration=1.08+.50*travel;
+   float pocket=.5+.5*sin(2.6*p.y-1.65*p.x+1.2*sin(2.3*p.x+phase)+phase);
+   float lag=smoothstep(.04,.96,.45*pocket+.55*seed.z);
+   float tail=lag*lag*lag;
+   float reach=smoothstep(.12,2.35,length(p-texelFetch(B,id,0).xy*size*frame));
+   float delay=.075+.13*timing+.16*lag+.32*tail;
+   float duration=1.10+.18*reach+.63*lag+.28*tail;
    float u=clamp((t-delay)/duration,0.,1.);
-   float gather=u*u*u*(10.+u*(-15.+6.*u));
-   float reveal=smoothstep(.73,1.,gather);
-   // Skip invisible grains until they can contribute. Their fluid state
-   // still evolves every frame alongside the larger particles.
-   if(prominence==0. && reveal==0.){
-     gl_Position=vec4(2.,2.,0.,1.);gl_PointSize=1.;
-     return;
-   }
-   float wind=phase+drift*t;
-   // Smooth cross-currents. Neighbours travel together across the viewport.
+   // Each packet has its own acceleration. Small differences between grains
+   // stretch a packet into a wisp while it is moving.
+   vec2 grain=c.yz;
+   u+=(.46-.92*seed.w+.077*grain.x)*u*(1.-u);
+   float gather=clamp(u*u*u*(10.+u*(-15.+6.*u)),0.,1.);
+   float wind=phase+(.84+.28*seed.z)*t;
    vec2 q=p;
    q.x+=.33*sin(2.6*q.y+wind)+.12*cos(4.4*q.y-1.2*wind);
    q.y+=.32*cos(2.2*q.x-1.1*wind)+.09*sin(5.2*q.x+wind);
    q.x+=.16*sin(3.3*q.y-1.42*wind);
    float eddy=sin(2.1*p.y+.86*p.x+phase)+.55*cos(2.8*p.x-1.5*p.y);
-   // Ease the transverse current away with zero residual speed as the
-   // particle joins the live simulation, without snapping or overshooting.
-   float angle=(.46+.34*eddy)*gather;
+   float angle=(.60+.35*eddy+.10*grain.y)*gather;
    float sn=sin(angle),cs=cos(angle);
    vec2 path=mat2(cs,sn,-sn,cs)*q;
+   float spread=.001+.003*seed.w;
+   path+=grain*(spread+.052*gather);
+   // Join this grain's own moving GPU state with zero relative velocity.
    position=mix(path/frame,position,gather);
-
-   // An airy foreground carries the fine grain into view close to the mark.
-   float depth=smoothstep(.04,1.,seed.z);
-   float cloudAlpha=prominence*(.37+.58*depth);
-   opacity=mix(cloudAlpha,opacity,reveal);
-   float large=dotScale*(2.75+5.2*depth*depth);
-   diameter=mix(large,diameter,smoothstep(.18,.94,gather));
-   ink=mix(vec3(.39,.54,1.),ink,max(depth,reveal));
+   // Give the leading grains weight while the packet is still together.
+   float loose=1.-gather;
+   float weight=1.-smoothstep(.03,.82,length(grain));
+   diameter+=scale*(.32+weight*(1.6+3.1*seed.w))*loose*(.45+.55*loose);
+   ink+=vec3(.30,.34,.045)*loose*(.16+.84*seed.z);
  }
  gl_Position=vec4(position,0,1);gl_PointSize=diameter;
  }`,`#version 300 es
@@ -229,20 +255,19 @@ function liquid(canvas,initial){
  const arr=()=>new Float32Array(P*P*4),H=arr(),I=arr(),Z=arr(),cloud=arr()
  // Only the opening changes on reload. Mark samples and idle physics stay fixed.
  const phase=Math.random()*Math.PI*2
- // Use a seed field larger than the viewport on all four sides. The
- // extra margin also supplies particles while the currents flow across it.
+ launchField(initial,cloud)
  for(let i=0;i<initial.N;i++){
-  cloud.set([3.6*Math.random()-1.8,3.6*Math.random()-1.8,Math.random(),Math.random()],4*i)
   const x=initial.home[i*2],y=initial.home[i*2+1]
   H.set([x,y,0,0],4*i);Z.set([x,y,0,0],4*i)
-  I.set([initial.size[i],0,0,initial.density[i]],4*i)
+  const r=Math.sqrt(Math.random()),angle=2*Math.PI*Math.random()
+  I.set([initial.size[i],r*Math.cos(angle),r*Math.sin(angle),initial.density[i]],4*i)
  }
  let a=target(),b=target(),p=target(),q=target(),aux=target(),state=target(P,Z),next=target(P,arr()),home=target(P,H),info=target(P,I),spawn=target(P,cloud)
  const cache=new Map()
  function bindProgram(pr,out,inputs){
   g.useProgram(pr);g.bindFramebuffer(g.FRAMEBUFFER,out?out.f:null)
   g.viewport(0,0,out?out.n:canvas.width,out?out.n:canvas.height)
-  if(!cache.has(pr))cache.set(pr,Object.fromEntries('A B C D point moveBy dt clock air size scale intro phase dotScale visibility'.split(' ').map(k=>[k,g.getUniformLocation(pr,k)])))
+  if(!cache.has(pr))cache.set(pr,Object.fromEntries('A B C D point moveBy dt clock air size scale intro phase'.split(' ').map(k=>[k,g.getUniformLocation(pr,k)])))
   const u=cache.get(pr)
   inputs.forEach((t,i)=>{g.activeTexture(g.TEXTURE0+i);g.bindTexture(g.TEXTURE_2D,t.t);g.uniform1i(u['ABCD'[i]],i)})
   return u
@@ -265,12 +290,7 @@ function liquid(canvas,initial){
   draw(w,h,U,D,intro){
    const t=bindProgram(dots,null,[state,home,info,spawn])
    g.uniform1f(t.intro,intro)
-   const short=Math.min(w,h)
    g.uniform1f(t.phase,phase)
-   g.uniform1f(t.dotScale,D*Math.max(.78,Math.min(1.45,short/700)))
-   // Keep apparent spacing comparable across viewport sizes and pixel ratios.
-   const megapixels=w*h/1e6
-   g.uniform1f(t.visibility,Math.max(.08,Math.min(.32,7200*megapixels/initial.N)))
    g.uniform2f(t.size,2*U/w,2*U/h);g.uniform1f(t.scale,D*Math.max(.85,U/(w<600?245:325)))
    g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_ALPHA);g.clear(g.COLOR_BUFFER_BIT);g.drawArrays(g.POINTS,0,initial.N)
   },
@@ -289,6 +309,9 @@ export function mountHXFluid(host, { onReady, onFallback, pointerSurface = host,
  const events=new AbortController(),signal=events.signal
  const listen=(el,type,fn)=>el.addEventListener(type,fn,{passive:true,signal})
  let gpu,frame=0,last=null,time=0,intro=0,W,H,D,U,mouse=null,prev=null,visible=true,broken=false,ready=false,decoded=false
+ // A cold WebGL start can stall the first frame. Absorb up to 600 ms
+ // while leaving at least 300 ms for the settled mark in the 3.8 s intro.
+ let stallAllowance=.6
  still.alt='';still.src=svgURL
  for(const node of [canvas,still]){
   node.setAttribute('aria-hidden','true')
@@ -316,7 +339,11 @@ export function mountHXFluid(host, { onReady, onFallback, pointerSurface = host,
   if(signal.aborted||broken)return
   const elapsed=last===null?0:Math.max(0,(ms-last)*.001)
   const dt=elapsed?Math.max(.001,Math.min(.035,elapsed)):1/60
-  intro=Math.min(2.2,intro+elapsed)
+  if(intro<ASSEMBLY_SECONDS){
+   const stall=Math.min(stallAllowance,Math.max(0,elapsed-1/15))
+   stallAllowance-=stall
+   intro=Math.min(ASSEMBLY_SECONDS,intro+(elapsed-stall))
+  }
   last=ms;time+=dt
   const x=mouse?.x??9,y=mouse?.y??9
   let dx=prev?x-prev.x:0,dy=prev?y-prev.y:0
@@ -333,7 +360,7 @@ export function mountHXFluid(host, { onReady, onFallback, pointerSurface = host,
   cancelAnimationFrame(frame);last=null;clearPointer()
   const off=media.matches
   canvas.style.display=off?'none':'block';still.style.display=off?'block':'none'
-  if(off){intro=2.2;if(!ready){ready=true;onReady?.()}return}
+  if(off){intro=ASSEMBLY_SECONDS;if(!ready){ready=true;onReady?.()}return}
   if(document.hidden||!visible)return
   try{
    if(!gpu)gpu=liquid(canvas,initialState(W,still,Math.min(1,Math.max(0,softness))))

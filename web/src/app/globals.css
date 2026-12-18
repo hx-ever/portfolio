@@ -16,13 +16,11 @@
   --signature: #283ff4;
   --signature-rgb: 40, 63, 244;
   --signature-deep: #192cc2;
-  --mint: #61ebc6;
-  --mint-tint: #d9fff3;
   --lemon: #f4fa73;
   --focus: var(--signature);
   --focus-dark: #a3b6ff;
-  --success: #00664e;
-  --success-surface: var(--mint-tint);
+  --success: var(--signature-deep);
+  --success-surface: var(--signature-tint);
   --error: #af2052;
   --glass: rgb(247 250 255 / 94%);
   --signature-tint: #e1e7ff;

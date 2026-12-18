@@ -109,7 +109,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .links a:hover {
-    background: var(--mint-tint);
+    background: var(--signature-tint);
   }
 
   .links a:hover > canvas {

@@ -161,88 +161,117 @@ function liquid(canvas,initial){
  const dots=program(`#version 300 es
  precision highp float;precision highp sampler2D;
  uniform sampler2D A,B,C,D;
- uniform float scale,clock,intro;
+ uniform float scale,phase,intro,dotScale,visibility;
  uniform vec2 size;
- out float opacity;
+ out float opacity;out vec3 ink;
  void main(){
  ivec2 id=ivec2(gl_VertexID%${P},gl_VertexID/${P});
  vec4 a=texelFetch(A,id,0),c=texelFetch(C,id,0);
  // Fixed opacity after assembly. No lifespan, fading or reseeding in idle.
  opacity=mix(.45,.98,sqrt(c.w));
- // The solver runs throughout the entrance. Each visible grain converges
- // to its own live fluid position, with zero endpoint velocity offset.
+ // Keep the original mark, including its live GPU velocity, as the endpoint.
  vec2 position=a.xy*size;
+ float diameter=max(1.12,scale*c.x);
+ ink=vec3(.11,.19,.955);
  if(intro<2.20){
-   vec4 spawn=texelFetch(D,id,0);
-   vec2 p=spawn.xy;
+   vec4 seed=texelFetch(D,id,0);
+   // Work in units of the short screen dimension so curves remain round
+   // on portrait, landscape and ultrawide displays. The field extends offscreen.
+   vec2 frame=max(size.x,size.y)/size;
+   vec2 p=seed.xy*frame;
    float t=intro;
-   float delay=.20+.42*spawn.z;
-   float duration=1.12+.46*spawn.w;
+   float drift=.84+.28*seed.z;
+   // Broad gaps and denser knots ride the same current as the grains.
+   float stream=sin(2.9*p.y+1.3*sin(p.x*2.6+phase)+phase)
+               +.71*cos(3.45*p.x-1.44*p.y+.84*cos(4.1*p.y))
+               +.24*sin(5.3*p.y-6.1*p.x);
+   float density=.16+1.64*smoothstep(-.82,1.15,stream);
+   float prominence=1.-smoothstep(.14,1.,seed.w/(density*visibility));
+   float timing=.5+.5*sin(2.4*p.x+1.35*p.y+phase);
+   float delay=.12+.32*timing+.17*seed.z;
+   float travel=fract(seed.z*19.74+seed.w*7.81);
+   float duration=1.08+.50*travel;
    float u=clamp((t-delay)/duration,0.,1.);
    float gather=u*u*u*(10.+u*(-15.+6.*u));
-   // Smooth, shared currents keep nearby grains moving together.
-   float n=3.6*p.x+1.7*p.y;
-   float m=4.1*p.y-1.4*p.x;
-   vec2 current=vec2(cos(m-1.65*t),sin(n+1.3*t));
-   current+=.36*vec2(sin(9.*p.y+2.2*t),cos(8.*p.x-1.8*t));
-   vec2 lateral=vec2(-p.y,p.x);
-   vec2 source=p+(.065+.048*t)*current;
-   source+=.014*vec2(cos(7.*t+34.*spawn.z),sin(6.*t+23.*spawn.w));
-   float arc=4.*gather*(1.-gather);
-   position=mix(source,position,gather)
-       +arc*(.16*current+.27*lateral*sin(n+m*.5+1.1));
-   float margin=1.-smoothstep(.71,.97,abs(position.y));
-   opacity=mix((.44+.52*spawn.w)*margin,opacity,gather);
+   float reveal=smoothstep(.73,1.,gather);
+   // Skip invisible grains until they can contribute. Their fluid state
+   // still evolves every frame alongside the larger particles.
+   if(prominence==0. && reveal==0.){
+     gl_Position=vec4(2.,2.,0.,1.);gl_PointSize=1.;
+     return;
+   }
+   float wind=phase+drift*t;
+   // Smooth cross-currents. Neighbours travel together across the viewport.
+   vec2 q=p;
+   q.x+=.33*sin(2.6*q.y+wind)+.12*cos(4.4*q.y-1.2*wind);
+   q.y+=.32*cos(2.2*q.x-1.1*wind)+.09*sin(5.2*q.x+wind);
+   q.x+=.16*sin(3.3*q.y-1.42*wind);
+   float eddy=sin(2.1*p.y+.86*p.x+phase)+.55*cos(2.8*p.x-1.5*p.y);
+   // Ease the transverse current away with zero residual speed as the
+   // particle joins the live simulation, without snapping or overshooting.
+   float angle=(.46+.34*eddy)*gather;
+   float sn=sin(angle),cs=cos(angle);
+   vec2 path=mat2(cs,sn,-sn,cs)*q;
+   position=mix(path/frame,position,gather);
+
+   // An airy foreground carries the fine grain into view close to the mark.
+   float depth=smoothstep(.04,1.,seed.z);
+   float cloudAlpha=prominence*(.37+.58*depth);
+   opacity=mix(cloudAlpha,opacity,reveal);
+   float large=dotScale*(2.75+5.2*depth*depth);
+   diameter=mix(large,diameter,smoothstep(.18,.94,gather));
+   ink=mix(vec3(.39,.54,1.),ink,max(depth,reveal));
  }
- gl_Position=vec4(position,0,1);gl_PointSize=max(1.12,scale*c.x*(1.+.46*(1.-smoothstep(.48,1.7,intro))));
+ gl_Position=vec4(position,0,1);gl_PointSize=diameter;
  }`,`#version 300 es
- precision highp float;in float opacity;out vec4 frag;
- void main(){float a=opacity*(1.-smoothstep(.22,.5,length(gl_PointCoord-.5)));frag=vec4(vec3(.11,.19,.955)*a,a);}`)
+ precision highp float;in float opacity;in vec3 ink;out vec4 frag;
+ void main(){float a=opacity*(1.-smoothstep(.22,.5,length(gl_PointCoord-.5)));frag=vec4(ink*a,a);}`)
  const arr=()=>new Float32Array(P*P*4),H=arr(),I=arr(),Z=arr(),cloud=arr()
  // Only the opening changes on reload. Mark samples and idle physics stay fixed.
  const phase=Math.random()*Math.PI*2
- const gaussian=()=>Math.sqrt(-2*Math.log(Math.max(.00001,Math.random())))*Math.cos(Math.random()*Math.PI*2)
+ // Use a seed field larger than the viewport on all four sides. The
+ // extra margin also supplies particles while the currents flow across it.
  for(let i=0;i<initial.N;i++){
-  const a=2*Math.random()-1
-  const branch=Math.floor(Math.random()*5)
-  const dispersed=Math.random()<.32
-  const sx=dispersed?2.15*Math.random()-1.075:a*.87+.072*gaussian()
-  const sy=dispersed?1.86*Math.random()-.93:
-     .325*Math.sin(3.1*a+phase*.5+branch*.91)+.155*(branch-2)+gaussian()*(branch%2===0?.045:.108)
-  cloud.set([sx,sy,Math.random(),Math.random()],4*i)
+  cloud.set([3.6*Math.random()-1.8,3.6*Math.random()-1.8,Math.random(),Math.random()],4*i)
   const x=initial.home[i*2],y=initial.home[i*2+1]
   H.set([x,y,0,0],4*i);Z.set([x,y,0,0],4*i)
   I.set([initial.size[i],0,0,initial.density[i]],4*i)
  }
  let a=target(),b=target(),p=target(),q=target(),aux=target(),state=target(P,Z),next=target(P,arr()),home=target(P,H),info=target(P,I),spawn=target(P,cloud)
  const cache=new Map()
- function use(pr,out,inputs){
+ function bindProgram(pr,out,inputs){
   g.useProgram(pr);g.bindFramebuffer(g.FRAMEBUFFER,out?out.f:null)
   g.viewport(0,0,out?out.n:canvas.width,out?out.n:canvas.height)
-  if(!cache.has(pr))cache.set(pr,Object.fromEntries('A B C D point moveBy dt clock air size scale intro'.split(' ').map(k=>[k,g.getUniformLocation(pr,k)])))
+  if(!cache.has(pr))cache.set(pr,Object.fromEntries('A B C D point moveBy dt clock air size scale intro phase dotScale visibility'.split(' ').map(k=>[k,g.getUniformLocation(pr,k)])))
   const u=cache.get(pr)
   inputs.forEach((t,i)=>{g.activeTexture(g.TEXTURE0+i);g.bindTexture(g.TEXTURE_2D,t.t);g.uniform1i(u['ABCD'[i]],i)})
   return u
  }
- function pass(pr,out,...inputs){use(pr,out,inputs);g.drawArrays(g.TRIANGLES,0,3)}
+ function pass(pr,out,...inputs){bindProgram(pr,out,inputs);g.drawArrays(g.TRIANGLES,0,3)}
  return {
   step(dt,time,x,y,dx,dy,air){
    g.disable(g.BLEND)
-   const u=use(transport,b,[a])
+   const u=bindProgram(transport,b,[a])
    g.uniform1f(u.air,air);g.uniform1f(u.clock,time);g.uniform1f(u.dt,dt)
    g.uniform2f(u.point,x,y);g.uniform2f(u.moveBy,dx,dy);g.drawArrays(g.TRIANGLES,0,3)
    pass(curl,aux,b)
-   g.uniform1f(use(confine,a,[b,aux]).dt,dt);g.drawArrays(g.TRIANGLES,0,3)
+   g.uniform1f(bindProgram(confine,a,[b,aux]).dt,dt);g.drawArrays(g.TRIANGLES,0,3)
    pass(divergence,aux,a)
    for(let i=0;i<24;i++){pass(pressure,q,p,aux);[p,q]=[q,p]}
    pass(project,b,a,p);[a,b]=[b,a]
-   const t=use(particle,next,[a,state,home,info])
+   const t=bindProgram(particle,next,[a,state,home,info])
    g.uniform1f(t.clock,time);g.uniform1f(t.dt,dt);g.drawArrays(g.TRIANGLES,0,3);[state,next]=[next,state]
   },
-  draw(time,w,h,U,D,intro){
-   const t=use(dots,null,[state,home,info,spawn])
+  draw(w,h,U,D,intro){
+   const t=bindProgram(dots,null,[state,home,info,spawn])
    g.uniform1f(t.intro,intro)
-   g.uniform1f(t.clock,time);g.uniform2f(t.size,2*U/w,2*U/h);g.uniform1f(t.scale,D*Math.max(.85,U/(w<600?245:325)))
+   const short=Math.min(w,h)
+   g.uniform1f(t.phase,phase)
+   g.uniform1f(t.dotScale,D*Math.max(.78,Math.min(1.45,short/700)))
+   // Keep apparent spacing comparable across viewport sizes and pixel ratios.
+   const megapixels=w*h/1e6
+   g.uniform1f(t.visibility,Math.max(.08,Math.min(.32,7200*megapixels/initial.N)))
+   g.uniform2f(t.size,2*U/w,2*U/h);g.uniform1f(t.scale,D*Math.max(.85,U/(w<600?245:325)))
    g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_ALPHA);g.clear(g.COLOR_BUFFER_BIT);g.drawArrays(g.POINTS,0,initial.N)
   },
   dispose(){
@@ -295,7 +324,7 @@ export function mountHXFluid(host, { onReady, onFallback, pointerSurface = host,
   const gain=distance>.65?0:Math.min(1,.11/Math.max(.00001,distance),4*dt/Math.max(.00001,distance))
   prev=mouse
   gpu.step(dt,time,x,y,dx*gain,dy*gain,Math.max(0,Math.min(2,airflow)))
-  gpu.draw(time,W,H,U,D,intro)
+  gpu.draw(W,H,U,D,intro)
   frame=requestAnimationFrame(render)
   if(!ready){ready=true;onReady?.()}
  }

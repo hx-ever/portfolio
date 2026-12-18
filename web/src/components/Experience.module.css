@@ -37,11 +37,11 @@
 }
 
 .scrubber {
-  --glass-surface: var(--mint-tint);
+  --glass-surface: var(--raised);
   padding: clamp(14px, 3vw, 24px);
   border: 1px solid var(--hairline);
   border-radius: 16px;
-  background: var(--mint-tint);
+  background: var(--raised);
 }
 
 .scrubberHeader {

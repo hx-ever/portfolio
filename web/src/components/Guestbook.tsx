@@ -1,6 +1,6 @@
 "use client";
 
-import ButtonGlass, { ComposerGlass, StaticGlass } from "@/components/ButtonGlass";
+import ButtonGlass, { ComposerGlass } from "@/components/ButtonGlass";
 import { BounceIcon } from "./BounceIcon";
 import {
   useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
@@ -1769,7 +1769,6 @@ export default function Guestbook({
                 data-scroll-note-id={isScroll ? note.id : undefined}
               >
                 <div
-                  data-glass-host={isOwn ? "" : undefined}
                   tabIndex={isOwn ? -1 : undefined}
                   data-guestbook-bubble=""
                   className={styles.bubble}
@@ -1781,7 +1780,6 @@ export default function Guestbook({
                     isScroll ? () => setScrollRevealed({ id: note.id, plan: adaptiveLayout.plan }) : undefined
                   }
                 >
-                  {isOwn && <StaticGlass />}
                   {note.signature && (
                     <>
                       <SignatureAvatar
@@ -1824,11 +1822,9 @@ export default function Guestbook({
                 data-long-token={/[!-~]{48}/.test(note.message)}
               >
                 <div
-                  data-glass-host={isOwn ? "" : undefined}
                   className={styles.bubble}
                   data-shared-highlight={isSharedHighlight ? "true" : undefined}
                 >
-                  {isOwn && <StaticGlass />}
                   {note.signature && (
                     <SignatureAvatar signature={note.signature} size={32} reveal={justSignedId === note.id} />
                   )}

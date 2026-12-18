@@ -1,6 +1,6 @@
 export type AvatarPaletteId =
   | "cobalt"
-  | "mint"
+  | "periwinkle"
   | "lemon"
   | "pink"
   | "sky"
@@ -15,7 +15,7 @@ export interface AvatarPalette {
 
 export const AVATAR_PALETTES: readonly AvatarPalette[] = [
   { id: "cobalt", face: "#283FF4", text: "#FFFFFF", rim: "#192CC2" },
-  { id: "mint", face: "#61EBC6", text: "#14234D", rim: "#00785E" },
+  { id: "periwinkle", face: "#B9C9FF", text: "#14234D", rim: "#4057B8" },
   { id: "lemon", face: "#F4FA73", text: "#14234D", rim: "#798900" },
   { id: "pink", face: "#FF71BB", text: "#14234D", rim: "#BC1A6A" },
   { id: "sky", face: "#68CCFF", text: "#14234D", rim: "#006E9E" },

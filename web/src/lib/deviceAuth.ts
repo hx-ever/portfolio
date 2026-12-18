@@ -163,7 +163,7 @@ export type VerifiedDeviceProof =
  * one-time challenge nonce in Redis so replays are rejected.
  */
 export async function verifyDeviceProof(params: {
-  action: "create" | "edit" | "sign";
+  action: "create" | "sign";
   challenge: unknown;
   message: string;
   signature?: string;
@@ -180,6 +180,10 @@ export async function verifyDeviceProof(params: {
     device,
     namespace = "leave-a-trace:v2",
   } = params;
+
+  if (action !== "create" && action !== "sign") {
+    return { ok: false, error: "Invalid device proof action." };
+  }
 
   const chalCheck = validateChallengeToken(challenge);
   if (!chalCheck.ok) {

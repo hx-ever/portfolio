@@ -19,7 +19,6 @@ import {
 import { NOTE_SLUG_RE } from "@/lib/noteSlug";
 import {
   createTrace,
-  editTrace,
   readTraces,
   signTraceOnce,
   type SignTraceOnceResult,
@@ -193,7 +192,7 @@ export async function POST(request: Request) {
       return jsonNoStore(
         {
           error:
-            "This device has already left a note. You can edit your existing note instead.",
+            "This device has already left a comment. Comments cannot be edited once sent.",
           code: "DEVICE_ALREADY_COMMENTED",
           ownMarkId: result.ownMarkId,
           challenge: issueChallenge(),
@@ -225,7 +224,7 @@ function formatTraceUpdateResponse(
 ) {
   if (result.status === "limited") {
     return errorResponse(
-      "Too many edits. Try again shortly.",
+      "Too many signature attempts. Try again shortly.",
       429,
       { challenge: issueChallenge() },
       { "Retry-After": String(result.seconds) },
@@ -269,7 +268,7 @@ function formatTraceUpdateResponse(
 
 export async function PUT(request: Request) {
   if (!allowsSameOrigin(request, { requireOrigin: true })) {
-    return errorResponse("Edit a note from this site.", 403);
+    return errorResponse("Sign a note from this site.", 403);
   }
 
   const parsed = await readBoundedJson(request, MAX_BODY_BYTES);
@@ -280,92 +279,40 @@ export async function PUT(request: Request) {
     return errorResponse("Send a JSON object.", 400);
   }
 
-  const { id, message, signature, shape, challenge, device } = input as Record<
+  const { id, message, signature, challenge, device } = input as Record<
     string,
     unknown
   >;
 
-  if (signature !== undefined && message !== undefined) {
-    return errorResponse("Published signatures are immutable.", 403, {
+  if (message !== undefined || signature === undefined) {
+    return errorResponse("Comments cannot be edited once sent.", 403, {
+      code: "COMMENTS_IMMUTABLE",
       challenge: issueChallenge(),
     });
   }
 
-  if (signature !== undefined && message === undefined) {
-    if (typeof id !== "string" || !MARK_ID_RE.test(id)) {
-      return errorResponse("Invalid note identifier.", 400);
-    }
-
-    const sanitizedSig = sanitizeSignature(signature);
-    if (!sanitizedSig.ok) {
-      if (sanitizedSig.reason === "too_long") {
-        return errorResponse("Signature must be 40 characters or fewer.", 400);
-      }
-      return errorResponse("Invalid signature.", 400);
-    }
-    if (sanitizedSig.value === null) {
-      return errorResponse("Enter a signature before locking.", 400);
-    }
-
-    try {
-      const proof = await verifyDeviceProof({
-        action: "sign",
-        challenge,
-        message: "",
-        signature: signature as string,
-        targetId: id,
-        device,
-      });
-      if (!proof.ok) {
-        return errorResponse(proof.error, 403, { challenge: issueChallenge() });
-      }
-
-      const cookieDeviceId = readDeviceIdFromRequest(request);
-      const ipHash = getClientIpHash(request);
-
-      const result = await signTraceOnce({
-        targetId: id,
-        signature: sanitizedSig.value,
-        cookieDeviceId,
-        keyHash: proof.keyHash,
-        ipHash,
-      });
-
-      return formatTraceUpdateResponse(
-        result,
-        cookieDeviceId,
-        "You can only sign your own note.",
-      );
-    } catch {
-      return errorResponse("Trace storage is temporarily unavailable.", 503);
-    }
-  }
-
-  if (id !== undefined && (typeof id !== "string" || !MARK_ID_RE.test(id))) {
+  if (typeof id !== "string" || !MARK_ID_RE.test(id)) {
     return errorResponse("Invalid note identifier.", 400);
   }
-  if (shape !== "round") {
-    return errorResponse("Choose a valid note shape.", 400);
-  }
 
-  const sanitized = sanitizeMessage(message);
-  if (!sanitized.ok) {
-    if (sanitized.reason === "too_long") {
-      return errorResponse("Message must be 1–180 characters.", 400);
+  const sanitizedSig = sanitizeSignature(signature);
+  if (!sanitizedSig.ok) {
+    if (sanitizedSig.reason === "too_long") {
+      return errorResponse("Signature must be 40 characters or fewer.", 400);
     }
-    return errorResponse(
-      "Your note can’t be empty — notes can be edited, not deleted.",
-      400,
-    );
+    return errorResponse("Invalid signature.", 400);
+  }
+  if (sanitizedSig.value === null) {
+    return errorResponse("Enter a signature before locking.", 400);
   }
 
   try {
-    const targetId = typeof id === "string" ? id : undefined;
     const proof = await verifyDeviceProof({
-      action: "edit",
+      action: "sign",
       challenge,
-      message: message as string,
-      targetId,
+      message: "",
+      signature: signature as string,
+      targetId: id,
       device,
     });
     if (!proof.ok) {
@@ -375,9 +322,9 @@ export async function PUT(request: Request) {
     const cookieDeviceId = readDeviceIdFromRequest(request);
     const ipHash = getClientIpHash(request);
 
-    const result = await editTrace({
-      targetId,
-      message: sanitized.value,
+    const result = await signTraceOnce({
+      targetId: id,
+      signature: sanitizedSig.value,
       cookieDeviceId,
       keyHash: proof.keyHash,
       ipHash,
@@ -386,7 +333,7 @@ export async function PUT(request: Request) {
     return formatTraceUpdateResponse(
       result,
       cookieDeviceId,
-      "You can only edit your own note.",
+      "You can only sign your own note.",
     );
   } catch {
     return errorResponse("Trace storage is temporarily unavailable.", 503);

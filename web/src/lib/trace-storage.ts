@@ -560,13 +560,12 @@ export async function createTrace(params: {
   };
 }
 
-const editScript = `
-local mode = ARGV[1]
-local targetId = ARGV[2]
-local value = ARGV[3]
-local cookieDeviceId = ARGV[4]
-local keyHash = ARGV[5]
-local updatedAt = ARGV[6]
+const signScript = `
+local targetId = ARGV[1]
+local signature = ARGV[2]
+local cookieDeviceId = ARGV[3]
+local keyHash = ARGV[4]
+local updatedAt = ARGV[5]
 
 local count = tonumber(redis.call("GET", KEYS[4]) or "0")
 if count >= 20 then
@@ -631,16 +630,12 @@ if not (ownsByDevice or ownsByKey) then
   return {"forbidden"}
 end
 
-if mode == "sign" then
-  if type(rec.signature) == "string" and rec.signature ~= "" then
-    return {"already_signed"}
-  end
-  rec.signature = value
-  local score = redis.call("ZSCORE", KEYS[5], ownedMarkId)
-  if score then redis.call("ZADD", KEYS[6], score, ownedMarkId) end
-else
-  rec.message = value
+if type(rec.signature) == "string" and rec.signature ~= "" then
+  return {"already_signed"}
 end
+rec.signature = signature
+local score = redis.call("ZSCORE", KEYS[5], ownedMarkId)
+if score then redis.call("ZADD", KEYS[6], score, ownedMarkId) end
 rec.updatedAt = updatedAt
 redis.call("HSET", KEYS[1], ownedMarkId, cjson.encode(rec))
 
@@ -654,7 +649,7 @@ local slug = type(rec.slug) == "string" and rec.slug or ""
 return {"updated", ownedMarkId, effectiveDeviceId, rec.message or "", rec.createdAt or updatedAt, updatedAt, sig, slug}
 `;
 
-type EditScriptResult =
+type SignScriptResult =
   | ["limited", seconds: number]
   | ["forbidden"]
   | ["not_found"]
@@ -670,20 +665,16 @@ type EditScriptResult =
       slug: string,
     ];
 
-export type EditTraceResult =
+export type SignTraceOnceResult =
   | { status: "limited"; seconds: number }
   | { status: "forbidden" }
   | { status: "not_found" }
-  | { status: "updated"; mark: TraceMark; deviceId: string | null };
-
-export type SignTraceOnceResult =
-  | EditTraceResult
+  | { status: "updated"; mark: TraceMark; deviceId: string | null }
   | { status: "already_signed" };
 
-async function runTraceUpdate(params: {
-  mode: "message" | "sign";
-  targetId?: string;
-  value: string;
+export async function signTraceOnce(params: {
+  targetId: string;
+  signature: string;
   cookieDeviceId: string | null;
   keyHash: string;
   ipHash: string;
@@ -694,13 +685,12 @@ async function runTraceUpdate(params: {
   const updatedAt = new Date().toISOString();
   const rateKey = `${V2_NAMESPACE}:rate:edit:${params.ipHash}`;
 
-  const result = await redis.eval<string[], EditScriptResult>(
-    editScript,
+  const result = await redis.eval<string[], SignScriptResult>(
+    signScript,
     [V2_RECORDS_KEY, V2_BY_DEVICE_KEY, V2_BY_KEY_KEY, rateKey, V2_ORDER_KEY, V2_SIGNED_ORDER_KEY],
     [
-      params.mode,
-      params.targetId ?? "",
-      params.value,
+      params.targetId,
+      params.signature,
       params.cookieDeviceId ?? "",
       params.keyHash,
       updatedAt,
@@ -739,39 +729,4 @@ async function runTraceUpdate(params: {
     deviceId: result[2] ? String(result[2]) : null,
     mark,
   };
-}
-
-export async function editTrace(params: {
-  targetId?: string;
-  message: string;
-  cookieDeviceId: string | null;
-  keyHash: string;
-  ipHash: string;
-}): Promise<EditTraceResult> {
-  const res = await runTraceUpdate({
-    mode: "message",
-    targetId: params.targetId,
-    value: params.message,
-    cookieDeviceId: params.cookieDeviceId,
-    keyHash: params.keyHash,
-    ipHash: params.ipHash,
-  });
-  return res as EditTraceResult;
-}
-
-export async function signTraceOnce(params: {
-  targetId: string;
-  signature: string;
-  cookieDeviceId: string | null;
-  keyHash: string;
-  ipHash: string;
-}): Promise<SignTraceOnceResult> {
-  return runTraceUpdate({
-    mode: "sign",
-    targetId: params.targetId,
-    value: params.signature,
-    cookieDeviceId: params.cookieDeviceId,
-    keyHash: params.keyHash,
-    ipHash: params.ipHash,
-  });
 }

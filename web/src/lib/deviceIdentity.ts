@@ -557,12 +557,16 @@ export async function getDeviceSummary(): Promise<DeviceIdentitySummary> {
 }
 
 export async function signTraceRequest(params: {
-  action: "create" | "edit" | "sign";
+  action: "create" | "sign";
   challenge: string;
   message: string;
   signature?: string;
   targetId?: string;
 }): Promise<DeviceProofPayload> {
+  if (params.action !== "create" && params.action !== "sign") {
+    throw new Error("Invalid device proof action.");
+  }
+
   const subtle = getSubtleCrypto();
   const [keyState, hw, msgHash, sigHash] = await Promise.all([
     getKeyState(),

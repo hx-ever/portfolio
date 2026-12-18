@@ -1,6 +1,7 @@
 "use client";
 
-import ButtonGlass, { ComposerGlass } from "@/components/ButtonGlass";
+import ButtonGlass, { ComposerGlass, StaticGlass } from "@/components/ButtonGlass";
+import { BounceIcon } from "./BounceIcon";
 import {
   useCallback, useEffect, useLayoutEffect, useRef, useState,
   type FormEvent, type ReactNode, type RefObject,
@@ -26,10 +27,6 @@ function NoteGlyph({ children, size = 22 }: { children: ReactNode; size?: number
       {children}
     </svg>
   );
-}
-
-function PencilStroke() {
-  return <path d="m5 15-1 5 5-1L20 8l-4-4L5 15Zm9-9 4 4" />;
 }
 
 function SealStroke() {
@@ -90,12 +87,11 @@ const MAX_MESSAGE_LENGTH = 180;
 const MAX_SIGNATURE_LENGTH = 40;
 const COMPACT_LONG_WEIGHT = 72;
 const SUCCESS_DISMISS_MS = 4_000;
-const SENT_FEEDBACK_MS = 1_100;
 const SIGNATURE_CONFIRM_MS = 1_450;
 const COPY_FEEDBACK_MS = 2_000;
 const SHARED_HIGHLIGHT_MS = 2_500;
 const LOAD_ERROR = "Couldn’t load notes. Please try again.";
-const EMPTY_EDIT_MESSAGE = "Your note can’t be empty — notes can be edited, not deleted.";
+const ALREADY_POSTED_MESSAGE = "This device already left a note — comments cannot be changed once sent.";
 const SHARED_MISSING_MESSAGE = "That shared note isn’t available.";
 
 function isLongNote(message: string) {
@@ -204,8 +200,8 @@ export default function Guestbook({
   const input = useRef<HTMLInputElement>(null);
   const signatureInputRef = useRef<HTMLInputElement>(null);
   const signButtonRef = useRef<HTMLButtonElement>(null);
+  const actionIconRef = useRef<HTMLSpanElement>(null);
   const focusFrameRef = useRef<number>(0);
-  const sentTimerRef = useRef<number>(0);
   const copyTimerRef = useRef<number>(0);
   const sharedHighlightTimerRef = useRef<number>(0);
   const previousLayout = useRef<GuestbookLayout | undefined>(undefined);
@@ -226,30 +222,14 @@ export default function Guestbook({
   const [signatureOpen, setSignatureOpen] = useState(false);
   const [signingSignature, setSigningSignature] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [animateBounce, setAnimateBounce] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null);
   const [justSignedId, setJustSignedId] = useState<string | null>(null);
   const [highlightedSharedId, setHighlightedSharedId] = useState<string | null>(null);
 
-  const clearSent = useCallback(() => {
-    window.clearTimeout(sentTimerRef.current);
-    sentTimerRef.current = 0;
-    setSent(false);
-  }, []);
-
-  const triggerSent = useCallback(() => {
-    window.clearTimeout(sentTimerRef.current);
-    setSent(true);
-    sentTimerRef.current = window.setTimeout(() => {
-      sentTimerRef.current = 0;
-      setSent(false);
-    }, SENT_FEEDBACK_MS);
-  }, []);
-
   useEffect(() => {
     return () => {
-      window.clearTimeout(sentTimerRef.current);
       window.clearTimeout(copyTimerRef.current);
       window.clearTimeout(sharedHighlightTimerRef.current);
       cancelAnimationFrame(focusFrameRef.current);
@@ -640,22 +620,6 @@ export default function Guestbook({
     focusComposer(() => input.current);
   }
 
-  function selectOwnNote(fallbackMessage: string) {
-    if (submitting || signingSignature) return;
-    const text = ownMark?.message ?? fallbackMessage;
-    setSignatureOpen(false);
-    setJustSignedId(null);
-    setDraft(text);
-    if (sent) clearSent();
-    if (feedback) setFeedback(null);
-    const focusEdit = () => {
-      input.current?.setSelectionRange(text.length, text.length);
-      return input.current;
-    };
-    if (input.current) focusEdit()?.focus({ preventScroll: true });
-    else focusComposer(focusEdit);
-  }
-
   async function handleSignNote() {
     if (posting.current || signingRef.current) return;
     const targetNote = ownMark;
@@ -862,16 +826,17 @@ export default function Guestbook({
     }, COPY_FEEDBACK_MS);
   }
 
+  // Comments are immutable once sent — a device that already has a mark can
+  // never post again, so this only ever creates a brand-new note.
   async function postNote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (posting.current || signingRef.current) return;
-    const isEditing = Boolean(activeOwnId);
+    if (activeOwnId || posting.current || signingRef.current) return;
     const message = draft.trim();
     if (!message) {
       setFeedback({
         kind: "validation",
         target: "message",
-        text: isEditing ? EMPTY_EDIT_MESSAGE : "Write a note before posting.",
+        text: "Write a note before posting.",
       });
       input.current?.focus();
       return;
@@ -890,7 +855,6 @@ export default function Guestbook({
     posting.current = controller;
     const timeout = window.setTimeout(() => controller.abort("timeout"), POLL_INTERVAL);
     setSubmitting(true);
-    clearSent();
     setFeedback(null);
     try {
       let challenge = challengeRef.current;
@@ -903,6 +867,10 @@ export default function Guestbook({
         }
         if (typeof latestData.ownMarkId === "string" && latestData.ownMarkId) {
           syncOwnMarkId(latestData.ownMarkId);
+          setLiveError(false);
+          setDraft("");
+          setFeedback({ kind: "error", text: ALREADY_POSTED_MESSAGE });
+          return;
         }
         if (typeof latestData.challenge === "string" && latestData.challenge) {
           challengeRef.current = latestData.challenge;
@@ -915,37 +883,24 @@ export default function Guestbook({
 
       let device: DeviceProofPayload;
       try {
-        device = isEditing && activeOwnId
-          ? await signTraceRequest({
-              action: "edit",
-              challenge,
-              message,
-              targetId: activeOwnId,
-            })
-          : await signTraceRequest({
-              action: "create",
-              challenge,
-              message,
-            });
+        device = await signTraceRequest({
+          action: "create",
+          challenge,
+          message,
+        });
       } catch {
         setFeedback({
           kind: "error",
-          text: isEditing
-            ? "Couldn’t verify this device to update your note."
-            : "Couldn’t verify this device to post your note.",
+          text: "Couldn’t verify this device to post your note.",
         });
         return;
       }
 
       const response = await fetch("/api/traces", {
-        method: isEditing ? "PUT" : "POST",
+        method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
-        body: JSON.stringify(
-          isEditing && activeOwnId
-            ? { id: activeOwnId, message, shape: "round", challenge, device }
-            : { message, shape: "round", challenge, device },
-        ),
+        body: JSON.stringify({ message, shape: "round", challenge, device }),
       });
 
       const payload = (await response.json().catch(() => null)) as TraceMutationResponse | null;
@@ -963,7 +918,7 @@ export default function Guestbook({
         void refresh();
         setFeedback({
           kind: "error",
-          text: "This device already left a note — you can edit it below.",
+          text: ALREADY_POSTED_MESSAGE,
         });
         return;
       }
@@ -987,27 +942,7 @@ export default function Guestbook({
           if (posting.current === controller) posting.current = null;
           void refresh();
         }
-        setFeedback({ kind: "error", text: "You can only edit your own note." });
-        return;
-      }
-
-      if (response.status === 400 && /empty|deleted/i.test(errorText)) {
-        if (!payload?.challenge) {
-          if (posting.current === controller) posting.current = null;
-          void refresh();
-        }
-        setFeedback({ kind: "validation", target: "message", text: EMPTY_EDIT_MESSAGE });
-        return;
-      }
-
-      if (response.status === 404 && isEditing) {
-        syncOwnMarkId(null);
-        if (posting.current === controller) posting.current = null;
-        void refresh();
-        setFeedback({
-          kind: "error",
-          text: errorText || "No existing note found for this device. Please post again.",
-        });
+        setFeedback({ kind: "error", text: "Comments cannot be changed once sent." });
         return;
       }
 
@@ -1027,38 +962,25 @@ export default function Guestbook({
         }
         setFeedback({
           kind: "error",
-          text: errorText || (isEditing
-            ? "Couldn’t update your note. Please try again."
-            : "Couldn’t post your note. Please try again."),
+          text: errorText || "Couldn’t post your note. Please try again.",
         });
         return;
       }
 
       const { mark } = payload;
-      setMarks((current) => {
-        if (isEditing && current.some((note) => note.id === mark.id)) {
-          return current.map((note) => (note.id === mark.id ? mark : note));
-        }
-        return [mark, ...current.filter((note) => note.id !== mark.id)].slice(0, NOTE_LIMIT);
-      });
+      setMarks((current) => [mark, ...current.filter((note) => note.id !== mark.id)].slice(0, NOTE_LIMIT));
       const resolvedOwnId =
         typeof payload.ownMarkId === "string" && payload.ownMarkId
           ? payload.ownMarkId
           : mark.id;
+      setAnimateBounce(true);
       syncOwnMarkId(resolvedOwnId);
       setLiveError(false);
       setDraft("");
       setFeedback({
         kind: "success",
-        text: isEditing ? "Note updated." : "Note posted.",
+        text: "Note posted.",
       });
-      if (isEditing) {
-        triggerSent();
-      } else if (!mark.signature) {
-        const returnFocus = overlay.current?.contains(document.activeElement) || document.activeElement === document.body;
-        setSignatureOpen(true);
-        if (returnFocus) focusComposer(() => signButtonRef.current);
-      }
       if (window.matchMedia("(pointer: coarse)").matches || overlay.current?.dataset.typing === "true") {
         input.current?.blur();
       }
@@ -1066,9 +988,7 @@ export default function Guestbook({
       if (!controller.signal.aborted || controller.signal.reason === "timeout") {
         setFeedback({
           kind: "error",
-          text: isEditing
-            ? "Couldn’t update your note. Please try again."
-            : "Couldn’t post your note. Please try again.",
+          text: "Couldn’t post your note. Please try again.",
         });
       }
     } finally {
@@ -1082,15 +1002,13 @@ export default function Guestbook({
   const signatureConfirmed = Boolean(justSignedId && ownMark?.id === justSignedId);
   const showSignature = signatureOpen && ownMark !== null && (!ownMark.signature || signatureConfirmed);
   const signaturePreview = signatureConfirmed ? ownMark?.signature : signatureInput.trim();
+  const isShareMode = ownMark !== null;
+  const isLocked = Boolean(activeOwnId) && !showSignature;
   const shareCopied = Boolean(ownMark && copiedNoteId === ownMark.id);
-  const showSend = !showSignature && (hasText || submitting || sent);
-  const showShare = !showSend && ownMark !== null;
-  const actionApart = showSend ? !submitting && !sent : showShare && !shareCopied;
+  const showAction = hasText || submitting || Boolean(activeOwnId);
+  const actionApart = isShareMode ? !shareCopied : (!submitting && hasText);
   const isSignatureInvalid = feedback?.kind === "validation" && feedback.target === "signature";
   const isMessageInvalid = feedback?.kind === "validation" && feedback.target !== "signature";
-  const sendAriaLabel = activeOwnId
-    ? (submitting ? "Updating your note" : "Update your note")
-    : (submitting ? "Posting guestbook note" : "Post guestbook note");
 
   return (
     <div
@@ -1112,7 +1030,6 @@ export default function Guestbook({
             const isOwn = activeOwnId !== null && activeOwnId === note.id;
             const isSharedNote = matchesSharedRef(note, normalizedSharedNoteId);
             const isSharedHighlight = highlightedSharedId !== null && highlightedSharedId === note.id;
-            const Bubble = isOwn ? "button" : "div";
             return (
               <li
                 key={note.id}
@@ -1121,28 +1038,20 @@ export default function Guestbook({
                 data-shared={isSharedNote ? "true" : undefined}
                 data-long-token={/[!-~]{48}/.test(note.message)}
               >
-                <Bubble
+                <div
                   data-glass-host={isOwn ? "" : undefined}
                   className={styles.bubble}
                   data-shared-highlight={isSharedHighlight ? "true" : undefined}
-                  type={isOwn ? "button" : undefined}
-                  aria-label={isOwn ? `Edit your note${note.signature ? ` (${note.signature})` : ""}: ${note.message}` : undefined}
-                  onClick={isOwn ? () => selectOwnNote(note.message) : undefined}
                 >
-                  {isOwn && <ButtonGlass />}
+                  {isOwn && <StaticGlass />}
                   {note.signature && (
                     <SignatureAvatar signature={note.signature} size={32} reveal={justSignedId === note.id} />
                   )}
                   <span className={styles.message}>
-                    {!isOwn && note.signature && <span className="sr-only">{note.signature}: </span>}
+                    {note.signature && <span className="sr-only">{note.signature}: </span>}
                     {note.message}
                   </span>
-                  {isOwn && (
-                    <span className={styles.editIndicator} aria-hidden="true">
-                      <NoteGlyph size={12}><PencilStroke /></NoteGlyph>
-                    </span>
-                  )}
-                </Bubble>
+                </div>
               </li>
             );
           })}
@@ -1166,26 +1075,17 @@ export default function Guestbook({
               <div>
                 <p className={styles.shelfLabel}>Recent signatures</p>
                 <ul className={styles.shelfAvatars} aria-label="Recent signatures">
-                  {[...shelfSignatures].map(([id, signature]) => {
-                    const signedOwnNote = ownMark?.id === id ? ownMark : null;
-                    const Badge = signedOwnNote ? "button" : "span";
-                    return (
-                      <li key={id}>
-                        <Badge
-                          data-glass-host={signedOwnNote ? "" : undefined}
-                          className={styles.avatarBadge}
-                          type={signedOwnNote ? "button" : undefined}
-                          aria-label={signedOwnNote ? `Edit your note signed ${signature}` : undefined}
-                          data-shared-highlight={highlightedSharedId === id || undefined}
-                          onClick={signedOwnNote ? () => selectOwnNote(signedOwnNote.message) : undefined}
-                        >
-                          {signedOwnNote && <ButtonGlass />}
-                          <SignatureAvatar signature={signature} size={32} reveal={justSignedId === id} />
-                          {!signedOwnNote && <span className="sr-only">{signature}</span>}
-                        </Badge>
-                      </li>
-                    );
-                  })}
+                  {[...shelfSignatures].map(([id, signature]) => (
+                    <li key={id}>
+                      <span
+                        className={styles.avatarBadge}
+                        data-shared-highlight={highlightedSharedId === id || undefined}
+                      >
+                        <SignatureAvatar signature={signature} size={32} reveal={justSignedId === id} />
+                        <span className="sr-only">{signature}</span>
+                      </span>
+                    </li>
+                  ))}
                   {hiddenSignatures > 0 && (
                     <li className={styles.shelfOverflow}>
                       <span aria-hidden="true">+{hiddenSignatures}</span>
@@ -1211,16 +1111,26 @@ export default function Guestbook({
             <span className="sr-only">Couldn’t load notes. Retrying automatically.</span>
           ))}
         </div>
+        {ownMark && !ownMark.signature && !showSignature && (
+          <button data-glass-host="" type="button" className={styles.dockButton} aria-label="Sign your note" onClick={openSignature}>
+            <ButtonGlass />
+            <NoteGlyph><SealStroke /></NoteGlyph>
+          </button>
+        )}
         <form
           className={styles.form}
           data-glass-host=""
           data-apart={actionApart}
-          data-action={showSend || showShare}
+          data-action={showAction}
           data-state={feedback?.kind ?? "idle"}
           aria-busy={submitting || signingSignature}
           onSubmit={(event) => {
             if (!showSignature) {
-              void postNote(event);
+              if (!isShareMode && !isLocked) {
+                void postNote(event);
+              } else {
+                event.preventDefault();
+              }
               return;
             }
             event.preventDefault();
@@ -1297,68 +1207,59 @@ export default function Guestbook({
             </div>
           ) : (
             <div key="note" className={styles.composerFields}>
-              <span className={styles.composerGlyph} data-editing={Boolean(activeOwnId)} aria-hidden="true">
+              <span className={styles.composerGlyph} aria-hidden="true">
                 <NoteGlyph size={20}>
-                  <g className={styles.noteStroke}>
-                    <path d="M8 4h6l4 4v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm6 0v4h4M9 12h6m-6 4h4" />
-                  </g>
-                  <g className={styles.pencilStroke}><PencilStroke /></g>
+                  <path d="M8 4h6l4 4v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm6 0v4h4M9 12h6m-6 4h4" />
                 </NoteGlyph>
               </span>
               <input
                 ref={input}
                 className={styles.input}
-                aria-label="Guestbook note"
+                aria-label={isLocked ? "Your posted note (cannot be edited)" : "Guestbook note"}
                 type="text"
-                enterKeyHint="send"
+                enterKeyHint={isLocked ? undefined : "send"}
                 autoComplete="off"
                 tabIndex={revealed ? undefined : -1}
                 aria-describedby={feedback ? "guestbook-feedback" : undefined}
                 aria-invalid={isMessageInvalid}
-                placeholder="Leave a note…"
-                value={draft}
-                readOnly={submitting}
+                placeholder={isLocked && !ownMark ? "Loading your posted note…" : "Leave a note…"}
+                value={isLocked ? (ownMark?.message ?? "") : draft}
+                readOnly={submitting || isLocked}
+                data-locked={isLocked || undefined}
                 onFocus={() => { if (liveError) void refresh(); }}
-                onChange={(event) => {
+                onChange={isLocked ? undefined : (event) => {
                   setDraft(event.target.value);
-                  if (sent) clearSent();
                   if (feedback) setFeedback(null);
                 }}
               />
             </div>
           )}
           <span className={styles.actionSlot} data-glass-drop="">
-            {showSend ? (
+            {showAction && (
               <button
-                key="send"
-                className={styles.send}
-                type="submit"
-                disabled={submitting || sent}
+                className={styles.actionButton}
+                type={isShareMode || isLocked ? "button" : "submit"}
+                disabled={isLocked ? (!ownMark || submitting) : submitting}
                 tabIndex={revealed ? undefined : -1}
                 aria-busy={submitting}
+                data-mode={isShareMode ? "share" : "send"}
                 data-submitting={submitting}
-                data-sent={sent && !submitting}
-                aria-label={sent ? "Note updated" : sendAriaLabel}
+                data-copied={isShareMode && shareCopied}
+                aria-label={
+                  isShareMode
+                    ? (shareCopied ? "Share link copied" : "Share your note")
+                    : (submitting ? "Posting guestbook note" : "Post guestbook note")
+                }
+                onClick={isShareMode ? () => {
+                  if (isShareMode && ownMark && !submitting) void handleShareNote(ownMark);
+                } : undefined}
               >
-                <span className={styles.sendIcons} aria-hidden="true">
+                <span ref={actionIconRef} className={styles.actionIcons} aria-hidden="true">
+                  <span className={styles.bounceLayer}>
+                    <BounceIcon share={isShareMode} visualRef={actionIconRef} animate={animateBounce} />
+                  </span>
                   <svg
-                    className={`${styles.sendIcon} ${styles.arrowIcon}`}
-                    width="18"
-                    height="18"
-                    viewBox="0 0 20 20"
-                    fill="none"
-                    focusable="false"
-                  >
-                    <path
-                      d="M10 15.5V4.5M10 4.5L5.25 9.25M10 4.5L14.75 9.25"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                  <svg
-                    className={`${styles.sendIcon} ${styles.spinnerIcon}`}
+                    className={`${styles.actionOverlay} ${styles.spinnerIcon}`}
                     width="18"
                     height="18"
                     viewBox="0 0 20 20"
@@ -1374,56 +1275,21 @@ export default function Guestbook({
                       strokeWidth="2"
                     />
                     <path
+                      className={styles.spinnerArc}
                       d="M10 3.75A6.25 6.25 0 0 1 16.25 10"
                       stroke="currentColor"
                       strokeWidth="2"
                       strokeLinecap="round"
                     />
                   </svg>
-                  <svg
-                    className={`${styles.sendIcon} ${styles.checkIcon}`}
-                    width="18"
-                    height="18"
-                    viewBox="0 0 20 20"
-                    fill="none"
-                    focusable="false"
-                  >
-                    <path
-                      d="M5.5 10.5L8.75 13.75L14.75 7.25"
-                      stroke="currentColor"
-                      strokeWidth="2.1"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
+                  <span className={`${styles.actionOverlay} ${styles.copiedOverlay}`}>
+                    <NoteGlyph size={20}><ConfirmationStroke /></NoteGlyph>
+                  </span>
                 </span>
               </button>
-            ) : showShare ? (
-              <button
-                type="button"
-                key="share"
-                className={styles.shareButton}
-                tabIndex={revealed ? undefined : -1}
-                data-copied={shareCopied}
-                aria-label={shareCopied ? "Share link copied" : "Share your note"}
-                onClick={() => void handleShareNote(ownMark)}
-              >
-                <NoteGlyph>
-                  <g className={styles.actionStroke}>
-                    <path d="M12 15V3m-4 4 4-4 4 4M7.5 10H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1.5" />
-                  </g>
-                  <ConfirmationStroke />
-                </NoteGlyph>
-              </button>
-            ) : null}
+            )}
           </span>
         </form>
-        {ownMark && !ownMark.signature && !showSignature && (
-          <button data-glass-host="" type="button" className={styles.dockButton} aria-label="Sign your note" onClick={openSignature}>
-            <ButtonGlass />
-            <NoteGlyph><SealStroke /></NoteGlyph>
-          </button>
-        )}
       </div>
     </div>
   );

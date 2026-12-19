@@ -11,8 +11,16 @@ import {
 import Image from "next/image";
 import CaseStudyCta, { CaseStudyGlyph } from "./CaseStudy";
 import DotRail from "./DotRail";
-import GalleryStage from "./GalleryStage";
-import { bindGalleryInput, clamp, swipe, timings } from "@/lib/gallery";
+import GalleryStage, { type GalleryStageHandle } from "./GalleryStage";
+import {
+  TOUCH_SPRING_OMEGA,
+  bindGalleryInput,
+  clamp,
+  criticallyDampedSpring,
+  dragProgress,
+  resolveTouchRelease,
+  timings,
+} from "@/lib/gallery";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { SHOWCASES, type ShowcaseSection } from "@/lib/sections";
 import { useSectionPointer } from "@/lib/useSectionPointer";
@@ -114,6 +122,93 @@ interface OutgoingCopy {
   key: number;
 }
 
+const TOUCH_SLOP_PX = 8;
+const TOUCH_VELOCITY_DECAY_MS = 65;
+const TOUCH_VELOCITY_WINDOW_MS = 100;
+const TOUCH_MAX_SAMPLES = 8;
+const TOUCH_IGNORE_SELECTOR =
+  'button, a, dialog, input, select, textarea, [contenteditable], [role="slider"], [popover], [data-gallery-ignore]';
+
+function hasOpenOverlay(): boolean {
+  try {
+    return Boolean(
+      document.querySelector(
+        'dialog[open], [aria-modal="true"]:not([hidden]), :popover-open',
+      ),
+    );
+  } catch {
+    return Boolean(
+      document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])'),
+    );
+  }
+}
+
+function getDragSpanPx(): number {
+  return clamp(window.innerHeight * 0.52, 220, 460);
+}
+
+function inverseRubberBandProgress(
+  u: number,
+  maxProgress = 0.24,
+  c = 0.55,
+): number {
+  if (u === 0) return 0;
+  const clamped = Math.min(Math.abs(u), maxProgress - 0.001);
+  return (
+    Math.sign(u) * ((maxProgress * clamped) / (c * (maxProgress - clamped)))
+  );
+}
+
+interface TouchSample {
+  y: number;
+  t: number;
+}
+
+interface ActiveTouchGesture {
+  id: number;
+  startX: number;
+  startY: number;
+  lastX: number;
+  lastY: number;
+  lastMoveTime: number;
+  baseDy: number;
+  dragSpanPx: number;
+  axis: "none" | "x" | "y";
+  caughtMidSettle: boolean;
+  samples: TouchSample[];
+}
+
+interface TouchSpringState {
+  active: boolean;
+  startTime: number;
+  x0: number;
+  v0: number;
+  targetU: number;
+  dragSpanPx: number;
+  commitIndex: number | null;
+  currentU: number;
+}
+
+function readFilteredVelocityY(
+  gesture: ActiveTouchGesture,
+  now: number,
+): number {
+  const { samples, lastMoveTime } = gesture;
+  if (samples.length < 2 || now - lastMoveTime > TOUCH_VELOCITY_DECAY_MS) {
+    return 0;
+  }
+  const latest = samples[samples.length - 1];
+  let oldest = samples[samples.length - 2];
+  for (let i = samples.length - 2; i >= 0; i -= 1) {
+    const candidate = samples[i];
+    if (latest.t - candidate.t > TOUCH_VELOCITY_WINDOW_MS) break;
+    oldest = candidate;
+  }
+  const dt = latest.t - oldest.t;
+  if (dt < 4) return 0;
+  return clamp((latest.y - oldest.y) / dt, -4, 4);
+}
+
 export interface DesignGalleryProps {
   initialIndex?: number;
   landingVisible: boolean;
@@ -144,9 +239,28 @@ export default function DesignGallery({
 
   const rootRef = useRef<HTMLDivElement>(null);
   const galleryRef = useRef<HTMLElement>(null);
-  const touchStartRef = useRef<{ id: number; x: number; y: number } | null>(
-    null,
-  );
+  const stageRef = useRef<GalleryStageHandle>(null);
+  const previewCopyRef = useRef<HTMLDivElement>(null);
+  const previewTagIndexRef = useRef<HTMLSpanElement>(null);
+  const previewTagLabelRef = useRef<HTMLSpanElement>(null);
+  const previewTitleRef = useRef<HTMLDivElement>(null);
+  const previewDescRef = useRef<HTMLParagraphElement>(null);
+  const touchGestureRef = useRef<ActiveTouchGesture | null>(null);
+  const touchSpringRef = useRef<TouchSpringState>({
+    active: false,
+    startTime: 0,
+    x0: 0,
+    v0: 0,
+    targetU: 0,
+    dragSpanPx: 360,
+    commitIndex: null,
+    currentU: 0,
+  });
+  const touchOffsetRef = useRef(0);
+  const lastPreviewIndexRef = useRef<number | null>(null);
+  const pendingTouchClearRef = useRef(false);
+  const dragRafRef = useRef<number | null>(null);
+  const springRafRef = useRef<number | null>(null);
   const committedIndexRef = useRef(committedIndex);
   const requestedIndexRef = useRef(requestedIndex);
   const landingVisibleRef = useRef(landingVisible);
@@ -280,19 +394,21 @@ export default function DesignGallery({
   }, []);
 
   const handleCommitIndex = useCallback(
-    (nextIndex: number, dir: -1 | 1) => {
+    (nextIndex: number, dir: -1 | 1, skipCopyAnim = false) => {
       const prevIndex = committedIndexRef.current;
       const nextSection = SHOWCASES[nextIndex];
       if (!nextSection) return;
 
       const reduced = prefersReducedMotion();
-      if (!reduced && prevIndex !== nextIndex) {
+      if (outgoingTimerRef.current !== null) {
+        window.clearTimeout(outgoingTimerRef.current);
+        outgoingTimerRef.current = null;
+      }
+
+      if (!reduced && !skipCopyAnim && prevIndex !== nextIndex) {
         transitionSeqRef.current += 1;
         const nextId = transitionSeqRef.current;
         const prevSection = SHOWCASES[prevIndex];
-        if (outgoingTimerRef.current !== null) {
-          window.clearTimeout(outgoingTimerRef.current);
-        }
         setOutgoingCopy({
           section: prevSection,
           dir,
@@ -324,58 +440,412 @@ export default function DesignGallery({
     [],
   );
 
-  const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (!canNavigate() || e.touches.length !== 1) {
-      touchStartRef.current = null;
-      return;
+  const clearTouchVisuals = useCallback(() => {
+    const galleryEl = galleryRef.current;
+    if (galleryEl) {
+      delete galleryEl.dataset.touchActive;
+      delete galleryEl.dataset.touchNeighbor;
+      galleryEl.style.removeProperty("--touch-u");
+      galleryEl.style.removeProperty("--touch-px");
+      galleryEl.style.removeProperty("--touch-abs");
+      galleryEl.style.removeProperty("--touch-dir");
     }
-    const target = e.target instanceof Element ? e.target : null;
-    if (
-      target?.closest(
-        'dialog, input, select, textarea, [contenteditable], [role="slider"], [data-gallery-ignore]',
-      )
-    ) {
-      touchStartRef.current = null;
-      return;
-    }
-    const touch = e.touches[0];
-    touchStartRef.current = {
-      id: touch.identifier,
-      x: touch.clientX,
-      y: touch.clientY,
-    };
-  };
+    lastPreviewIndexRef.current = null;
+    pendingTouchClearRef.current = false;
+  }, []);
 
-  const onTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length > 1) {
-      touchStartRef.current = null;
-    }
-  };
+  const applyTouchVisuals = useCallback((u: number, dragSpanPx: number) => {
+    const activeIndex = committedIndexRef.current;
+    const dir = Math.sign(u);
+    const candidateIndex = dir !== 0 ? activeIndex + dir : null;
+    const neighborIndex =
+      candidateIndex !== null &&
+      candidateIndex >= 0 &&
+      candidateIndex < SHOWCASES.length
+        ? candidateIndex
+        : null;
 
-  const onTouchCancel = () => {
-    touchStartRef.current = null;
-  };
-
-  const onTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    const start = touchStartRef.current;
-    touchStartRef.current = null;
-    if (!start || !canNavigate() || e.touches.length > 0) return;
-
-    let ended: React.Touch | undefined;
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      const candidate = e.changedTouches[i];
-      if (candidate.identifier === start.id) {
-        ended = candidate;
-        break;
+    const galleryEl = galleryRef.current;
+    if (galleryEl) {
+      galleryEl.dataset.touchActive = "true";
+      if (neighborIndex !== null) {
+        galleryEl.dataset.touchNeighbor = "true";
+      } else {
+        delete galleryEl.dataset.touchNeighbor;
+      }
+      galleryEl.style.setProperty("--touch-u", u.toFixed(4));
+      galleryEl.style.setProperty("--touch-px", `${(-u * dragSpanPx).toFixed(2)}px`);
+      galleryEl.style.setProperty("--touch-abs", Math.min(1, Math.abs(u)).toFixed(4));
+      if (dir !== 0) {
+        galleryEl.style.setProperty("--touch-dir", String(dir));
       }
     }
-    if (!ended) return;
 
-    const dir = swipe(ended.clientX - start.x, ended.clientY - start.y);
-    if (dir !== 0) {
-      stepBy(dir);
+    if (neighborIndex !== lastPreviewIndexRef.current) {
+      lastPreviewIndexRef.current = neighborIndex;
+      const previewEl = previewCopyRef.current;
+      if (neighborIndex !== null && previewEl) {
+        const neighbor = SHOWCASES[neighborIndex];
+        previewEl.style.setProperty("--preview-accent", neighbor.accent);
+        if (previewTagIndexRef.current) {
+          previewTagIndexRef.current.textContent = neighbor.index;
+        }
+        if (previewTagLabelRef.current) {
+          previewTagLabelRef.current.textContent = ` · ${neighbor.tag}`;
+        }
+        if (previewTitleRef.current) {
+          previewTitleRef.current.textContent = neighbor.name;
+        }
+        if (previewDescRef.current) {
+          previewDescRef.current.textContent = neighbor.summary;
+        }
+      }
     }
-  };
+
+    stageRef.current?.setTouchDrag(u, neighborIndex, true);
+  }, []);
+
+  const cancelTouchRafs = useCallback(() => {
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+    if (springRafRef.current !== null) {
+      cancelAnimationFrame(springRafRef.current);
+      springRafRef.current = null;
+    }
+  }, []);
+
+  // Clear touch CSS custom properties before paint once React commits the new active section.
+  useLayoutEffect(() => {
+    if (pendingTouchClearRef.current) {
+      clearTouchVisuals();
+    }
+  }, [clearTouchVisuals, committedIndex]);
+
+  // Cancel any in-flight touch drag/spring if a dialog opens or landing view returns.
+  useEffect(() => {
+    if (!dialogOpen && !landingVisible) return;
+    touchGestureRef.current = null;
+    touchSpringRef.current.active = false;
+    touchOffsetRef.current = 0;
+    cancelTouchRafs();
+    stageRef.current?.setTouchDrag(0, null, false);
+    clearTouchVisuals();
+  }, [cancelTouchRafs, clearTouchVisuals, dialogOpen, landingVisible]);
+
+  // Native vertical touch paging listeners (passive: false so touchmove preventDefault works).
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+
+    const launchSpring = (
+      fromU: number,
+      velocityY_pxPerMs: number,
+      dragSpanPx: number,
+      targetU: number,
+      commitIndex: number | null,
+    ) => {
+      cancelTouchRafs();
+      const x0 = fromU - targetU;
+      const v0 = clamp((-velocityY_pxPerMs * 1000) / dragSpanPx, -6, 6);
+      const spring = touchSpringRef.current;
+      spring.active = true;
+      spring.startTime = performance.now();
+      spring.x0 = x0;
+      spring.v0 = v0;
+      spring.targetU = targetU;
+      spring.dragSpanPx = dragSpanPx;
+      spring.commitIndex = commitIndex;
+      spring.currentU = fromU;
+
+      const step = () => {
+        if (!touchSpringRef.current.active) {
+          springRafRef.current = null;
+          return;
+        }
+        const now = performance.now();
+        const tSec = Math.max(0, (now - spring.startTime) / 1000);
+        const { x, done } = criticallyDampedSpring(
+          spring.x0,
+          spring.v0,
+          TOUCH_SPRING_OMEGA,
+          tSec,
+        );
+        const u = done ? spring.targetU : spring.targetU + x;
+        spring.currentU = u;
+        touchOffsetRef.current = u;
+
+        if (done) {
+          springRafRef.current = null;
+          spring.active = false;
+          touchOffsetRef.current = 0;
+
+          if (
+            spring.commitIndex !== null &&
+            spring.commitIndex !== committedIndexRef.current
+          ) {
+            const nextIndex = spring.commitIndex;
+            const dir: -1 | 1 =
+              nextIndex > committedIndexRef.current ? 1 : -1;
+            const promoted =
+              stageRef.current?.commitTouchIndex(nextIndex) ?? false;
+            if (promoted) {
+              pendingTouchClearRef.current = true;
+              setRequestedIndex(nextIndex);
+              handleCommitIndex(nextIndex, dir, true);
+            } else {
+              clearTouchVisuals();
+              requestIndex(nextIndex);
+            }
+          } else {
+            stageRef.current?.setTouchDrag(0, null, false);
+            clearTouchVisuals();
+          }
+          return;
+        }
+
+        applyTouchVisuals(u, spring.dragSpanPx);
+        springRafRef.current = requestAnimationFrame(step);
+      };
+
+      applyTouchVisuals(fromU, dragSpanPx);
+      springRafRef.current = requestAnimationFrame(step);
+    };
+
+    const computeU = (gesture: ActiveTouchGesture, effectiveDy: number) => {
+      const activeIndex = committedIndexRef.current;
+      return dragProgress(
+        effectiveDy,
+        gesture.dragSpanPx,
+        activeIndex <= 0,
+        activeIndex >= SHOWCASES.length - 1,
+      );
+    };
+
+    const flushDragFrame = (gesture: ActiveTouchGesture) => {
+      const effectiveDy = gesture.baseDy + (gesture.lastY - gesture.startY);
+      const u = computeU(gesture, effectiveDy);
+      touchOffsetRef.current = u;
+      if (!prefersReducedMotion()) {
+        applyTouchVisuals(u, gesture.dragSpanPx);
+      }
+    };
+
+    const settleGesture = (
+      gesture: ActiveTouchGesture,
+      velocityY_pxPerMs: number,
+    ) => {
+      if (dragRafRef.current !== null) {
+        cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+      const effectiveDy = gesture.baseDy + (gesture.lastY - gesture.startY);
+      const u = computeU(gesture, effectiveDy);
+      touchOffsetRef.current = u;
+
+      const activeIndex = committedIndexRef.current;
+      const dir = Math.sign(u);
+      const nextIndex = dir !== 0 ? activeIndex + dir : activeIndex;
+      const hasNeighbor =
+        dir !== 0 && nextIndex >= 0 && nextIndex < SHOWCASES.length;
+      const shouldCommit = resolveTouchRelease(
+        u,
+        velocityY_pxPerMs,
+        effectiveDy,
+        gesture.dragSpanPx,
+        hasNeighbor,
+      );
+
+      if (prefersReducedMotion()) {
+        touchOffsetRef.current = 0;
+        if (shouldCommit && hasNeighbor) {
+          stepBy(dir > 0 ? 1 : -1);
+        }
+        return;
+      }
+
+      if (shouldCommit && hasNeighbor) {
+        launchSpring(u, velocityY_pxPerMs, gesture.dragSpanPx, dir, nextIndex);
+      } else {
+        launchSpring(u, velocityY_pxPerMs, gesture.dragSpanPx, 0, null);
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (!canNavigate() || hasOpenOverlay() || e.touches.length !== 1) {
+        return;
+      }
+      const target = e.target instanceof Element ? e.target : null;
+      if (target?.closest(TOUCH_IGNORE_SELECTOR)) {
+        return;
+      }
+
+      // Mid-settle catch: cancel the active touch spring and preserve its continuous offset `u`.
+      const caughtMidSettle = touchSpringRef.current.active;
+      if (!caughtMidSettle && stageRef.current?.isTransitionActive()) {
+        return;
+      }
+
+      const touch = e.touches[0];
+      const now = performance.now();
+      const dragSpanPx = getDragSpanPx();
+      let baseDy = 0;
+
+      if (caughtMidSettle) {
+        const caughtU = touchSpringRef.current.currentU;
+        touchSpringRef.current.active = false;
+        cancelTouchRafs();
+        const activeIndex = committedIndexRef.current;
+        const isOverDrag =
+          (activeIndex <= 0 && caughtU < 0) ||
+          (activeIndex >= SHOWCASES.length - 1 && caughtU > 0);
+        baseDy = isOverDrag
+          ? -inverseRubberBandProgress(caughtU) * dragSpanPx
+          : -caughtU * dragSpanPx;
+        touchOffsetRef.current = caughtU;
+      }
+
+      touchGestureRef.current = {
+        id: touch.identifier,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        lastX: touch.clientX,
+        lastY: touch.clientY,
+        lastMoveTime: now,
+        baseDy,
+        dragSpanPx,
+        axis: caughtMidSettle ? "y" : "none",
+        caughtMidSettle,
+        samples: [{ y: touch.clientY, t: now }],
+      };
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const gesture = touchGestureRef.current;
+      if (!gesture) return;
+
+      if (e.touches.length !== 1 || !canNavigate() || hasOpenOverlay()) {
+        touchGestureRef.current = null;
+        if (gesture.axis === "y") {
+          settleGesture(gesture, 0);
+        }
+        return;
+      }
+
+      const touch = e.touches[0];
+      if (touch.identifier !== gesture.id) return;
+
+      const now = performance.now();
+      gesture.lastX = touch.clientX;
+      gesture.lastY = touch.clientY;
+      gesture.lastMoveTime = now;
+      gesture.samples.push({ y: touch.clientY, t: now });
+      if (gesture.samples.length > TOUCH_MAX_SAMPLES) {
+        gesture.samples.shift();
+      }
+
+      if (gesture.axis === "none") {
+        const dx = touch.clientX - gesture.startX;
+        const dy = touch.clientY - gesture.startY;
+        const absDx = Math.abs(dx);
+        const absDy = Math.abs(dy);
+        if (absDx > absDy * 1.15 && absDx >= TOUCH_SLOP_PX) {
+          gesture.axis = "x";
+          touchGestureRef.current = null;
+          return;
+        }
+        if (absDy >= TOUCH_SLOP_PX && absDy >= absDx) {
+          gesture.axis = "y";
+          // Re-anchor slightly past slop only if not catching a live settle to keep initial jump tiny.
+          if (!gesture.caughtMidSettle) {
+            gesture.startY = touch.clientY - Math.sign(dy) * TOUCH_SLOP_PX;
+          }
+        } else {
+          return;
+        }
+      }
+
+      if (gesture.axis === "y") {
+        if (e.cancelable) e.preventDefault();
+        if (!prefersReducedMotion() && dragRafRef.current === null) {
+          dragRafRef.current = requestAnimationFrame(() => {
+            dragRafRef.current = null;
+            const current = touchGestureRef.current;
+            if (!current || current.axis !== "y") return;
+            flushDragFrame(current);
+          });
+        }
+      }
+    };
+
+    const finishTouch = (e: TouchEvent, cancelled: boolean) => {
+      const gesture = touchGestureRef.current;
+      if (!gesture) return;
+
+      let ended: Touch | undefined;
+      for (let i = 0; i < e.changedTouches.length; i += 1) {
+        const candidate = e.changedTouches[i];
+        if (candidate.identifier === gesture.id) {
+          ended = candidate;
+          break;
+        }
+      }
+      if (!ended && !cancelled) return;
+
+      touchGestureRef.current = null;
+      if (ended) {
+        gesture.lastX = ended.clientX;
+        gesture.lastY = ended.clientY;
+      }
+
+      if (gesture.axis !== "y") return;
+
+      const velocityY = cancelled
+        ? 0
+        : readFilteredVelocityY(gesture, performance.now());
+      if (cancelled) {
+        if (prefersReducedMotion()) {
+          touchOffsetRef.current = 0;
+          return;
+        }
+        if (dragRafRef.current !== null) {
+          cancelAnimationFrame(dragRafRef.current);
+          dragRafRef.current = null;
+        }
+        const effectiveDy = gesture.baseDy + (gesture.lastY - gesture.startY);
+        const u = computeU(gesture, effectiveDy);
+        launchSpring(u, 0, gesture.dragSpanPx, 0, null);
+        return;
+      }
+
+      settleGesture(gesture, velocityY);
+    };
+
+    const onTouchEnd = (e: TouchEvent) => finishTouch(e, false);
+    const onTouchCancel = (e: TouchEvent) => finishTouch(e, true);
+
+    root.addEventListener("touchstart", onTouchStart, { passive: true });
+    root.addEventListener("touchmove", onTouchMove, { passive: false });
+    root.addEventListener("touchend", onTouchEnd, { passive: true });
+    root.addEventListener("touchcancel", onTouchCancel, { passive: true });
+
+    return () => {
+      root.removeEventListener("touchstart", onTouchStart);
+      root.removeEventListener("touchmove", onTouchMove);
+      root.removeEventListener("touchend", onTouchEnd);
+      root.removeEventListener("touchcancel", onTouchCancel);
+      cancelTouchRafs();
+    };
+  }, [
+    applyTouchVisuals,
+    canNavigate,
+    cancelTouchRafs,
+    clearTouchVisuals,
+    handleCommitIndex,
+    requestIndex,
+    stepBy,
+  ]);
 
   const isTransitioning = transitionMeta.id > 0;
 
@@ -384,10 +854,6 @@ export default function DesignGallery({
       ref={rootRef}
       className={styles.galleryRoot}
       data-design-gallery=""
-      onTouchStart={onTouchStart}
-      onTouchMove={onTouchMove}
-      onTouchCancel={onTouchCancel}
-      onTouchEnd={onTouchEnd}
     >
       <DotRail
         activeIndex={committedIndex}
@@ -417,6 +883,7 @@ export default function DesignGallery({
         >
           <div className={styles.layout}>
             <GalleryStage
+              ref={stageRef}
               requestedIndex={requestedIndex}
               committedIndex={committedIndex}
               enabled={canLoadDesigns}
@@ -456,41 +923,58 @@ export default function DesignGallery({
                   </div>
                 )}
 
-                <span
-                  key={
-                    isTransitioning
-                      ? `tag-${activeSection.id}-${transitionMeta.id}`
-                      : "tag-initial"
-                  }
-                  className={`${styles.tag} ${isTransitioning ? styles.detailIn : ""}`}
-                >
-                  <span className={styles.tagIndex}>{activeSection.index}</span>{" "}
-                  · {activeSection.tag}
-                </span>
-
-                <div className={styles.titleMask}>
-                  <h2
+                <div className={styles.copyActive}>
+                  <span
                     key={
                       isTransitioning
-                        ? `title-${activeSection.id}-${transitionMeta.id}`
-                        : "title-initial"
+                        ? `tag-${activeSection.id}-${transitionMeta.id}`
+                        : "tag-initial"
                     }
-                    className={`${styles.title} ${isTransitioning ? styles.titleIn : ""}`}
+                    className={`${styles.tag} ${isTransitioning ? styles.detailIn : ""}`}
                   >
-                    {activeSection.name}
-                  </h2>
+                    <span className={styles.tagIndex}>{activeSection.index}</span>{" "}
+                    · {activeSection.tag}
+                  </span>
+
+                  <div className={styles.titleMask}>
+                    <h2
+                      key={
+                        isTransitioning
+                          ? `title-${activeSection.id}-${transitionMeta.id}`
+                          : "title-initial"
+                      }
+                      className={`${styles.title} ${isTransitioning ? styles.titleIn : ""}`}
+                    >
+                      {activeSection.name}
+                    </h2>
+                  </div>
+
+                  <p
+                    key={
+                      isTransitioning
+                        ? `desc-${activeSection.id}-${transitionMeta.id}`
+                        : "desc-initial"
+                    }
+                    className={`${styles.description} ${isTransitioning ? styles.detailIn : ""}`}
+                  >
+                    {activeSection.summary}
+                  </p>
                 </div>
 
-                <p
-                  key={
-                    isTransitioning
-                      ? `desc-${activeSection.id}-${transitionMeta.id}`
-                      : "desc-initial"
-                  }
-                  className={`${styles.description} ${isTransitioning ? styles.detailIn : ""}`}
+                <div
+                  ref={previewCopyRef}
+                  className={styles.copyTouchPreview}
+                  aria-hidden="true"
                 >
-                  {activeSection.summary}
-                </p>
+                  <span className={styles.tag}>
+                    <span ref={previewTagIndexRef} className={styles.tagIndex} />
+                    <span ref={previewTagLabelRef} />
+                  </span>
+                  <div className={styles.titleMask}>
+                    <div ref={previewTitleRef} className={styles.title} />
+                  </div>
+                  <p ref={previewDescRef} className={styles.description} />
+                </div>
               </div>
 
               <div className={styles.ctaRow}>

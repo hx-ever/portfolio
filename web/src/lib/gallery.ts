@@ -238,3 +238,88 @@ export function swipe(dx: number, dy: number): -1 | 0 | 1 {
   if (Math.abs(dy) < 44 || Math.abs(dy) < Math.abs(dx) * 1.25) return 0;
   return dy < 0 ? 1 : -1;
 }
+
+export const TOUCH_SPRING_OMEGA = 14;
+const RUBBER_BAND_MAX_PROGRESS = 0.24;
+
+/**
+ * Apple asymptotic rubber-band resistance for over-drag beyond a boundary.
+ */
+export function rubberBand(
+  overDragPx: number,
+  dimensionPx: number,
+  c = 0.55,
+): number {
+  if (overDragPx === 0 || dimensionPx <= 0) return 0;
+  const abs = Math.abs(overDragPx);
+  return (
+    (Math.sign(overDragPx) * c * abs * dimensionPx) /
+    (dimensionPx + c * abs)
+  );
+}
+
+/**
+ * Maps vertical finger displacement (`dyPx`) into normalized page progress `u`.
+ * Swiping UP (`dyPx < 0`) yields `u > 0` toward `index + 1`; DOWN yields `u < 0`.
+ * Over-drag past the first or last exhibit applies asymptotic rubber-band resistance
+ * capped smoothly around ±0.24.
+ */
+export function dragProgress(
+  dyPx: number,
+  dragSpanPx: number,
+  atStart: boolean,
+  atEnd: boolean,
+): number {
+  if (dyPx === 0 || dragSpanPx <= 0) return 0;
+  const rawU = -dyPx / dragSpanPx;
+  if ((atStart && rawU < 0) || (atEnd && rawU > 0)) {
+    return rubberBand(rawU, RUBBER_BAND_MAX_PROGRESS, 0.55);
+  }
+  return clamp(rawU, -1, 1);
+}
+
+/**
+ * Decides whether releasing a vertical touch drag commits to the neighbor exhibit
+ * (`true`) or springs back to the current exhibit (`false`).
+ * Callers should decay `velocityY_pxPerMs` to `0` when the last move event was
+ * more than 65ms before release so drag-hold-release resolves by position only.
+ */
+export function resolveTouchRelease(
+  u: number,
+  velocityY_pxPerMs: number,
+  dyPx: number,
+  dragSpanPx: number,
+  hasNeighbor: boolean,
+): boolean {
+  if (!hasNeighbor || dragSpanPx <= 0) return false;
+  const dir = Math.sign(u);
+  if (dir === 0) return false;
+  const vU = -velocityY_pxPerMs;
+  const flick =
+    Math.abs(velocityY_pxPerMs) >= 0.32 &&
+    Math.sign(vU) === dir &&
+    Math.abs(dyPx) >= 18;
+  const projected = u + (vU / dragSpanPx) * 190;
+  const projectedCommit = Math.abs(projected) >= 0.36 && vU * dir > -0.25;
+  return flick || projectedCommit;
+}
+
+/**
+ * Evaluates a critically damped spring (`ζ = 1`) from initial offset `x0` and
+ * velocity `v0` (in matching units and units/sec). Zero overshoot for calm releases
+ * and C1 continuous handoff from release velocity.
+ */
+export function criticallyDampedSpring(
+  x0: number,
+  v0: number,
+  omega: number,
+  tSec: number,
+): { x: number; v: number; done: boolean } {
+  const t = Math.max(0, tSec);
+  const exp = Math.exp(-omega * t);
+  const c = v0 + omega * x0;
+  const x = (x0 + c * t) * exp;
+  const v = (v0 - omega * c * t) * exp;
+  const done = Math.abs(x) < 0.002 && Math.abs(v) < 0.015;
+  return { x, v, done };
+}

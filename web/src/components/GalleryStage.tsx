@@ -2,8 +2,10 @@
 
 import {
   Component,
+  forwardRef,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -48,7 +50,7 @@ const GLB_PATHS: Record<string, readonly string[]> = {
 
 const ENTRANCE_TRIGGER_MS = 180;
 
-type SlotRole = "active" | "outgoing" | "pending";
+type SlotRole = "active" | "outgoing" | "pending" | "touch";
 
 interface StageSlotState {
   section: ShowcaseSection;
@@ -58,6 +60,35 @@ interface StageSlotState {
   failed: boolean;
   Renderer?: typeof ModelCanvasRendererType;
   Model?: ComponentType<ModelProps>;
+}
+
+interface TouchPoseState {
+  active: boolean;
+  u: number;
+  activeId: string | null;
+  neighborId: string | null;
+  neighborIndex: number | null;
+}
+
+export interface GalleryStageHandle {
+  /**
+   * Update continuous 1:1 touch drag/settle state without React re-renders per frame.
+   * Passing `active = false` clears touch poses and unmounts any touch-staged neighbor.
+   */
+  setTouchDrag: (
+    u: number,
+    neighborIndex: number | null,
+    active: boolean,
+  ) => void;
+  /**
+   * Promote an already-mounted touch neighbor slot to `active` with zero pose jump.
+   * Returns `false` if the destination slot is not yet mounted (caller falls back to normal request).
+   */
+  commitTouchIndex: (nextIndex: number) => boolean;
+  /**
+   * True when a desktop wheel/dot/chevron/keyboard transition is animating.
+   */
+  isTransitionActive: () => boolean;
 }
 
 interface PoseAnimState {
@@ -215,6 +246,7 @@ function StageSlot({
   const { section, role, progress, failed, Renderer, Model } = slot;
   const isPending = role === "pending";
   const isOutgoing = role === "outgoing";
+  const isTouch = role === "touch";
   const isArx = section.id === "arx";
   const slotRef = useRef<HTMLDivElement>(null);
 
@@ -244,11 +276,11 @@ function StageSlot({
       ref={slotRef}
       className={`${styles.slot} ${isArx ? styles.bleedTop : ""}`}
       data-role={role}
-      aria-hidden={isOutgoing || isPending || undefined}
+      aria-hidden={isOutgoing || isPending || isTouch || undefined}
       style={{
-        zIndex: isPending ? 0 : isOutgoing ? 1 : 2,
+        zIndex: isPending ? 0 : isOutgoing || isTouch ? 1 : 2,
         opacity: isPending ? 0 : 1,
-        pointerEvents: isOutgoing || isPending ? "none" : "auto",
+        pointerEvents: isOutgoing || isPending || isTouch ? "none" : "auto",
       }}
     >
       {showStill ? (
@@ -258,7 +290,7 @@ function StageSlot({
         >
           <Image
             src={`/showcase-stills/${section.id}.webp`}
-            alt={isOutgoing || isPending ? "" : section.studioRenderAlt}
+            alt={isOutgoing || isPending || isTouch ? "" : section.studioRenderAlt}
             width={1536}
             height={1024}
             unoptimized
@@ -294,14 +326,18 @@ export interface GalleryStageProps {
   onCommitIndex: (nextIndex: number, dir: -1 | 1) => void;
 }
 
-export default function GalleryStage({
-  requestedIndex,
-  committedIndex,
-  enabled,
-  paused,
-  pointer,
-  onCommitIndex,
-}: GalleryStageProps) {
+const GalleryStage = forwardRef<GalleryStageHandle, GalleryStageProps>(
+  function GalleryStage(
+    {
+      requestedIndex,
+      committedIndex,
+      enabled,
+      paused,
+      pointer,
+      onCommitIndex,
+    }: GalleryStageProps,
+    ref,
+  ) {
   const [webgl, setWebgl] = useState<boolean | null>(null);
   const [slots, setSlots] = useState<StageSlotState[]>([]);
 
@@ -325,6 +361,15 @@ export default function GalleryStage({
   const requestedIndexRef = useRef(requestedIndex);
   const pendingTargetRef = useRef<number | null>(null);
   const loadTokenRef = useRef(0);
+  const touchLoadInFlightRef = useRef(false);
+  const touchMountedNeighborRef = useRef<number | null>(null);
+  const touchPoseRef = useRef<TouchPoseState>({
+    active: false,
+    u: 0,
+    activeId: null,
+    neighborId: null,
+    neighborIndex: null,
+  });
   const entranceTimerRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
   const onCommitRef = useRef(onCommitIndex);
@@ -365,12 +410,17 @@ export default function GalleryStage({
 
   const applyFallbackStillPoses = useCallback((now: number) => {
     const anim = animRef.current;
+    const touch = touchPoseRef.current;
     const stageEl = stageRef.current;
     const width = stageEl?.clientWidth || 640;
     const height = stageEl?.clientHeight || 480;
     const aspect = height > 0 ? width / height : 1;
-    const ids = [anim.outgoingId, anim.incomingId].filter(
-      (id): id is string => Boolean(id),
+    const ids = Array.from(
+      new Set(
+        [anim.outgoingId, anim.incomingId, touch.activeId, touch.neighborId].filter(
+          (id): id is string => Boolean(id),
+        ),
+      ),
     );
     for (const id of ids) {
       const el = stillRefs.current[id];
@@ -540,6 +590,7 @@ export default function GalleryStage({
   // Handle requestedIndex changes: reverse immediately if mounted, else preload and mount pending slot.
   useEffect(() => {
     if (!enabled || webgl === null) return;
+    if (touchPoseRef.current.active) return;
     const currentSlots = slotsRef.current;
     if (currentSlots.length === 0) return;
 
@@ -744,6 +795,250 @@ export default function GalleryStage({
     [],
   );
 
+  const setTouchDrag = useCallback(
+    (u: number, neighborIndex: number | null, active: boolean) => {
+      const currentSlots = slotsRef.current;
+      const activeSlot = currentSlots.find((s) => s.role === "active");
+      if (!activeSlot) return;
+      const activeId = activeSlot.section.id;
+
+      if (!active) {
+        const hadTouchNeighbor = touchMountedNeighborRef.current !== null;
+        if (touchLoadInFlightRef.current) {
+          loadTokenRef.current += 1;
+          touchLoadInFlightRef.current = false;
+        }
+        touchMountedNeighborRef.current = null;
+        const prevIds = {
+          activeId: touchPoseRef.current.activeId ?? activeId,
+          neighborId: touchPoseRef.current.neighborId,
+        };
+        animRef.current.poses = { [activeId]: 0 };
+        if (prevIds.neighborId && prevIds.neighborId !== activeId) {
+          animRef.current.poses[prevIds.neighborId] = 0;
+        }
+        applyFallbackStillPoses(performance.now());
+        touchPoseRef.current = {
+          active: false,
+          u: 0,
+          activeId: null,
+          neighborId: null,
+          neighborIndex: null,
+        };
+        if (hadTouchNeighbor || currentSlots.some((s) => s.role === "touch")) {
+          setSlots((prev) =>
+            prev.some((s) => s.role === "touch")
+              ? prev.filter((s) => s.role !== "touch")
+              : prev,
+          );
+        }
+        return;
+      }
+
+      const validNeighborIndex =
+        neighborIndex !== null &&
+        neighborIndex >= 0 &&
+        neighborIndex < SHOWCASES.length &&
+        neighborIndex !== activeSlot.index
+          ? neighborIndex
+          : null;
+      const neighborSection =
+        validNeighborIndex !== null ? SHOWCASES[validNeighborIndex] : null;
+      const neighborId = neighborSection?.id ?? null;
+      const dir =
+        Math.sign(u) ||
+        (validNeighborIndex !== null
+          ? Math.sign(validNeighborIndex - activeSlot.index)
+          : 0);
+
+      if (validNeighborIndex !== touchMountedNeighborRef.current) {
+        if (touchLoadInFlightRef.current) {
+          loadTokenRef.current += 1;
+          touchLoadInFlightRef.current = false;
+        }
+        touchMountedNeighborRef.current = validNeighborIndex;
+
+        if (neighborSection === null || validNeighborIndex === null) {
+          setSlots((prev) =>
+            prev.some((s) => s.role === "touch")
+              ? prev.filter((s) => s.role !== "touch")
+              : prev,
+          );
+        } else {
+          const existing = currentSlots.find(
+            (s) => s.section.id === neighborSection.id,
+          );
+          if (existing) {
+            if (existing.role !== "touch") {
+              setSlots((prev) =>
+                prev
+                  .filter(
+                    (s) =>
+                      s.role === "active" || s.section.id === neighborSection.id,
+                  )
+                  .map((s) =>
+                    s.section.id === neighborSection.id
+                      ? { ...s, role: "touch", progress: 0.5 }
+                      : s,
+                  ),
+              );
+            }
+          } else if (webgl === false) {
+            animRef.current.poses[neighborSection.id] = dir !== 0 ? u - dir : 0;
+            setSlots((prev) => [
+              ...prev.filter((s) => s.role === "active"),
+              {
+                section: neighborSection,
+                index: validNeighborIndex,
+                role: "touch",
+                progress: 0.5,
+                failed: false,
+              },
+            ]);
+          } else if (webgl === true) {
+            // Drop any opposite-direction touch slot immediately so slot count stays <= 2.
+            setSlots((prev) =>
+              prev.some((s) => s.role === "touch")
+                ? prev.filter((s) => s.role === "active")
+                : prev,
+            );
+            const targetIndex = validNeighborIndex;
+            const targetSection = neighborSection;
+            const token = ++loadTokenRef.current;
+            touchLoadInFlightRef.current = true;
+            const glbPaths = GLB_PATHS[targetSection.id] ?? [];
+            for (const path of glbPaths) useGLTF.preload(path, false, false);
+
+            Promise.all([
+              import("./three/ModelCanvasRenderer"),
+              MODELS[targetSection.id](),
+            ])
+              .then(([rendererMod, modelMod]) => {
+                if (
+                  token !== loadTokenRef.current ||
+                  !touchPoseRef.current.active ||
+                  touchMountedNeighborRef.current !== targetIndex
+                ) {
+                  return;
+                }
+                touchLoadInFlightRef.current = false;
+                setSlots((prev) => {
+                  const activeOnly = prev.filter((s) => s.role === "active");
+                  if (activeOnly.length >= 2) return activeOnly;
+                  return [
+                    ...activeOnly,
+                    {
+                      section: targetSection,
+                      index: targetIndex,
+                      role: "touch",
+                      progress: 0.5,
+                      failed: false,
+                      Renderer: rendererMod.default,
+                      Model: modelMod.default,
+                    },
+                  ];
+                });
+              })
+              .catch(() => {
+                if (
+                  token !== loadTokenRef.current ||
+                  !touchPoseRef.current.active ||
+                  touchMountedNeighborRef.current !== targetIndex
+                ) {
+                  return;
+                }
+                touchLoadInFlightRef.current = false;
+                setSlots((prev) => [
+                  ...prev.filter((s) => s.role === "active"),
+                  {
+                    section: targetSection,
+                    index: targetIndex,
+                    role: "touch",
+                    progress: 0.5,
+                    failed: true,
+                  },
+                ]);
+              });
+          }
+        }
+      }
+
+      touchPoseRef.current = {
+        active: true,
+        u,
+        activeId,
+        neighborId,
+        neighborIndex: validNeighborIndex,
+      };
+      animRef.current.poses[activeId] = u;
+      if (neighborId && dir !== 0) {
+        animRef.current.poses[neighborId] = u - dir;
+      }
+      applyFallbackStillPoses(performance.now());
+    },
+    [applyFallbackStillPoses, webgl],
+  );
+
+  const commitTouchIndex = useCallback(
+    (nextIndex: number): boolean => {
+      const nextSection = SHOWCASES[nextIndex];
+      if (!nextSection) return false;
+      const existing = slotsRef.current.find(
+        (s) => s.section.id === nextSection.id,
+      );
+      if (!existing) {
+        setTouchDrag(0, null, false);
+        return false;
+      }
+
+      stopLoop();
+      pendingTargetRef.current = null;
+      loadTokenRef.current += 1;
+      touchLoadInFlightRef.current = false;
+      touchMountedNeighborRef.current = null;
+      const prevActiveId = touchPoseRef.current.activeId;
+      touchPoseRef.current = {
+        active: false,
+        u: 0,
+        activeId: prevActiveId,
+        neighborId: nextSection.id,
+        neighborIndex: null,
+      };
+      animRef.current.active = false;
+      animRef.current.poses = { [nextSection.id]: 0 };
+      if (prevActiveId && prevActiveId !== nextSection.id) {
+        animRef.current.poses[prevActiveId] = 0;
+      }
+      applyFallbackStillPoses(performance.now());
+      touchPoseRef.current.activeId = null;
+      touchPoseRef.current.neighborId = null;
+
+      setSlots((prev) =>
+        prev
+          .filter((s) => s.section.id === nextSection.id)
+          .map((s) => ({
+            ...s,
+            role: "active",
+            progress: 0.5,
+          })),
+      );
+      return true;
+    },
+    [applyFallbackStillPoses, setTouchDrag, stopLoop],
+  );
+
+  const isTransitionActive = useCallback(() => animRef.current.active, []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      setTouchDrag,
+      commitTouchIndex,
+      isTransitionActive,
+    }),
+    [commitTouchIndex, isTransitionActive, setTouchDrag],
+  );
+
   const activeSection = SHOWCASES[committedIndex];
 
   return (
@@ -767,4 +1062,6 @@ export default function GalleryStage({
       ))}
     </div>
   );
-}
+});
+
+export default GalleryStage;

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { RangeSlider } from "./liquid-glass/controls/RangeSlider";
+import GlassCounter from "./liquid-glass/glass-counter";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { EXPERIENCE } from "@/lib/experience";
 import styles from "./Experience.module.css";
@@ -25,9 +26,6 @@ export default function Experience() {
   return (
     <section id="experience" className={styles.section}>
       <header className={styles.header}>
-        <p className={styles.eyebrow}>
-          Experience · {FIRST_YEAR} — {LAST_YEAR}
-        </p>
         <h1>
           Where I&rsquo;ve been<span>.</span>
         </h1>
@@ -36,9 +34,13 @@ export default function Experience() {
       <div className={styles.scrubber}>
         <div className={styles.scrubberHeader}>
           <label htmlFor="experience-year" className="sr-only">Year</label>
-          <span className={styles.readout} aria-hidden="true">
-            {year}
-          </span>
+          <GlassCounter
+            value={year}
+            follow
+            locales="en-US"
+            format={{ useGrouping: false }}
+            className={styles.readout}
+          />
         </div>
         <RangeSlider
           id="experience-year"
@@ -61,7 +63,7 @@ export default function Experience() {
         </div>
       </div>
 
-      <p className={styles.result} role="status" aria-atomic="true">
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {entries.length} {entries.length === 1 ? "entry" : "entries"} in {year}
       </p>
       <div className={styles.entries}>

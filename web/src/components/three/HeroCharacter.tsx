@@ -49,7 +49,6 @@ export default function HeroCharacter({
   stageRef,
   entranceActive = true,
   wideNonPhone = false,
-  ctaVisible = false,
   nonPhoneFocus = false,
   saluteRef,
   onPlacementChange,
@@ -64,15 +63,10 @@ export default function HeroCharacter({
   const hasPositioned = useRef(false);
   const currentScale = useRef(1);
   const basePosition = useRef(new THREE.Vector3());
-  const ctaVisibleRef = useRef(ctaVisible);
   const entranceActiveRef = useRef(entranceActive);
   const wideNonPhoneRef = useRef(wideNonPhone);
   const isWideDesktopRef = useRef(false);
   const reducedMotionRef = useRef(false);
-
-  useEffect(() => {
-    ctaVisibleRef.current = ctaVisible;
-  }, [ctaVisible]);
 
   useEffect(() => {
     entranceActiveRef.current = entranceActive;
@@ -251,11 +245,8 @@ export default function HeroCharacter({
       return;
     }
 
-    const isCtaActive = ctaVisibleRef.current || stage.dataset.phase === "cta";
-    const ctaLift = isCtaActive && !isReduced ? Math.min(0.04, frame.scale * 0.055) : 0;
-    const ctaBreath = isCtaActive && !isReduced ? Math.sin(t * 1.45) * 0.008 * wakeSmooth : 0;
-    const targetY = frame.position.y + ctaLift + ctaBreath;
-    const targetScale = frame.scale * (isCtaActive && !isReduced ? 1.012 : 1);
+    const targetY = frame.position.y;
+    const targetScale = frame.scale;
 
     if (firstFrame || viewportChanged || isReduced || !active) {
       currentScale.current = targetScale;

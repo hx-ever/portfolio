@@ -18,6 +18,7 @@ import {
   normalizeAdaptiveFeed,
   reach,
   safe,
+  seed32,
   type AdaptiveMeasuredNote,
   type AdaptivePlacedBubble,
   type AdaptiveRect,
@@ -223,6 +224,27 @@ type AdaptiveLayoutState = {
 
 function clampNum(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(high, value));
+}
+
+function noteFloatStyle(id: string): {
+  x: string;
+  y: string;
+  dur: string;
+  delay: string;
+} {
+  const s = seed32(id);
+  const u1 = (s & 0x3ff) / 0x3ff;
+  const u2 = ((s >>> 10) & 0x3ff) / 0x3ff;
+  const u3 = ((s >>> 20) & 0x3ff) / 0x3ff;
+  const u4 = (seed32(`${id}:phase`) & 0xfff) / 0xfff;
+  const signX = s & 0x40000000 ? 1 : -1;
+  const signY = s & 0x80000000 ? 1 : -1;
+  return {
+    x: `${(signX * (0.6 + u1 * 0.5)).toFixed(2)}px`,
+    y: `${(signY * (1.5 + u2 * 0.8)).toFixed(2)}px`,
+    dur: `${(8.4 + u3 * 3.2).toFixed(2)}s`,
+    delay: `${(-u4 * 11).toFixed(2)}s`,
+  };
 }
 
 function notesEqual(a: Note | null, b: Note | null): boolean {
@@ -1743,10 +1765,17 @@ export default function Guestbook({
               && !isSubmitted
               && !isReducedMotion
               && !(scrollRevealed?.id === note.id && scrollRevealed?.plan === adaptiveLayout.plan);
+            const floatVars = noteFloatStyle(note.id);
             const laneStyle: CSSProperties & Record<string, string> = {
               maxWidth: `${b.key}px`,
               "--bubble-x": `${b.x}px`,
               "--bubble-y": `${b.y}px`,
+              "--float-x": floatVars.x,
+              "--float-y": floatVars.y,
+              "--float-dur": floatVars.dur,
+              "--float-delay": isFresh && !isReducedMotion
+                ? "calc(var(--adaptive-lag, 0ms) + 320ms)"
+                : floatVars.delay,
             };
             if (isScroll) {
               laneStyle["--cap"] = `${adaptiveLayout.cap}px`;
@@ -1777,7 +1806,7 @@ export default function Guestbook({
                   data-shared-highlight={isSharedHighlight ? "true" : undefined}
                   inert={isScrollInert || undefined}
                   onAnimationStart={
-                    isScroll ? () => setScrollRevealed({ id: note.id, plan: adaptiveLayout.plan }) : undefined
+                    isScroll && isFresh ? () => setScrollRevealed({ id: note.id, plan: adaptiveLayout.plan }) : undefined
                   }
                 >
                   {note.signature && (

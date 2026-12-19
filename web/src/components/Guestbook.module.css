@@ -783,8 +783,19 @@
   outline: none;
 }
 
+.overlay[data-adaptive-wall="true"] .lane .bubble {
+  animation: adaptiveFloat var(--float-dur, 10s) ease-in-out var(--float-delay, 0s) infinite;
+}
+
+.overlay[data-adaptive-wall="true"] .ruler .bubble {
+  animation: none;
+  translate: none;
+}
+
 .overlay[data-adaptive-wall="true"] .lane[data-fresh="true"] .bubble {
-  animation: adaptiveArrive 320ms cubic-bezier(0.18, 0.82, 0.22, 1) var(--adaptive-lag, 0ms) backwards;
+  animation:
+    adaptiveArrive 320ms cubic-bezier(0.18, 0.82, 0.22, 1) var(--adaptive-lag, 0ms) backwards,
+    adaptiveFloat var(--float-dur, 10s) ease-in-out var(--float-delay, calc(var(--adaptive-lag, 0ms) + 320ms)) infinite;
   transform-origin: var(--adaptive-origin, 50%) center;
 }
 
@@ -797,6 +808,16 @@
     opacity: 1;
     transform: scale(1);
   }
+}
+
+@keyframes adaptiveFloat {
+  0%, 100% { translate: 0 0; }
+  33% { translate: var(--float-x, 0.8px) calc(var(--float-y, 1.8px) * -1); }
+  66% { translate: calc(var(--float-x, 0.8px) * -0.7) var(--float-y, 1.8px); }
+}
+
+.overlay[data-adaptive-wall="true"] .lane[data-scroll="true"]:is(:hover, :focus-within) .bubble {
+  animation-play-state: paused;
 }
 
 .overlay[data-adaptive-wall="true"] .lane[data-shared="true"] .bubble[data-shared-highlight="true"] {
@@ -893,7 +914,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .overlay[data-adaptive-wall="true"] .lane .bubble,
   .overlay[data-adaptive-wall="true"] .lane[data-fresh="true"] .bubble {
+    translate: none;
     animation: none;
   }
 }

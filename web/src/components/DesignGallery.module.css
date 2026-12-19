@@ -22,6 +22,7 @@
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   overflow-x: clip;
+  touch-action: pan-x;
   color: var(--fg);
   background: var(--bg);
   transition: --project-accent 360ms ease;
@@ -94,6 +95,50 @@
 
 .copyText {
   position: relative;
+}
+
+.copyActive {
+  position: relative;
+}
+
+.copyTouchPreview {
+  position: absolute;
+  inset: 0 0 auto 0;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.copyTouchPreview .tagIndex,
+.copyTouchPreview .title {
+  color: var(--preview-accent, var(--project-accent, var(--accent)));
+  transition: none;
+}
+
+.gallery[data-touch-active="true"] .copyActive,
+.gallery[data-touch-active="true"] .ctaRow {
+  transform: translate3d(0, calc(var(--touch-px, 0px) * 0.42), 0);
+  opacity: clamp(0, 1 - var(--touch-abs, 0) * 2.5, 1);
+  will-change: transform, opacity;
+}
+
+.gallery[data-touch-active="true"]:not([data-touch-neighbor="true"])
+  .copyActive,
+.gallery[data-touch-active="true"]:not([data-touch-neighbor="true"])
+  .ctaRow {
+  opacity: 1;
+}
+
+.gallery[data-touch-active="true"][data-touch-neighbor="true"]
+  .copyTouchPreview {
+  visibility: visible;
+  transform: translate3d(
+    0,
+    calc((1 - var(--touch-abs, 0)) * var(--touch-dir, 1) * 44px),
+    0
+  );
+  opacity: clamp(0, (var(--touch-abs, 0) - 0.38) / 0.52, 1);
+  will-change: transform, opacity;
 }
 
 .copyOutgoing {
@@ -225,6 +270,18 @@
   .detailIn,
   .detailOut {
     animation: none !important;
+  }
+
+  .gallery[data-touch-active="true"] .copyActive,
+  .gallery[data-touch-active="true"] .ctaRow,
+  .gallery[data-touch-active="true"][data-touch-neighbor="true"]
+    .copyTouchPreview {
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
+  .copyTouchPreview {
+    visibility: hidden !important;
   }
 }
 

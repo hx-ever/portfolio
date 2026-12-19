@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DESIGN_ENTRY } from "@/lib/designEntry";
 import styles from "./not-found.module.css";
 
 export const metadata = { title: "Page not found · Hsu Hsin-Wei" };
@@ -10,7 +11,7 @@ export default function NotFound() {
       <h1 className={styles.headline}>
         Page not found<span className={styles.dot}>.</span>
       </h1>
-      <Link href="/" className={styles.home}>Back to designs →</Link>
+      <Link href={DESIGN_ENTRY} className={styles.home}>Back to designs →</Link>
     </main>
   );
 }

@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 
 const SITE_URL = "https://hankhsu.com";
 
-// Canonical pages. /designs is an alias of /. `lastModified` is stamped at build time — the site
+// Main pages. /designs redirects to the first exhibit. `lastModified` is stamped at build time — the site
 // redeploys on every content change, so the build date tracks "last updated"
 // closely enough for crawlers without per-route bookkeeping.
 export default function sitemap(): MetadataRoute.Sitemap {

@@ -36,6 +36,8 @@ interface Preview {
 // Build both cards together. Nested metadata is replaced at each route boundary.
 function preview(id: string, url: string, { title, description, alt }: Preview): Metadata {
   const base = `/identity/v1/${id}`;
+  // Refresh cached Contact previews while keeping the original image paths valid.
+  const revision = id === "contact" ? "?v=2" : "";
   return {
     title,
     description,
@@ -44,12 +46,12 @@ function preview(id: string, url: string, { title, description, alt }: Preview):
       type: "website",
       siteName: SITE_NAME,
       title, description, url,
-      images: [{ url: `${base}-og.png`, alt, width: 1200, height: 630 }],
+      images: [{ url: `${base}-og.png${revision}`, alt, width: 1200, height: 630 }],
     },
     twitter: {
       card: "summary_large_image",
       title, description,
-      images: [{ url: `${base}-wide.png`, alt, width: 1200, height: 600 }],
+      images: [{ url: `${base}-wide.png${revision}`, alt, width: 1200, height: 600 }],
     },
   };
 }

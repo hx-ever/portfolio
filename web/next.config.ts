@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { DESIGN_ENTRY } from "./src/lib/designEntry";
 
 const isDev = process.env.NODE_ENV === "development";
 
@@ -49,6 +50,10 @@ const nextConfig: NextConfig = {
   turbopack: { root: __dirname },
   // Don't advertise the framework.
   poweredByHeader: false,
+
+  async redirects() {
+    return [{ source: "/designs", destination: DESIGN_ENTRY, permanent: true }];
+  },
 
   // Legacy share links keep their public URL and use the neutral note card.
   async rewrites() {

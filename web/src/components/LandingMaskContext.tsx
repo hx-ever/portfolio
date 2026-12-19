@@ -129,7 +129,7 @@ export function LandingMaskProvider({ children }: { children: React.ReactNode })
   const finishIntro = useCallback(() => setIntroComplete(true), []);
   const [prevRoute, setPrevRoute] = useState({ pathname, search });
   const [status, setStatus] = useState<LandingMaskStatus>(() =>
-    pathname === "/" || pathname === "/designs" || pathSharedNoteId !== null ? "active" : "dismissed",
+    pathname === "/" || pathSharedNoteId !== null ? "active" : "dismissed",
   );
 
   // Keep the cover active when arriving on /n/<slug> or /?note=, and dismiss an active

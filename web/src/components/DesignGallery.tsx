@@ -361,11 +361,15 @@ export default function DesignGallery({
   useEffect(() => {
     if (landingVisible) return;
     const url = new URL(window.location.href);
+    // /designs#project redirects to the first exhibit with the fragment intact.
+    // Let hydration select that project before removing the legacy fragment.
+    const legacyIndex = resolveProjectIndexFromHash(url.hash);
+    if (legacyIndex >= 0 && SHOWCASES[legacyIndex].id !== activeSection.id) return;
     const path = `/designs/${activeSection.id}`;
-    if (url.pathname !== path || resolveProjectIndexFromHash(url.hash) >= 0) {
+    if (url.pathname !== path || legacyIndex >= 0) {
       url.pathname = path;
       url.searchParams.delete("note");
-      if (resolveProjectIndexFromHash(url.hash) >= 0) url.hash = "";
+      if (legacyIndex >= 0) url.hash = "";
       window.history.replaceState(null, "", url);
     }
   }, [activeSection, landingVisible]);

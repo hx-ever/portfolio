@@ -3,6 +3,7 @@
 import ButtonGlass from "@/components/ButtonGlass";
 import Image from "next/image";
 import Link from "next/link";
+import { DESIGN_ENTRY } from "@/lib/designEntry";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
@@ -14,7 +15,7 @@ const REST_DISPLACE = 3;
 export default function Nav() {
   const pathname = usePathname();
   const { status, isVisible } = useLandingMask();
-  const designsActive = pathname === "/" || pathname === "/designs" || pathname.startsWith("/designs/") || pathname.startsWith("/n/");
+  const designsActive = pathname === "/" || pathname.startsWith("/designs/") || pathname.startsWith("/n/");
   const [scrolled, setScrolled] = useState(false);
 
   const navRef = useRef<HTMLElement | null>(null);
@@ -88,7 +89,7 @@ export default function Nav() {
       <div className={styles.links}>
         <Link
           data-glass-host=""
-          href="/"
+          href={DESIGN_ENTRY}
           aria-current={designsActive ? "page" : undefined}
         >
           <ButtonGlass compact />

@@ -50,6 +50,19 @@ const nextConfig: NextConfig = {
   // Don't advertise the framework.
   poweredByHeader: false,
 
+  // Legacy share links keep their public URL and use the neutral note card.
+  async rewrites() {
+    return {
+      beforeFiles: [{
+        source: "/",
+        has: [{ type: "query", key: "note", value: "(?<noteId>[a-zA-Z0-9_-]{1,128})" }],
+        destination: "/n/:noteId",
+      }],
+      afterFiles: [],
+      fallback: [],
+    };
+  },
+
   async headers() {
     return [
       // Security headers on every route.

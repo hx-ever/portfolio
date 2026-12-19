@@ -67,9 +67,11 @@
 
 .studioStill img {
   display: block;
-  width: min(100%, 150cqh);
+  /* Transparent model renders retain the camera's original framing. */
+  width: min(117%, 127cqh);
+  max-width: none;
   height: auto;
-  border-radius: 14px;
+  filter: drop-shadow(0 8px 8px rgb(20 35 77 / 9%));
 }
 
 /* Arx enters from above its stage. Keep the canvas headroom in sync with EchoModel. */

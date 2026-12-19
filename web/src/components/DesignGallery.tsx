@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from "react";
 import Image from "next/image";
+import { usePathname } from "next/navigation";
 import CaseStudyCta, { CaseStudyGlyph } from "./CaseStudy";
 import DotRail from "./DotRail";
 import GalleryStage, { type GalleryStageHandle } from "./GalleryStage";
@@ -266,7 +267,6 @@ export default function DesignGallery({
   const landingVisibleRef = useRef(landingVisible);
   const dialogOpenRef = useRef(dialogOpen);
   const sharedNoteIdRef = useRef(sharedNoteId);
-  const skipUrlSyncRef = useRef(false);
   const outgoingTimerRef = useRef<number | null>(null);
   const transitionSeqRef = useRef(0);
 
@@ -315,11 +315,10 @@ export default function DesignGallery({
     return true;
   }, []);
 
-  const requestIndex = useCallback((next: number, fromHistory = false) => {
+  const requestIndex = useCallback((next: number) => {
     const clamped = clamp(next, 0, SHOWCASES.length - 1);
     if (clamped === requestedIndexRef.current) return;
     if (dialogOpenRef.current || landingVisibleRef.current) return;
-    skipUrlSyncRef.current = fromHistory;
     setRequestedIndex(clamped);
   }, []);
 
@@ -357,6 +356,29 @@ export default function DesignGallery({
     return bindGalleryInput(root, canNavigate, stepBy, jumpEdge);
   }, [canNavigate, jumpEdge, stepBy]);
 
+  // Replace the address only after the model commits. A Next navigation here
+  // would remount the stage and interrupt the transition. Old hashes still work.
+  useEffect(() => {
+    if (landingVisible) return;
+    const url = new URL(window.location.href);
+    const path = `/designs/${activeSection.id}`;
+    if (url.pathname !== path || resolveProjectIndexFromHash(url.hash) >= 0) {
+      url.pathname = path;
+      url.searchParams.delete("note");
+      if (resolveProjectIndexFromHash(url.hash) >= 0) url.hash = "";
+      window.history.replaceState(null, "", url);
+    }
+  }, [activeSection, landingVisible]);
+
+  // Wait for the router to finish the shallow URL update before setting the
+  // tab title or hydration of an old /#project link can restore the home title.
+  const pathname = usePathname();
+  useEffect(() => {
+    if (!landingVisible && pathname === `/designs/${activeSection.id}`) {
+      document.title = `${activeSection.name} · Hsu Hsin-Wei`;
+    }
+  }, [activeSection, landingVisible, pathname]);
+
   // Handle browser Back/Forward (popstate) and direct hash changes (hashchange).
   useEffect(() => {
     const onLocationChange = () => {
@@ -373,7 +395,7 @@ export default function DesignGallery({
       }
 
       if (idx !== requestedIndexRef.current) {
-        requestIndex(idx, true);
+        requestIndex(idx);
       }
     };
 
@@ -428,14 +450,6 @@ export default function DesignGallery({
       setAnnouncement(
         `${nextSection.index} of ${SHOWCASES.length}: ${nextSection.name} — ${nextSection.tag}`,
       );
-
-      if (!landingVisibleRef.current) {
-        if (skipUrlSyncRef.current) {
-          skipUrlSyncRef.current = false;
-        } else if (window.location.hash !== `#${nextSection.id}`) {
-          window.history.replaceState(null, "", `#${nextSection.id}`);
-        }
-      }
     },
     [],
   );

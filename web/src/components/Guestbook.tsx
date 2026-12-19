@@ -1526,7 +1526,7 @@ export default function Guestbook({
     const shareUrl = `${window.location.origin}${sharePath}`;
     const copied = await copyTextToClipboard(shareUrl);
     if (!copied) {
-      setFeedback({ kind: "error", text: "Couldn’t copy share link." });
+      setFeedback({ kind: "error", text: "Couldn’t copy. Try again." });
       return;
     }
     window.clearTimeout(copyTimerRef.current);
@@ -1739,7 +1739,7 @@ export default function Guestbook({
       data-compact-long={useAdaptive ? undefined : needsWideNotes}
     >
       <span className="sr-only" aria-live="polite">
-        {copiedNoteId ? "Share link copied to clipboard." : ""}
+        {copiedNoteId ? "Link copied" : ""}
       </span>
       {useAdaptive && (
         <div ref={rulerRef} className={styles.ruler} aria-hidden="true" inert />
@@ -2043,7 +2043,7 @@ export default function Guestbook({
                 data-signing={signingSignature}
                 data-confirmed={signatureConfirmed}
                 aria-disabled={signingSignature || signatureConfirmed}
-                aria-label={signatureConfirmed ? "Signature locked" : signingSignature ? "Locking signature" : "Sign"}
+                aria-label={signatureConfirmed ? "Signature locked" : signingSignature ? "Locking signature" : "Lock signature"}
               >
                 <ButtonGlass tinted={!signingSignature && !signatureConfirmed} />
                 <NoteGlyph>
@@ -2098,7 +2098,7 @@ export default function Guestbook({
                 data-copied={isShareMode && shareCopied}
                 aria-label={
                   isShareMode
-                    ? (shareCopied ? "Share link copied" : "Share your note")
+                    ? (shareCopied ? "Link copied" : "Copy note link")
                     : (submitting ? "Posting guestbook note" : "Post guestbook note")
                 }
                 onClick={isShareMode ? () => {

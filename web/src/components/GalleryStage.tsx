@@ -291,8 +291,8 @@ function StageSlot({
           <Image
             src={`/showcase-stills/${section.id}.webp`}
             alt={isOutgoing || isPending || isTouch ? "" : section.studioRenderAlt}
-            width={1536}
-            height={1024}
+            width={1320}
+            height={1040}
             unoptimized
           />
         </div>

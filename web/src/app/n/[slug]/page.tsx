@@ -1,9 +1,6 @@
 import type { Metadata } from "next";
 import DesignsView from "@/components/DesignsView";
-
-const TITLE = "Guestbook Note — Hsu Hsin-Wei";
-const DESCRIPTION =
-  "A shared guestbook note on Hsu Hsin-Wei's design engineering portfolio.";
+import { pageMetadata } from "@/lib/identity";
 
 export async function generateMetadata({
   params,
@@ -20,24 +17,8 @@ export async function generateMetadata({
   const url = `/n/${encodeURIComponent(decoded)}`;
 
   return {
-    title: TITLE,
-    description: DESCRIPTION,
-    alternates: { canonical: url },
-    openGraph: {
-      title: TITLE,
-      description: DESCRIPTION,
-      url,
-      siteName: "Hsu Hsin-Wei",
-      type: "website",
-      images: [
-        {
-          url: "/og.png",
-          width: 1200,
-          height: 630,
-          alt: "Hsu Hsin-Wei — Design Engineer",
-        },
-      ],
-    },
+    ...pageMetadata("guestbook", url),
+    robots: { index: false, follow: true },
   };
 }
 

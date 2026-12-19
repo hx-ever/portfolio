@@ -12,12 +12,16 @@ import { useLandingMask } from "./LandingMaskContext";
 
 const subscribeNoop = () => () => {};
 const getServerHashIndex = () => -1;
-const getClientHashIndex = () =>
-  typeof window === "undefined"
-    ? -1
-    : resolveProjectIndexFromHash(window.location.hash);
+const getClientHashIndex = () => {
+  const { hash, pathname } = window.location;
+  const legacyIndex = resolveProjectIndexFromHash(hash);
+  if (legacyIndex >= 0) return legacyIndex;
+  return pathname.startsWith("/designs/")
+    ? resolveProjectIndexFromHash(pathname.slice("/designs/".length))
+    : -1;
+};
 
-export default function DesignsView() {
+export default function DesignsView({ projectIndex = 0 }: { projectIndex?: number }) {
   const { status, isVisible, canLoadDesigns, sharedNoteId, finishDrop } =
     useLandingMask();
   const mainRef = useRef<HTMLElement>(null);
@@ -29,7 +33,7 @@ export default function DesignsView() {
     getClientHashIndex,
     getServerHashIndex,
   );
-  const initialIndex = hashIndex >= 0 ? hashIndex : 0;
+  const initialIndex = hashIndex >= 0 ? hashIndex : projectIndex;
 
   useLayoutEffect(() => {
     if (status === "dismissed") {

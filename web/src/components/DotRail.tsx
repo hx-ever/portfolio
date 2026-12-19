@@ -65,7 +65,7 @@ export default function DotRail({
         return (
           <a
             key={section.id}
-            href={`#${section.id}`}
+            href={`/designs/${section.id}`}
             aria-label={`Jump to ${section.name}`}
             className={styles.dot}
             data-active={isActive ? "true" : undefined}
@@ -132,7 +132,7 @@ export default function DotRail({
           {SHOWCASES.map((section, i) => (
             <li key={section.id}>
               <a
-                href={`#${section.id}`}
+                href={`/designs/${section.id}`}
                 aria-current={i === activeIndex ? "location" : undefined}
                 onClick={(e) => {
                   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;

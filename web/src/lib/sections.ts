@@ -49,7 +49,7 @@ export const SHOWCASES: ShowcaseSection[] = [
     summary: "ESP32 desk assistant with a custom PCB, PIR wake, and two-knob controls.",
     description:
       "An ESP32-powered smart assistant with animated RoboEyes on an OLED display, motion-triggered wake behavior, and a two-knob control interface — enclosure, PCB, and firmware built as one system.",
-    studioRenderAlt: "AuraEyez with a satin silver enclosure, amber knobs, and illuminated OLED eyes",
+    studioRenderAlt: "AuraEyez desk assistant with two lit eyes and a pair of brass knobs.",
     caseStudy: true,
     accent: SECTION_COLORS.auraeyez.accent,
     layout: "model-left",
@@ -63,7 +63,7 @@ export const SHOWCASES: ShowcaseSection[] = [
     summary: "STM32 line-following rover with a hybrid sensor array and dual-loop PID steering.",
     description:
       "An autonomous line-following buggy I led a five-person team to build — STM32 control, dual-loop PID steering, and a hybrid analogue/digital sensor array, engineered from chassis to firmware.",
-    studioRenderAlt: "Land Rover line-following rover with stacked green circuit boards, a graphite chassis, and knobby tires",
+    studioRenderAlt: "Land Rover from the side, showing the stacked circuit boards and drive wheel.",
     // in-site case study (sensor-board PCB viewer + control-loop firmware
     // view); no public repo for this group project
     caseStudy: true,
@@ -79,7 +79,7 @@ export const SHOWCASES: ShowcaseSection[] = [
     summary: "10-key RP2040 macropad with a custom PCB, 3D-printed enclosure, and KMK firmware.",
     description:
       "A custom 10-key macropad running KMK firmware on a Seeed Studio XIAO RP2040 — PCB, 3D-printed enclosure, and firmware designed and built as one system.",
-    studioRenderAlt: "Hxkeys Air macropad with a midnight navy enclosure, ten blue keycaps, and a rotary knob",
+    studioRenderAlt: "Hxkeys Air macropad with blue keycaps and a rotary control.",
     // in-site case study (PCB viewer + firmware) — the GitHub repo link
     // lives inside it as the secondary footer link
     caseStudy: true,
@@ -93,7 +93,7 @@ export const SHOWCASES: ShowcaseSection[] = [
     name: "CoreLink",
     tag: "FINAL YEAR PROJECT — EMBEDDED AI",
     summary: "ESP32 smart-home mesh with on-device sensor fusion for air quality and lighting.",
-    studioRenderAlt: "CoreLink silver hub with a temperature and humidity dashboard, flanked by the air and light nodes",
+    studioRenderAlt: "CoreLink hub with a round enclosure and two small sensor modules.",
     description:
       "A lightweight AI framework for context-aware smart home networks — ESP32 edge devices running on-device sensor fusion and adaptive logic for air quality and lighting control, without a cloud round-trip.",
     // minimal in-site case study (description + repo link); the repo lives in
@@ -109,7 +109,7 @@ export const SHOWCASES: ShowcaseSection[] = [
     name: "Arx",
     tag: "BUILD — FPV DRONE",
     summary: "Phone-controlled ESP32 drone with a custom 3D-printed frame and tuned flight controls.",
-    studioRenderAlt: "Arx quadcopter hovering in a banked pose, with a graphite frame and rose-tipped propellers",
+    studioRenderAlt: "Arx quadcopter with a dark frame and four propellers.",
     description:
       "A four-propeller ESP32 drone, built from an open community design and adapted with a custom-designed 3D-printed frame — phone-controlled flight, hands-on with FC/ESC wiring and build tuning.",
     // minimal in-site case study (description + repo link)

@@ -48,7 +48,9 @@ function post(url: string, body: unknown) {
  * - Heartbeats immediately then every 20s, paused while the tab is hidden.
  */
 export function useAnalyticsTracking() {
-  const pathname = usePathname();
+  const path = usePathname();
+  // Switching a gallery model is still the same portfolio visit.
+  const pathname = path.startsWith("/designs/") ? "/" : path;
   const firedPath = useRef<string | null>(null);
   const firstPageviewEver = useRef(true);
 

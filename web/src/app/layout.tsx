@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { SITE_URL, SITE_NAME } from "@/lib/identity";
 import { PAPER } from "@/lib/palette";
 import { Bricolage_Grotesque, IBM_Plex_Mono, Instrument_Sans } from "next/font/google";
 import { SpeedInsights } from "@vercel/speed-insights/next";
@@ -25,37 +26,9 @@ const body = Instrument_Sans({
   subsets: ["latin"],
 });
 
-const SITE_URL = "https://hankhsu.com";
-const TITLE = "Hsu Hsin-Wei — Design Portfolio";
-const DESCRIPTION =
-  "Portfolio of Hsu Hsin-Wei (Hank), Design Engineer — embedded systems, PCBs, and firmware built as one system.";
-
+// Keep home-specific cards out of the layout so missing pages cannot inherit them.
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: TITLE,
-  description: DESCRIPTION,
-  alternates: { canonical: "/" },
-  openGraph: {
-    title: TITLE,
-    description: DESCRIPTION,
-    url: "/",
-    siteName: "Hsu Hsin-Wei",
-    type: "website",
-    images: [
-      {
-        url: "/og.png",
-        width: 1200,
-        height: 630,
-        alt: "Hsu Hsin-Wei — Design Engineer",
-      },
-    ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: TITLE,
-    description: DESCRIPTION,
-    images: ["/og.png"],
-  },
 };
 
 // Split out of `metadata` per Next 16: theme-color tints the mobile browser
@@ -71,7 +44,7 @@ export const viewport: Viewport = {
 const PERSON_JSONLD = {
   "@context": "https://schema.org",
   "@type": "Person",
-  name: "Hsu Hsin-Wei",
+  name: SITE_NAME,
   alternateName: "Hank Hsu",
   jobTitle: "Design Engineer",
   url: SITE_URL,
@@ -92,6 +65,10 @@ export default function RootLayout({
       data-scroll-behavior="smooth"
       className={`${display.variable} ${mono.variable} ${body.variable}`}
     >
+      <head>
+        {/* Setting metadata.icons would suppress Next's file-based app icons. */}
+        <link rel="mask-icon" href="/icons/pinned.svg" color="#283FF4" />
+      </head>
       <body>
         <a href="#main-content" className="skip-link">
           Skip to content

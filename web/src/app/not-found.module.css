@@ -7,17 +7,8 @@
   justify-content: center;
   text-align: center;
   padding: 120px 24px;
-  background: var(--matte-grain) repeat, var(--surface);
+  background: var(--bg);
   overflow: hidden;
-}
-
-.glow {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(640px 460px at 70% 30%, rgba(var(--signature-rgb), 0.1), transparent 66%),
-    radial-gradient(520px 420px at 10% 90%, rgba(var(--signature-rgb), 0.07), transparent 62%);
 }
 
 .eyebrow {
@@ -44,14 +35,6 @@
   color: var(--signature);
 }
 
-.support {
-  position: relative;
-  margin: 20px 0 0;
-  font-size: clamp(15px, 1.6vw, 17px);
-  line-height: 1.6;
-  color: var(--muted);
-}
-
 .home {
   position: relative;
   display: inline-flex;
@@ -60,15 +43,13 @@
   margin-top: 32px;
   font-size: 16px;
   font-weight: 600;
-  color: var(--signature);
-  padding: 0 16px;
-  border: 1px solid var(--control-line);
-  border-radius: 8px;
-  background: var(--reading);
-  transition: border-color 200ms ease, background-color 200ms ease;
+  color: var(--reading);
+  padding: 0 22px;
+  border-radius: 24px;
+  background: var(--signature);
+  transition: background-color 200ms ease;
 }
 
 .home:hover {
-  border-color: var(--signature);
-  background: var(--signature-tint);
+  background: var(--signature-deep);
 }

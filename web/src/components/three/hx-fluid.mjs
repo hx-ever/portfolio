@@ -47,58 +47,143 @@ function sampleMark(N,still,softness){
  }
  return {points:out,rnd}
 }
+// Keep the soft outline and reduce touching pairs in the stroke interiors.
+// sampleMark emits one jittered sample per cell, so look in adjacent cells.
+function separate(home,resolution){
+ const n=home.length/2,stride=Math.ceil(resolution*1.36)+4
+ const buckets=new Int32Array(stride*stride),next=new Int32Array(n)
+ const gap=.64/resolution
+ for(let pass=0;pass<3;pass++){
+  buckets.fill(-1)
+  for(let i=0;i<n;i++){
+   const x=home[2*i],y=home[2*i+1]
+   const slot=2+Math.floor((x+.68)*resolution)+(2+Math.floor((y+.68)*resolution))*stride
+   for(let v=-stride;v<=stride;v+=stride)for(let k=slot+v-1;k<=slot+v+1;k++){
+    for(let j=buckets[k];j>=0;j=next[j]){
+     const dx=x-home[2*j],dy=y-home[2*j+1],d=dx*dx+dy*dy
+     if(d>=gap*gap||d===0)continue
+     const s=.49*(gap/Math.sqrt(d)-1)
+     home[2*i]+=dx*s;home[2*i+1]+=dy*s
+     home[2*j]-=dx*s;home[2*j+1]-=dy*s
+    }
+   }
+   next[i]=buckets[slot];buckets[slot]=i
+  }
+ }
+}
 function initialState(W,still,softness){
- const {points,rnd}=sampleMark(W<600?245:329,still,softness)
+ const resolution=W<600?106:150
+ const {points,rnd}=sampleMark(resolution,still,softness)
  const N=points.length/3,home=new Float32Array(N*2)
  const [size,density]=Array.from({length:2},()=>new Float32Array(N))
  for(let i=0;i<N;i++){
   const x=points[3*i],y=points[3*i+1],d=points[3*i+2]
   home[2*i]=x;home[2*i+1]=y;density[i]=d
-  // Preserve the previous dot-size sequence without per-grain lifetime timers.
-  rnd();rnd();rnd();rnd()
-  size[i]=(.99+rnd()**2*1.43)*(.89+.14*d)
+  size[i]=(2.08+2.45*rnd()**1.68)*(.89+.14*d)
  }
+ separate(home,resolution)
  return {N,home,size,density}
 }
-// Latest arrival is 0.685 s of drift plus 2.19 s of travel. Keep the
-// live fluid running during the entire entrance and after the last arrival.
-const ASSEMBLY_SECONDS=2.9
+// Latest possible arrival is 1.42 × .72 + 1.95 = 2.9724 s.
+const ASSEMBLY_SECONDS=3.0
 
-// A packet holds neighbouring grains of the finished mark. Spread the packets
-// across the screen by rank so the starting cloud has no logo silhouette.
-// Keep each grain’s index, home and opacity throughout the flight.
-function launchField(initial,cloud){
- const cells=new Map(),packets=[]
- // Jitter the cells so adjacent packets interleave as they settle.
- const cellsPerUnit=Math.sqrt(initial.N)*.39
- const stride=Math.ceil(1.36*cellsPerUnit)+4
- const cell=value=>Math.floor(value*cellsPerUnit+2.8*(Math.random()-.5))
- for(let i=0;i<initial.N;i++){
-  const x=initial.home[2*i],y=initial.home[2*i+1]
-  const key=cell(x)+stride*cell(y)
-  let packet=cells.get(key)
-  if(!packet){
-   packet={x,y,ids:[]}
-   cells.set(key,packet);packets.push(packet)
-  }
-  packet.ids.push(i)
+// Plan one distinct, permanent path per sampled HX point. One circumference
+// coordinate, one schedule and two Bézier controls per particle. Route choice
+// happens once, before the first frame. There is no on-frame random noise.
+function planRoutes({N,home},launch,details,targets,phase,W,H,random){
+ const short=Math.min(W,H),ex=W/short,ey=H/short
+ const unit=2*Math.min(.53*H,.59*W,485)/short
+ const TAU=2*Math.PI,offset=random(),golden=.618033988749895
+ const bearing=new Float32Array(N),order=new Uint32Array(N)
+ for(let i=0;i<N;i++){
+  const x=home[i*2],y=home[i*2+1]
+  bearing[i]=(Math.atan2(y,x)+TAU+1.4*(random()+random()-1))%TAU
+  order[i]=i
  }
- // Match broad regions of the cloud to their nearest strokes. Jitter the
- // mapping so that particles approach each stroke from different directions.
- packets.sort((a,b)=>a.y-b.y)
- const band=Math.ceil(packets.length/10)
- for(let start=0;start<packets.length;start+=band){
-  const row=packets.slice(start,start+band).sort((a,b)=>a.x-b.x)
-  for(let j=0;j<row.length;j++){
-   const x=3.6*((j+Math.random())/row.length-.5)+.58*(Math.random()-.5)
-   const y=3.6*((start+Math.random()*row.length)/packets.length-.5)
-   const lag=Math.random(),skew=Math.random()
-   const origin=[x,y,lag,skew]
-   for(const i of row[j].ids)cloud.set(origin,4*i)
+ order.sort((a,b)=>bearing[a]-bearing[b])
+ // Approximate space-time clearance with a local occupancy grid. Prefer a
+ // free curve while allowing legitimate crossings and dense final strokes.
+ // A 4096-step sine table for scoring only. The renderer evaluates the
+ // continuous curves, independent of this sampling grid.
+ const table=Float32Array.from({length:4096},(_,i)=>Math.sin(TAU*i/4096))
+ const sn=t=>table[Math.round(t*(4096/TAU))&4095]
+ const cs=t=>table[(Math.round(t*(4096/TAU))+1024)&4095]
+ const hz=24,steps=1+Math.ceil(ASSEMBLY_SECONDS*hz)
+ const spacing=Math.max(.0135,ex/400,ey/400),cols=Math.ceil(2*ex/spacing)+8,rows=Math.ceil(2*ey/spacing)+8
+ const plane=cols*rows
+ const cost=new Uint8Array(plane*steps)
+ const samples=new Int32Array(steps),saved=new Int32Array(steps)
+ const bound=(q,extent)=>q/Math.sqrt(1+(q/(.90*extent))**2)
+ const d=.042,rx=ex+d,ry=ey+d
+ const permutation=Uint32Array.from({length:N},(_,i)=>i)
+ for(let j=0;j<N;j++){
+  const ix=j+Math.floor(random()*(N-j))
+  const rank=permutation[ix]
+  permutation[ix]=permutation[j]
+  // Shuffle to distribute any first-choice advantage around the screen.
+  const i=order[rank],k=4*i
+  const edge=(rank+.15+.70*random())/N
+  const release=(offset+rank*golden+.004*random())%1
+  let x=rx,y=edge*4*(rx+ry)
+  if(y>ry){
+   let s=y-ry
+   if(s<2*rx){x=rx-s;y=ry}
+   else if((s-=2*rx)<2*ry){x=-rx;y=ry-s}
+   else if((s-=2*ry)<2*rx){x=s-rx;y=-ry}
+   else y=-ry+s-2*rx
+  }
+  const tx=home[i*2]*unit,ty=home[i*2+1]*unit
+  const ax=tx-x,ay=ty-y,distance=Math.sqrt(ax*ax+ay*ay)
+  const nx=-ay*Math.min(1,1.3/distance),ny=ax*Math.min(1,1.3/distance)
+  const turn=TAU*edge
+  const wind=.43*Math.sin(2*turn+phase)+.26*Math.cos(3*turn-phase)
+  const sector=.50+.30*Math.cos(2*turn-phase)+.20*Math.sin(3*turn+phase)
+  const delay=.01+.51*sector+(1.41-.51*sector)*release**.82
+  const duration=1.05+.47*Math.min(1,distance/2.15)+.43*random()-.28*delay
+  const skew=.82*(random()-.5)-.19
+  launch[k]=edge;launch[k+1]=skew;launch[k+2]=delay;launch[k+3]=duration
+  let best=Infinity,count=0
+  const bendSeed=random(),hookSeed=random()
+  for(let trial=0;trial<5;trial++){
+   // Rotate through independent alternatives without changing other flights.
+   const side=wind+.88*(2*((bendSeed+.754877666*trial)%1)-1)
+   const hook=2*((hookSeed+.569840291*trial)%1)-1
+   const h1x=bound(x+ax*(.64+.18*hook)+nx*side,ex)
+   const h1y=bound(y+ay*(.64+.18*hook)+ny*side,ey)
+   const h2x=bound(tx-nx*(.49*hook-.33*side)-ax*(.17+.17*side),ex)
+   const h2y=bound(ty-ny*(.49*hook-.33*side)-ay*(.17+.17*side),ey)
+   let score=0,n=0
+   for(let f=Math.ceil(delay*hz);f<steps;f++){
+    const u=(f/hz-delay)/duration
+    if(u>=1)break
+    const t=u+skew*u*(1-u),p=t+t*t*(1-t),v=1-p
+    if(p>.84)break
+    let px=x*v*v*v+3*p*v*(v*h1x+p*h2x)+tx*p*p*p
+    let py=y*v*v*v+3*p*v*(v*h1y+p*h2y)+ty*p*p*p
+    // Evaluate the same transverse shears used by the vertex shader.
+    const time=f/hz,fade=16*p*p*v*v
+    px+=fade*(.078*sn(3.3*py+phase+1.9*time)+.029*cs(5.1*py-1.3*time))
+    py+=fade*(.080*cs(2.8*px-phase-1.6*time)+.024*sn(5.3*px+1.4*time))
+    const cell=f*plane+(4+Math.floor((py+ey)/spacing))*cols+4+Math.floor((px+ex)/spacing)
+    score+=cost[cell]*(1-p*p)
+    samples[n++]=cell
+    if(score>=best)break
+   }
+   if(score<best){
+    details[k+1]=h1x/ex;details[k+2]=h1y/ey
+    targets[k+2]=h2x/ex;targets[k+3]=h2y/ey
+    best=score;count=n;saved.set(samples)
+   }
+   if(best===0)break
+  }
+  for(let m=0;m<count;m++){
+   const c=saved[m]
+   cost[c]+=6
+   cost[c-1]++;cost[c+1]++;cost[c-cols]++;cost[c+cols]++
   }
  }
 }
-function liquid(canvas,initial){
+function liquid(canvas,initial,width,height){
  const g=canvas.getContext('webgl2',{alpha:true,antialias:false})
  if(!g||!g.getExtension('EXT_color_buffer_float'))throw Error('需要支持浮点纹理的 WebGL 2 浏览器')
  const S=192,P=Math.ceil(Math.sqrt(initial.N)),tex=[],programs=[],verts=`#version 300 es
@@ -198,78 +283,95 @@ function liquid(canvas,initial){
  frag=vec4(x+v*dt,v);`)
  const dots=program(`#version 300 es
  precision highp float;precision highp sampler2D;
- uniform sampler2D A,B,C,D;
- uniform float scale,phase,intro;
+ uniform sampler2D A,B,C,D,E;
+ uniform float scale,phase,intro,turn,settle;
  uniform vec2 size;
- out float opacity;out vec3 ink;
- void main(){
- ivec2 id=ivec2(gl_VertexID%${P},gl_VertexID/${P});
- vec4 a=texelFetch(A,id,0),c=texelFetch(C,id,0);
- // A single point pass. No opacity ramp or second layer for the logo.
- opacity=mix(.45,.98,sqrt(c.w));
- vec2 position=a.xy*size;
- float diameter=max(1.12,scale*c.x);
- ink=vec3(.11,.19,.955);
- if(intro<${ASSEMBLY_SECONDS}){
-   vec4 seed=texelFetch(D,id,0);
-   // Isotropic coordinates across landscape and portrait viewports.
-   vec2 frame=max(size.x,size.y)/size;
-   vec2 p=seed.xy*frame;
-   float t=intro;
-   float timing=.5+.5*sin(2.4*p.x+1.35*p.y+phase);
-   float pocket=.5+.5*sin(2.6*p.y-1.65*p.x+1.2*sin(2.3*p.x+phase)+phase);
-   float lag=smoothstep(.04,.96,.45*pocket+.55*seed.z);
-   float tail=lag*lag*lag;
-   float reach=smoothstep(.12,2.35,length(p-texelFetch(B,id,0).xy*size*frame));
-   float delay=.075+.13*timing+.16*lag+.32*tail;
-   float duration=1.10+.18*reach+.63*lag+.28*tail;
-   float u=clamp((t-delay)/duration,0.,1.);
-   // Each packet has its own acceleration. Small differences between grains
-   // stretch a packet into a wisp while it is moving.
-   vec2 grain=c.yz;
-   u+=(.46-.92*seed.w+.077*grain.x)*u*(1.-u);
-   float gather=clamp(u*u*u*(10.+u*(-15.+6.*u)),0.,1.);
-   float wind=phase+(.84+.28*seed.z)*t;
-   vec2 q=p;
-   q.x+=.33*sin(2.6*q.y+wind)+.12*cos(4.4*q.y-1.2*wind);
-   q.y+=.32*cos(2.2*q.x-1.1*wind)+.09*sin(5.2*q.x+wind);
-   q.x+=.16*sin(3.3*q.y-1.42*wind);
-   float eddy=sin(2.1*p.y+.86*p.x+phase)+.55*cos(2.8*p.x-1.5*p.y);
-   float angle=(.60+.35*eddy+.10*grain.y)*gather;
-   float sn=sin(angle),cs=cos(angle);
-   vec2 path=mat2(cs,sn,-sn,cs)*q;
-   float spread=.001+.003*seed.w;
-   path+=grain*(spread+.052*gather);
-   // Join this grain's own moving GPU state with zero relative velocity.
-   position=mix(path/frame,position,gather);
-   // Give the leading grains weight while the packet is still together.
-   float loose=1.-gather;
-   float weight=1.-smoothstep(.03,.82,length(grain));
-   diameter+=scale*(.32+weight*(1.6+3.1*seed.w))*loose*(.45+.55*loose);
-   ink+=vec3(.30,.34,.045)*loose*(.16+.84*seed.z);
+ out float opacity; out vec3 pigment;
+ // Walk counterclockwise from the middle of the right edge. Add clearance for
+ // the full point sprite. Nothing is scaled, faded or drawn over the mark.
+ vec2 perimeter(float id,vec2 e){
+   float s=id*4.*(e.x+e.y);
+   vec2 p=vec2(e.x,s);
+   if(s>e.y){
+     s-=e.y;
+     if(s<2.*e.x)return vec2(e.x-s,e.y);
+     s-=2.*e.x;
+     if(s<2.*e.y)return vec2(-e.x,e.y-s);
+     s-=2.*e.y;
+     if(s<2.*e.x)return vec2(s-e.x,-e.y);
+     return vec2(e.x,-e.y+s-2.*e.x);
+   }
+   return p;
  }
- gl_Position=vec4(position,0,1);gl_PointSize=diameter;
+ void main(){
+   ivec2 id=ivec2(gl_VertexID%${P},gl_VertexID/${P});
+   vec4 a=texelFetch(A,id,0),c=texelFetch(C,id,0);
+   opacity=mix(.57,.98,sqrt(c.w))*mix(.64,1.,smoothstep(1.85,3.8,c.x));
+   gl_PointSize=max(1.12,scale*c.x);
+   vec2 position=a.xy*size;
+   if(intro<${ASSEMBLY_SECONDS.toFixed(2)}){
+     vec4 r=texelFetch(D,id,0);
+     vec2 e=max(size.x,size.y)/size;
+     vec2 start=perimeter(r.x,e+.042);
+     vec2 h1=c.yz*e,h2=texelFetch(B,id,0).zw*e;
+     float u=clamp((intro-r.z)/r.w,0.,1.);
+     // Distinct velocity profiles with zero final velocity relative to the
+     // moving target. An exact one-to-one handoff to the live fluid.
+     float t=u+r.y*u*(1.-u);
+     float p=t+t*t*(1.-t),v=1.-p;
+     vec2 P=start*v*v*v+3.*p*v*(v*h1+p*h2)+position*e*p*p*p;
+     // Composed transverse shears add a broad drift without point sources.
+     float w=16.*p*p*v*v;
+     P.x+=w*(.078*sin(3.3*P.y+phase+1.9*intro)+.029*cos(5.1*P.y-1.3*intro));
+     P.y+=w*(.080*cos(2.8*P.x-phase-1.6*intro)+.024*sin(5.3*P.x+1.4*intro));
+     position=P/e;
+   }
+   // Each grain keeps a fixed, softened blue until it takes on its model color.
+   const vec3 base=vec3(239.,244.,255.)/255.;
+   pigment=mix(vec3(.175,.267,.907),base,mix(.255,.157,c.w));
+   if(turn>0.){
+     vec4 goal=texelFetch(E,id,0);
+     vec4 r=texelFetch(D,id,0);
+     float f=clamp((turn-.16*goal.w)/.84,0.,1.);
+     float u=f*f*(3.-2.*f);
+     float wave=4.*u*(1.-u);
+     vec2 ortho=vec2(size.x/size.y,1);
+     vec2 src=position;
+     position=mix(position,goal.xy,u);
+     position.y+=wave*(.092*sin(4.0*src.x+5.7*u+src.y)+.15*(r.z-.5)+.076*cos(4.*src.y+2.65*u));
+     position.x+=wave*ortho.x*(.13*sin(4.*src.y+4.*u)+.14*(r.x-.5));
+     uint raw=uint(goal.z);
+     vec3 albedo=vec3((raw>>16u)&255u,(raw>>8u)&255u,raw&255u)/255.;
+     pigment=mix(pigment,albedo,smoothstep(.35,.94,u));
+     opacity*=1.-settle;
+   }
+   gl_Position=vec4(position,0,1);
  }`,`#version 300 es
- precision highp float;in float opacity;in vec3 ink;out vec4 frag;
- void main(){float a=opacity*(1.-smoothstep(.22,.5,length(gl_PointCoord-.5)));frag=vec4(ink*a,a);}`)
+ precision highp float;in float opacity;in vec3 pigment;out vec4 frag;
+ void main(){
+   float d=length(gl_PointCoord-.5);
+   float a=opacity*(1.-smoothstep(.20,.5,d));
+   frag=vec4(pigment*a,a);
+ }`)
  const arr=()=>new Float32Array(P*P*4),H=arr(),I=arr(),Z=arr(),cloud=arr()
  // Only the opening changes on reload. Mark samples and idle physics stay fixed.
  const phase=Math.random()*Math.PI*2
- launchField(initial,cloud)
  for(let i=0;i<initial.N;i++){
   const x=initial.home[i*2],y=initial.home[i*2+1]
   H.set([x,y,0,0],4*i);Z.set([x,y,0,0],4*i)
-  const r=Math.sqrt(Math.random()),angle=2*Math.PI*Math.random()
-  I.set([initial.size[i],r*Math.cos(angle),r*Math.sin(angle),initial.density[i]],4*i)
+  I[i*4]=initial.size[i];I[i*4+3]=initial.density[i]
  }
+ planRoutes(initial,cloud,I,H,phase,width,height,Math.random)
  let a=target(),b=target(),p=target(),q=target(),aux=target(),state=target(P,Z),next=target(P,arr()),home=target(P,H),info=target(P,I),spawn=target(P,cloud)
+ const portrait=target(P,arr())
+ g.clearColor(0,0,0,0)
  const cache=new Map()
  function bindProgram(pr,out,inputs){
   g.useProgram(pr);g.bindFramebuffer(g.FRAMEBUFFER,out?out.f:null)
   g.viewport(0,0,out?out.n:canvas.width,out?out.n:canvas.height)
-  if(!cache.has(pr))cache.set(pr,Object.fromEntries('A B C D point moveBy dt clock air size scale intro phase'.split(' ').map(k=>[k,g.getUniformLocation(pr,k)])))
+  if(!cache.has(pr))cache.set(pr,Object.fromEntries('A B C D E turn settle point moveBy dt clock air size scale intro phase'.split(' ').map(k=>[k,g.getUniformLocation(pr,k)])))
   const u=cache.get(pr)
-  inputs.forEach((t,i)=>{g.activeTexture(g.TEXTURE0+i);g.bindTexture(g.TEXTURE_2D,t.t);g.uniform1i(u['ABCD'[i]],i)})
+  inputs.forEach((t,i)=>{g.activeTexture(g.TEXTURE0+i);g.bindTexture(g.TEXTURE_2D,t.t);g.uniform1i(u['ABCDE'[i]],i)})
   return u
  }
  function pass(pr,out,...inputs){bindProgram(pr,out,inputs);g.drawArrays(g.TRIANGLES,0,3)}
@@ -287,12 +389,19 @@ function liquid(canvas,initial){
    const t=bindProgram(particle,next,[a,state,home,info])
    g.uniform1f(t.clock,time);g.uniform1f(t.dt,dt);g.drawArrays(g.TRIANGLES,0,3);[state,next]=[next,state]
   },
-  draw(w,h,U,D,intro){
-   const t=bindProgram(dots,null,[state,home,info,spawn])
-   g.uniform1f(t.intro,intro)
-   g.uniform1f(t.phase,phase)
-   g.uniform2f(t.size,2*U/w,2*U/h);g.uniform1f(t.scale,D*Math.max(.85,U/(w<600?245:325)))
-   g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_ALPHA);g.clear(g.COLOR_BUFFER_BIT);g.drawArrays(g.POINTS,0,initial.N)
+  retarget(data){
+   g.bindTexture(g.TEXTURE_2D,portrait.t)
+   g.texSubImage2D(g.TEXTURE_2D,0,0,0,P,P,g.RGBA,g.FLOAT,data)
+  },
+  draw(w,h,U,D,intro,turn,settle){
+   const dt=bindProgram(dots,null,[state,home,info,spawn,portrait])
+   g.uniform1f(dt.intro,intro)
+   g.uniform1f(dt.phase,phase)
+   g.uniform2f(dt.size,2*U/w,2*U/h);g.uniform1f(dt.scale,D*Math.max(.85,U/(w<600?245:325)))
+   g.uniform1f(dt.turn,turn);g.uniform1f(dt.settle,settle)
+   g.clear(g.COLOR_BUFFER_BIT)
+   g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_ALPHA)
+   g.drawArrays(g.POINTS,0,initial.N);g.disable(g.BLEND)
   },
   dispose(){
    g.useProgram(null);g.bindFramebuffer(g.FRAMEBUFFER,null)
@@ -301,17 +410,48 @@ function liquid(canvas,initial){
   }
  }
 }
+
+// Stratified points in the actual projected pose. Each receives one HX ID.
+// The local y/x order keeps the transport coherent without crossing every path.
+function mapPose({source,rect:r},initial,W,H){
+ const mask=document.createElement('canvas'),h=640,w=Math.max(1,Math.min(1024,Math.round(h*r.width/r.height)))
+ mask.width=w;mask.height=h
+ const ctx=mask.getContext('2d')
+ ctx.drawImage(source,0,0,w,h)
+ const rgba=ctx.getImageData(0,0,w,h).data
+ const pixels=[]
+ for(let i=0;i<w*h;i++)if(rgba[4*i+3]>145)pixels.push(i)
+ const {home,N}=initial
+ if(!pixels.length)throw Error('Empty hxever projection')
+ const ids=Array.from({length:N},(_,i)=>i)
+ const picks=ids.map(i=>pixels[Math.floor((i+Math.random())*pixels.length/N)])
+ const result=new Float32Array(Math.ceil(Math.sqrt(N))**2*4)
+ const jitter=Float32Array.from(ids,()=>Math.random()*.04)
+ ids.sort((i,j)=>(home[2*j+1]+jitter[j])-(home[2*i+1]+jitter[i]))
+ for(let start=0;start<N;start+=124){
+   const ix=ids.slice(start,start+124).sort((a,b)=>home[2*a]-home[2*b])
+   const patch=picks.slice(start,start+124).sort((a,b)=>a%w-b%w)
+   ix.forEach((id,k)=>{
+     const p=patch[k],x=r.left+(p%w+.5)*r.width/w,y=r.top+(Math.floor(p/w)+.5)*r.height/h
+     const rgb=rgba[p*4]*65536+rgba[p*4+1]*256+rgba[p*4+2]
+     result.set([x*2/W-1,1-y*2/H,rgb,Math.random()],id*4)
+   })
+ }
+ return result
+}
+
 // Pass a dedicated, sized, position:relative (or absolute) decorative container.
 // Leave the host mounted only while the landing intro is visible.
-export function mountHXFluid(host, { onReady, onFallback, pointerSurface = host, softness = 0.08, airflow = 0.50 } = {}) {
+export function mountHXFluid(host, { onReady, onFallback, onComplete, onInteract, onTransition, getPose, isFading, pointerSurface = host, softness = 0.08, airflow = 0.50 } = {}) {
  const canvas=document.createElement('canvas'),still=new Image()
  const media=matchMedia('(prefers-reduced-motion: reduce)')
  const events=new AbortController(),signal=events.signal
  const listen=(el,type,fn)=>el.addEventListener(type,fn,{passive:true,signal})
  let gpu,frame=0,last=null,time=0,intro=0,W,H,D,U,mouse=null,prev=null,visible=true,broken=false,ready=false,decoded=false
- // A cold WebGL start can stall the first frame. Absorb up to 600 ms
- // while leaving at least 300 ms for the settled mark in the 3.8 s intro.
- let stallAllowance=.6
+ // The clock only advances on visible frames. Budget cold-start stalls
+ // separately so HX reaches full density before the pose starts moving.
+ let stallAllowance=.6,holdUntil=3.53,turnStart=null,initial,pose,lastNotice=-Infinity
+ const clamp=v=>Math.min(1,Math.max(0,v))
  still.alt='';still.src=svgURL
  for(const node of [canvas,still]){
   node.setAttribute('aria-hidden','true')
@@ -339,11 +479,12 @@ export function mountHXFluid(host, { onReady, onFallback, pointerSurface = host,
   if(signal.aborted||broken)return
   const elapsed=last===null?0:Math.max(0,(ms-last)*.001)
   const dt=elapsed?Math.max(.001,Math.min(.035,elapsed)):1/60
+  if(isFading())return
   if(intro<ASSEMBLY_SECONDS){
    const stall=Math.min(stallAllowance,Math.max(0,elapsed-1/15))
    stallAllowance-=stall
-   intro=Math.min(ASSEMBLY_SECONDS,intro+(elapsed-stall))
-  }
+   intro+=elapsed-stall
+  }else intro+=elapsed
   last=ms;time+=dt
   const x=mouse?.x??9,y=mouse?.y??9
   let dx=prev?x-prev.x:0,dy=prev?y-prev.y:0
@@ -351,9 +492,30 @@ export function mountHXFluid(host, { onReady, onFallback, pointerSurface = host,
   const gain=distance>.65?0:Math.min(1,.11/Math.max(.00001,distance),4*dt/Math.max(.00001,distance))
   prev=mouse
   gpu.step(dt,time,x,y,dx*gain,dy*gain,Math.max(0,Math.min(2,airflow)))
-  gpu.draw(W,H,U,D,intro)
-  frame=requestAnimationFrame(render)
+  if(intro>=holdUntil){
+   // Choose the first live pose once. A late model never changes a grain's
+   // destination halfway through a flight. Reproject after a viewport change.
+   if(!pose||pose.width!==W||pose.height!==H){
+    const next=getPose()
+    if(next){
+     gpu.retarget(mapPose(next,initial,W,H))
+     pose={width:W,height:H,still:next.still}
+    }
+   }
+   if(pose&&turnStart===null)turnStart=intro
+   if(!pose&&intro>holdUntil+.4)throw Error('No hxever pose available')
+  }
+  const age=turnStart===null?0:intro-turnStart
+  const turn=clamp(age/1.54),ramp=clamp((age-1.35)/.44)
+  const settle=ramp*ramp*(3-2*ramp)
+  if(age>=.59)onTransition(settle,pose.still)
+  gpu.draw(W,H,U,D,intro,turn,settle)
+  if(settle===1){onComplete();return}
+  frame=requestAnimationFrame(tick)
   if(!ready){ready=true;onReady?.()}
+ }
+ function tick(ms){
+  try{render(ms)}catch(e){fallback(e)}
  }
  function sync(){
   if(signal.aborted||broken||!decoded)return
@@ -363,16 +525,23 @@ export function mountHXFluid(host, { onReady, onFallback, pointerSurface = host,
   if(off){intro=ASSEMBLY_SECONDS;if(!ready){ready=true;onReady?.()}return}
   if(document.hidden||!visible)return
   try{
-   if(!gpu)gpu=liquid(canvas,initialState(W,still,Math.min(1,Math.max(0,softness))))
+   if(!gpu){
+    initial=initialState(W,still,clamp(softness))
+    gpu=liquid(canvas,initial,W,H)
+   }
    render(performance.now())
   }catch(e){fallback(e)}
  }
  function move(e){
-  if(!e.isPrimary||media.matches||!visible||broken)return
+  if(!e.isPrimary||media.matches||!visible||broken||turnStart!==null)return
   if(e.target.closest?.('button,input,textarea,a,select,[role="button"],[contenteditable]'))return clearPointer()
   const rect=host.getBoundingClientRect()
   if(!rect.width||!rect.height||e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)return clearPointer()
-  mouse={x:((e.clientX-rect.left)/rect.width-.5)*W/U,y:(.5-(e.clientY-rect.top)/rect.height)*H/U}
+  if(mouse&&Math.hypot(e.clientX-mouse.clientX,e.clientY-mouse.clientY)>=2){
+   holdUntil=Math.min(12,Math.max(holdUntil,intro+1.8))
+   if(intro-lastNotice>=.15){lastNotice=intro;onInteract()}
+  }
+  mouse={clientX:e.clientX,clientY:e.clientY,x:((e.clientX-rect.left)/rect.width-.5)*W/U,y:(.5-(e.clientY-rect.top)/rect.height)*H/U}
  }
  listen(pointerSurface,'pointermove',move)
  for(const type of ['pointerleave','pointercancel','pointerup'])listen(pointerSurface,type,clearPointer)

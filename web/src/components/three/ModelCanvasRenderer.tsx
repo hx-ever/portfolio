@@ -6,6 +6,7 @@ import styles from "./ModelCanvas.module.css";
 
 interface ModelCanvasRendererProps {
   active: boolean;
+  paused?: boolean;
   cameraPosition: [number, number, number];
   fov: number;
   children: ReactNode;
@@ -21,6 +22,7 @@ function LoadSignal({ onChange }: { onChange: (loading: boolean) => void }) {
 
 export default function ModelCanvasRenderer({
   active,
+  paused = false,
   cameraPosition,
   fov,
   children,
@@ -34,7 +36,7 @@ export default function ModelCanvasRenderer({
         dpr={[1, 2]}
         gl={{ antialias: true, alpha: true }}
         camera={{ position: cameraPosition, fov }}
-        frameloop={active ? "always" : "never"}
+        frameloop={!active ? "never" : paused ? "demand" : "always"}
         style={{ opacity: loading ? 0 : 1, transition: "opacity 400ms ease" }}
       >
         <Suspense fallback={<LoadSignal onChange={setLoading} />}>{children}</Suspense>

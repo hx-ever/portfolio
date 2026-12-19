@@ -16,6 +16,7 @@ import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { MASCOT_MODEL_URL } from "@/m7/config";
 import Guestbook from "./Guestbook";
 import { useLandingMask, type LandingMaskStatus } from "./LandingMaskContext";
+import type { HXPose } from "./three/hx-fluid.mjs";
 import LogoParticleIntro from "./three/LogoParticleIntro";
 import ModelCanvas, { supportsWebGL } from "./three/ModelCanvas";
 import type { CharacterPlacement, CharacterSalute } from "./three/HeroCharacter";
@@ -31,9 +32,9 @@ const NAME_BREAK = LINE_1.indexOf(" ");
 
 const REVEAL_FALLBACK_MS = 1200;
 const INTRO_READY_SAFETY_MS = 8000;
-const INTRO_POST_READY_SAFETY_MS = 5500;
-const INTRO_INTERACT_EXTEND_MS = 3200;
-const INTRO_INTERACTION_MAX_MS = 14500;
+const INTRO_POST_READY_SAFETY_MS = 8200;
+const INTRO_INTERACT_EXTEND_MS = 5000;
+const INTRO_INTERACTION_MAX_MS = 16500;
 const PHONE_COVER_QUERY =
   "(max-width: 599px), (pointer: coarse) and (orientation: landscape) and (max-height: 550px)";
 
@@ -84,6 +85,7 @@ function LandingMaskStage({
 }) {
   const { finishIntro } = useLandingMask();
   const stageRef = useRef<HTMLElement>(null);
+  const poseRef = useRef<HXPose | null>(null);
   const introOverlayRef = useRef<HTMLDivElement>(null);
   const workButtonRef = useRef<HTMLButtonElement>(null);
   const focusWorkOnReveal = useRef(false);
@@ -173,9 +175,9 @@ function LandingMaskStage({
     preload(MASCOT_MODEL_URL, { as: "fetch", crossOrigin: "anonymous", fetchPriority: "low" });
   }, []);
 
-  // Defer ModelCanvas WebGL init until after the intro overlay finishes fading and unmounts.
+  // Prepare the actual opening pose behind the particles before their handoff.
   useEffect(() => {
-    if (!layoutReady || showIntro || isRevealing) return;
+    if (!layoutReady) return;
     const frame = requestAnimationFrame(() => {
       if (!supportsWebGL()) {
         setCanMountModel(false);
@@ -184,7 +186,7 @@ function LandingMaskStage({
       setCanMountModel(true);
     });
     return () => cancelAnimationFrame(frame);
-  }, [layoutReady, showIntro, isRevealing]);
+  }, [layoutReady]);
 
   // Ensure "revealing" resolves after the 900ms opacity transition even if transitionend is skipped.
   useEffect(() => {
@@ -250,8 +252,7 @@ function LandingMaskStage({
           triggerReveal();
         }, INTRO_POST_READY_SAFETY_MS);
       }
-      // Pre-warm device fingerprint entropy while the 3.7s particle intro plays so
-      // Guestbook reveal doesn't stall the main thread during the 900ms crossfade.
+      // Prepare guestbook identity during assembly to keep the transition responsive.
       scheduleTimer(() => {
         void getDeviceSummary().catch(() => {});
       }, 150);
@@ -284,8 +285,12 @@ function LandingMaskStage({
   }, [triggerReveal]);
 
   const handleIntroComplete = useCallback(() => {
-    triggerReveal();
-  }, [triggerReveal]);
+    // The particle clock has already blended the model in. Skip the generic
+    // overlay fade, which is still used for manual skips and renderer failure.
+    if (phaseRef.current !== "intro") return;
+    clearSafetyTimers();
+    enterPhase("stage");
+  }, [clearSafetyTimers, enterPhase]);
 
   const handleIntroError = useCallback(() => {
     triggerReveal();
@@ -413,6 +418,8 @@ function LandingMaskStage({
           aria-hidden="true"
         >
           <LogoParticleIntro
+            stageRef={stageRef}
+            poseRef={poseRef}
             fading={isRevealing}
             onReady={handleIntroReady}
             onComplete={handleIntroComplete}
@@ -437,7 +444,8 @@ function LandingMaskStage({
         />
         <div
           className={styles.characterLayer}
-          data-revealed={stageVisible && (mascotReady || canMountModel === false)}
+          data-revealed={stageVisible}
+          data-ready={mascotReady}
           aria-hidden="true"
         >
           {nonPhoneWall && canMountModel && (
@@ -446,9 +454,10 @@ function LandingMaskStage({
               <span className={styles.characterShadow} data-shoe-contact="" />
             </>
           )}
-          {canMountModel === false && (
+          {(showIntroOverlay || !mascotReady) && (
             <Image
               src="/hxever-still.webp"
+              loading="eager"
               width={256}
               height={650}
               unoptimized
@@ -460,8 +469,10 @@ function LandingMaskStage({
           {canMountModel && (
             <ModelCanvas
               loadModel={loadHeroCharacter}
+              paused={showIntro && mascotReady}
               modelProps={{
                 stageRef,
+                poseRef: showIntro ? poseRef : undefined,
                 ctaVisible: ctaVisible && !isDropping,
                 nonPhoneFocus: nonPhoneWall,
                 saluteRef,

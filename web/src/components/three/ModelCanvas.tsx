@@ -23,6 +23,7 @@ export type ModelLoader<Props extends object> = () => Promise<{ default: Compone
 
 interface ModelCanvasProps<Props extends object> {
   enabled?: boolean;
+  paused?: boolean;
   loadModel: ModelLoader<Props>;
   modelProps: Props;
   cameraPosition?: [number, number, number];
@@ -51,6 +52,7 @@ class ModelBoundary extends Component<{ onFailure: () => void; children: ReactNo
 /** Load the renderer and scene together near the viewport. */
 export default function ModelCanvas<Props extends object>({
   enabled = true,
+  paused = false,
   loadModel,
   modelProps,
   cameraPosition = [0, 0, 6],
@@ -121,7 +123,7 @@ export default function ModelCanvas<Props extends object>({
   }, [enabled, failed, handleFailure, handlesFailure, loadModel]);
 
   const renderedScene = enabled && scene && (
-    <scene.Renderer active={active} cameraPosition={cameraPosition} fov={fov}>
+    <scene.Renderer active={active} paused={paused} cameraPosition={cameraPosition} fov={fov}>
       <scene.Model {...modelProps} />
     </scene.Renderer>
   );

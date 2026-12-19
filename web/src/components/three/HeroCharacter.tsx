@@ -9,6 +9,7 @@ import { SIGNATURE_LIGHT } from "@/lib/palette";
 import { MASCOT_MODEL_URL } from "@/m7/config";
 import type { SceneRect } from "../guestbookLayout";
 import { createShoeContact } from "./shoeContact";
+import type { HXPose } from "./hx-fluid.mjs";
 import { fitHeroFrame } from "./heroFraming";
 
 const ACCENT = SIGNATURE_LIGHT;
@@ -30,6 +31,7 @@ export type CharacterSalute = { start: number; side: number; pitch: number };
 
 type HeroCharacterProps = {
   stageRef: RefObject<HTMLElement | null>;
+  poseRef?: RefObject<HXPose | null>;
   ctaVisible?: boolean;
   nonPhoneFocus?: boolean;
   saluteRef?: RefObject<CharacterSalute | null>;
@@ -45,6 +47,7 @@ let cachedFit: { scale: number; center: THREE.Vector3 } | null = null;
 
 export default function HeroCharacter({
   stageRef,
+  poseRef,
   ctaVisible = false,
   nonPhoneFocus = false,
   saluteRef,
@@ -180,7 +183,7 @@ export default function HeroCharacter({
     if (!g || !ready.current) return;
     const isReduced = reducedMotionRef.current;
     const dt = Math.min(delta, 0.05); // guard against a large first-frame stall
-    if (nonPhoneFocus && isReduced) {
+    if (poseRef || (nonPhoneFocus && isReduced)) {
       if (!hasPositioned.current) mixer.setTime(0.36);
     } else {
       mixer.update(dt);
@@ -218,14 +221,14 @@ export default function HeroCharacter({
       return;
     }
 
-    const t = state.clock.elapsedTime;
+    const t = poseRef ? 0 : state.clock.elapsedTime;
     const isCtaActive = ctaVisibleRef.current || stage.dataset.phase === "cta";
     const ctaLift = isCtaActive && !isReduced ? Math.min(0.04, frame.scale * 0.055) : 0;
     const ctaBreath = isCtaActive && !isReduced ? Math.sin(t * 1.45) * 0.008 : 0;
     const targetY = frame.position.y + ctaLift + ctaBreath;
     const targetScale = frame.scale * (isCtaActive && !isReduced ? 1.012 : 1);
 
-    if (!hasPositioned.current || viewportChanged || isReduced) {
+    if (!hasPositioned.current || viewportChanged || isReduced || poseRef) {
       currentScale.current = targetScale;
       g.scale.setScalar(targetScale);
       g.position.set(frame.position.x, targetY, frame.position.z);
@@ -262,7 +265,7 @@ export default function HeroCharacter({
     g.visible = true;
 
     // Ease the raised arms in the authored clip toward the relaxed A-pose.
-    armTargets.forEach(({ bone, target }, i) => {
+    if (!poseRef || !poseRef.current) armTargets.forEach(({ bone, target }, i) => {
       const swayAngle = nonPhoneFocus && isReduced ? 0 : Math.sin(t * 0.8 + i) * 0.025;
       sway.setFromAxisAngle(swayAxis, swayAngle);
       tmpQ.copy(target).multiply(sway);
@@ -275,6 +278,26 @@ export default function HeroCharacter({
       contact.current?.(state.camera, state.size.width, state.size.height);
     } else {
       contact.current = null;
+    }
+
+    // Capture only the fitted figure, in the same task as the render. This
+    // avoids preserveDrawingBuffer and a second model or camera in the intro.
+    if (poseRef && (!poseRef.current || viewportChanged)) {
+      const { x, y, width, height } = frame.bounds;
+      const source = document.createElement("canvas");
+      const pad = height * 0.08;
+      const rect = { left: x - pad, top: y - pad, width: width + 2 * pad, height: height + 2 * pad };
+      source.height = 640;
+      source.width = Math.max(1, Math.round(640 * rect.width / rect.height));
+      const ctx = source.getContext("2d");
+      if (ctx) {
+        const canvas = state.gl.domElement;
+        const sx = canvas.width / state.size.width, sy = canvas.height / state.size.height;
+        state.gl.render(state.scene, state.camera);
+        ctx.drawImage(canvas, rect.left * sx, rect.top * sy, rect.width * sx, rect.height * sy,
+          0, 0, source.width, source.height);
+        poseRef.current = { source, rect, still: false };
+      }
     }
 
     if (!onPlacementChange || !resized) return;

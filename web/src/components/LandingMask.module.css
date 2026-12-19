@@ -45,7 +45,6 @@
   position: absolute;
   inset: 0;
   z-index: 5;
-  background: var(--bg);
   opacity: 1;
   will-change: opacity;
   transition: opacity 900ms var(--ease-glide);
@@ -97,6 +96,7 @@
   transition: opacity 900ms var(--ease-glide);
 }
 
+.mask[data-hx-turn] .stageTitle,
 .mask[data-stage="true"]:not([data-dropping="true"]) .stageTitle {
   opacity: 1;
   visibility: visible;
@@ -159,6 +159,37 @@
 
 .characterLayer[data-revealed="true"] {
   opacity: 1;
+}
+
+/* The page color belongs to the mask alone. The same clock drives the
+   transparent grains and the opening pose, including the slow-load still. */
+.mask[data-hx-turn][data-phase="intro"] .stageShell {
+  opacity: 1;
+  transition: none;
+}
+
+.mask[data-hx-turn][data-phase="intro"] .stageShell > :not(.characterLayer) {
+  visibility: hidden;
+}
+
+.mask[data-hx-turn][data-phase="intro"] .characterLayer {
+  opacity: var(--hx-pose, 0);
+  transition: none;
+}
+
+.characterLayer[data-ready="true"] .characterStill {
+  visibility: hidden;
+}
+
+.characterLayer[data-ready="false"] > div,
+.characterLayer[data-ready="false"] .characterShadow,
+.mask[data-hx-turn="still"] .characterLayer > div,
+.mask[data-hx-turn="still"] .characterShadow {
+  visibility: hidden;
+}
+
+.mask[data-hx-turn="still"] .characterLayer .characterStill {
+  visibility: visible;
 }
 
 .characterLayer * {

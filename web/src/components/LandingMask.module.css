@@ -45,13 +45,22 @@
   position: absolute;
   inset: 0;
   z-index: 5;
+  background: transparent;
   opacity: 1;
-  will-change: opacity;
-  transition: opacity 900ms var(--ease-glide);
+  transform: scale(1) translateY(0);
+  filter: blur(0px);
+  transform-origin: center center;
+  will-change: opacity, transform, filter;
+  transition:
+    opacity 520ms cubic-bezier(0.32, 0, 0.22, 1),
+    transform 520ms cubic-bezier(0.32, 0, 0.22, 1),
+    filter 520ms cubic-bezier(0.32, 0, 0.22, 1);
 }
 
 .introOverlay[data-fading="true"] {
   opacity: 0;
+  transform: scale(0.945) translateY(-10px);
+  filter: blur(10px);
   pointer-events: none;
 }
 
@@ -65,12 +74,14 @@
   border-radius: 48% 52% 32% 42% / 44% 51% 49% 56%;
   background: #fff0a6;
   transform: translate(-50%, -50%) rotate(-9deg);
+  translate: 0 10px;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
   transition:
-    opacity 900ms var(--ease-glide),
-    visibility 0s linear 900ms;
+    opacity 620ms cubic-bezier(0.16, 1, 0.3, 1) 210ms,
+    translate 620ms cubic-bezier(0.16, 1, 0.3, 1) 210ms,
+    visibility 0s linear 830ms;
 }
 
 .stageTitle {
@@ -85,25 +96,27 @@
   opacity: 0;
   visibility: hidden;
   transition:
-    opacity 840ms var(--ease-glide),
-    translate 900ms var(--ease-glide),
-    visibility 0s linear 840ms;
+    opacity 620ms cubic-bezier(0.16, 1, 0.3, 1) 210ms,
+    translate 620ms cubic-bezier(0.16, 1, 0.3, 1) 210ms,
+    visibility 0s linear 830ms;
 }
 
 .mask[data-stage="true"]:not([data-dropping="true"]) .stageArt {
   opacity: 1;
   visibility: visible;
-  transition: opacity 900ms var(--ease-glide);
+  translate: 0 0;
+  transition:
+    opacity 620ms cubic-bezier(0.16, 1, 0.3, 1) 210ms,
+    translate 620ms cubic-bezier(0.16, 1, 0.3, 1) 210ms;
 }
 
-.mask[data-hx-turn] .stageTitle,
 .mask[data-stage="true"]:not([data-dropping="true"]) .stageTitle {
   opacity: 1;
   visibility: visible;
   translate: 0 0;
   transition:
-    opacity 840ms var(--ease-glide),
-    translate 900ms var(--ease-glide);
+    opacity 620ms cubic-bezier(0.16, 1, 0.3, 1) 210ms,
+    translate 620ms cubic-bezier(0.16, 1, 0.3, 1) 210ms;
 }
 
 .stageIntro,
@@ -140,11 +153,13 @@
   z-index: 2;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 900ms var(--ease-glide);
 }
 
 .mask[data-stage="true"]:not([data-dropping="true"]) .stageShell {
   opacity: 1;
+}
+
+.mask[data-stage="true"]:not([data-phase="revealing"]):not([data-dropping="true"]) .stageShell {
   pointer-events: auto;
 }
 
@@ -154,27 +169,16 @@
   z-index: var(--z-overlay);
   pointer-events: none;
   opacity: 0;
-  transition: opacity 780ms var(--ease-glide);
+  filter: blur(5px);
+  will-change: opacity, filter;
+  transition:
+    opacity 620ms cubic-bezier(0.16, 1, 0.3, 1) 130ms,
+    filter 660ms cubic-bezier(0.16, 1, 0.3, 1) 130ms;
 }
 
 .characterLayer[data-revealed="true"] {
   opacity: 1;
-}
-
-/* The page color belongs to the mask alone. The same clock drives the
-   transparent grains and the opening pose, including the slow-load still. */
-.mask[data-hx-turn][data-phase="intro"] .stageShell {
-  opacity: 1;
-  transition: none;
-}
-
-.mask[data-hx-turn][data-phase="intro"] .stageShell > :not(.characterLayer) {
-  visibility: hidden;
-}
-
-.mask[data-hx-turn][data-phase="intro"] .characterLayer {
-  opacity: var(--hx-pose, 0);
-  transition: none;
+  filter: blur(0px);
 }
 
 .characterLayer[data-ready="true"] .characterStill {
@@ -182,14 +186,8 @@
 }
 
 .characterLayer[data-ready="false"] > div,
-.characterLayer[data-ready="false"] .characterShadow,
-.mask[data-hx-turn="still"] .characterLayer > div,
-.mask[data-hx-turn="still"] .characterShadow {
+.characterLayer[data-ready="false"] .characterShadow {
   visibility: hidden;
-}
-
-.mask[data-hx-turn="still"] .characterLayer .characterStill {
-  visibility: visible;
 }
 
 .characterLayer * {
@@ -597,10 +595,24 @@
 
   .introOverlay {
     display: none;
+    transform: none;
+    filter: none;
+    transition: none;
+  }
+
+  .characterLayer {
+    filter: none;
+    transition: none;
+  }
+
+  .stageArt {
+    translate: none;
+    transition: none;
   }
 
   .stageTitle {
     translate: none;
+    transition: none;
   }
 
   .viewWork[data-visible="true"]::after,

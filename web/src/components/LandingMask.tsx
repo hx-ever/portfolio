@@ -16,7 +16,6 @@ import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { MASCOT_MODEL_URL } from "@/m7/config";
 import Guestbook from "./Guestbook";
 import { useLandingMask, type LandingMaskStatus } from "./LandingMaskContext";
-import type { HXPose } from "./three/hx-fluid.mjs";
 import LogoParticleIntro from "./three/LogoParticleIntro";
 import ModelCanvas, { supportsWebGL } from "./three/ModelCanvas";
 import type { CharacterPlacement, CharacterSalute } from "./three/HeroCharacter";
@@ -30,7 +29,7 @@ const LINE_1 = "Hsu Hsin-Wei.";
 const LINE_2 = "Design Engineer";
 const NAME_BREAK = LINE_1.indexOf(" ");
 
-const REVEAL_FALLBACK_MS = 1200;
+const REVEAL_FALLBACK_MS = 680;
 const INTRO_READY_SAFETY_MS = 8000;
 const INTRO_POST_READY_SAFETY_MS = 8200;
 const INTRO_INTERACT_EXTEND_MS = 5000;
@@ -85,7 +84,6 @@ function LandingMaskStage({
 }) {
   const { finishIntro } = useLandingMask();
   const stageRef = useRef<HTMLElement>(null);
-  const poseRef = useRef<HXPose | null>(null);
   const introOverlayRef = useRef<HTMLDivElement>(null);
   const workButtonRef = useRef<HTMLButtonElement>(null);
   const focusWorkOnReveal = useRef(false);
@@ -188,7 +186,7 @@ function LandingMaskStage({
     return () => cancelAnimationFrame(frame);
   }, [layoutReady]);
 
-  // Ensure "revealing" resolves after the 900ms opacity transition even if transitionend is skipped.
+  // Ensure "revealing" resolves after the 520ms opacity transition even if transitionend is skipped.
   useEffect(() => {
     if (phase !== "revealing") return;
     let fallbackTimer: number | null = null;
@@ -285,12 +283,8 @@ function LandingMaskStage({
   }, [triggerReveal]);
 
   const handleIntroComplete = useCallback(() => {
-    // The particle clock has already blended the model in. Skip the generic
-    // overlay fade, which is still used for manual skips and renderer failure.
-    if (phaseRef.current !== "intro") return;
-    clearSafetyTimers();
-    enterPhase("stage");
-  }, [clearSafetyTimers, enterPhase]);
+    triggerReveal();
+  }, [triggerReveal]);
 
   const handleIntroError = useCallback(() => {
     triggerReveal();
@@ -418,8 +412,6 @@ function LandingMaskStage({
           aria-hidden="true"
         >
           <LogoParticleIntro
-            stageRef={stageRef}
-            poseRef={poseRef}
             fading={isRevealing}
             onReady={handleIntroReady}
             onComplete={handleIntroComplete}
@@ -436,7 +428,7 @@ function LandingMaskStage({
           characterBounds={characterBounds}
           characterUnavailable={canMountModel === false}
           characterSettled={characterSettled}
-          revealed={stageVisible}
+          revealed={layoutReady && (phase === "stage" || phase === "cta")}
           sharedNoteId={sharedNoteId}
           avatarsOnly={phoneCover}
           adaptiveWall={nonPhoneWall}
@@ -444,7 +436,7 @@ function LandingMaskStage({
         />
         <div
           className={styles.characterLayer}
-          data-revealed={stageVisible}
+          data-revealed={stageVisible && (mascotReady || canMountModel === false)}
           data-ready={mascotReady}
           aria-hidden="true"
         >
@@ -472,7 +464,8 @@ function LandingMaskStage({
               paused={showIntro && mascotReady}
               modelProps={{
                 stageRef,
-                poseRef: showIntro ? poseRef : undefined,
+                entranceActive: stageVisible,
+                wideNonPhone: nonPhoneWall,
                 ctaVisible: ctaVisible && !isDropping,
                 nonPhoneFocus: nonPhoneWall,
                 saluteRef,

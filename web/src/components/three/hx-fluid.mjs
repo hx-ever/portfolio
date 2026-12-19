@@ -283,8 +283,8 @@ function liquid(canvas,initial,width,height){
  frag=vec4(x+v*dt,v);`)
  const dots=program(`#version 300 es
  precision highp float;precision highp sampler2D;
- uniform sampler2D A,B,C,D,E;
- uniform float scale,phase,intro,turn,settle;
+ uniform sampler2D A,B,C,D;
+ uniform float scale,phase,intro;
  uniform vec2 size;
  out float opacity; out vec3 pigment;
  // Walk counterclockwise from the middle of the right edge. Add clearance for
@@ -326,31 +326,15 @@ function liquid(canvas,initial,width,height){
      P.y+=w*(.080*cos(2.8*P.x-phase-1.6*intro)+.024*sin(5.3*P.x+1.4*intro));
      position=P/e;
    }
-   // Each grain keeps a fixed, softened blue until it takes on its model color.
+   // Each grain keeps a fixed, softened blue.
    const vec3 base=vec3(239.,244.,255.)/255.;
    pigment=mix(vec3(.175,.267,.907),base,mix(.255,.157,c.w));
-   if(turn>0.){
-     vec4 goal=texelFetch(E,id,0);
-     vec4 r=texelFetch(D,id,0);
-     float f=clamp((turn-.16*goal.w)/.84,0.,1.);
-     float u=f*f*(3.-2.*f);
-     float wave=4.*u*(1.-u);
-     vec2 ortho=vec2(size.x/size.y,1);
-     vec2 src=position;
-     position=mix(position,goal.xy,u);
-     position.y+=wave*(.092*sin(4.0*src.x+5.7*u+src.y)+.15*(r.z-.5)+.076*cos(4.*src.y+2.65*u));
-     position.x+=wave*ortho.x*(.13*sin(4.*src.y+4.*u)+.14*(r.x-.5));
-     uint raw=uint(goal.z);
-     vec3 albedo=vec3((raw>>16u)&255u,(raw>>8u)&255u,raw&255u)/255.;
-     pigment=mix(pigment,albedo,smoothstep(.35,.94,u));
-     opacity*=1.-settle;
-   }
    gl_Position=vec4(position,0,1);
  }`,`#version 300 es
  precision highp float;in float opacity;in vec3 pigment;out vec4 frag;
  void main(){
    float d=length(gl_PointCoord-.5);
-   float a=opacity*(1.-smoothstep(.20,.5,d));
+   float a=opacity*(1.-smoothstep(.20,.50,d));
    frag=vec4(pigment*a,a);
  }`)
  const arr=()=>new Float32Array(P*P*4),H=arr(),I=arr(),Z=arr(),cloud=arr()
@@ -363,15 +347,14 @@ function liquid(canvas,initial,width,height){
  }
  planRoutes(initial,cloud,I,H,phase,width,height,Math.random)
  let a=target(),b=target(),p=target(),q=target(),aux=target(),state=target(P,Z),next=target(P,arr()),home=target(P,H),info=target(P,I),spawn=target(P,cloud)
- const portrait=target(P,arr())
  g.clearColor(0,0,0,0)
  const cache=new Map()
  function bindProgram(pr,out,inputs){
   g.useProgram(pr);g.bindFramebuffer(g.FRAMEBUFFER,out?out.f:null)
   g.viewport(0,0,out?out.n:canvas.width,out?out.n:canvas.height)
-  if(!cache.has(pr))cache.set(pr,Object.fromEntries('A B C D E turn settle point moveBy dt clock air size scale intro phase'.split(' ').map(k=>[k,g.getUniformLocation(pr,k)])))
+  if(!cache.has(pr))cache.set(pr,Object.fromEntries('A B C D point moveBy dt clock air size scale intro phase'.split(' ').map(k=>[k,g.getUniformLocation(pr,k)])))
   const u=cache.get(pr)
-  inputs.forEach((t,i)=>{g.activeTexture(g.TEXTURE0+i);g.bindTexture(g.TEXTURE_2D,t.t);g.uniform1i(u['ABCDE'[i]],i)})
+  inputs.forEach((t,i)=>{g.activeTexture(g.TEXTURE0+i);g.bindTexture(g.TEXTURE_2D,t.t);g.uniform1i(u['ABCD'[i]],i)})
   return u
  }
  function pass(pr,out,...inputs){bindProgram(pr,out,inputs);g.drawArrays(g.TRIANGLES,0,3)}
@@ -389,16 +372,11 @@ function liquid(canvas,initial,width,height){
    const t=bindProgram(particle,next,[a,state,home,info])
    g.uniform1f(t.clock,time);g.uniform1f(t.dt,dt);g.drawArrays(g.TRIANGLES,0,3);[state,next]=[next,state]
   },
-  retarget(data){
-   g.bindTexture(g.TEXTURE_2D,portrait.t)
-   g.texSubImage2D(g.TEXTURE_2D,0,0,0,P,P,g.RGBA,g.FLOAT,data)
-  },
-  draw(w,h,U,D,intro,turn,settle){
-   const dt=bindProgram(dots,null,[state,home,info,spawn,portrait])
+  draw(w,h,U,D,intro){
+   const dt=bindProgram(dots,null,[state,home,info,spawn])
    g.uniform1f(dt.intro,intro)
    g.uniform1f(dt.phase,phase)
    g.uniform2f(dt.size,2*U/w,2*U/h);g.uniform1f(dt.scale,D*Math.max(.85,U/(w<600?245:325)))
-   g.uniform1f(dt.turn,turn);g.uniform1f(dt.settle,settle)
    g.clear(g.COLOR_BUFFER_BIT)
    g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_ALPHA)
    g.drawArrays(g.POINTS,0,initial.N);g.disable(g.BLEND)
@@ -411,46 +389,17 @@ function liquid(canvas,initial,width,height){
  }
 }
 
-// Stratified points in the actual projected pose. Each receives one HX ID.
-// The local y/x order keeps the transport coherent without crossing every path.
-function mapPose({source,rect:r},initial,W,H){
- const mask=document.createElement('canvas'),h=640,w=Math.max(1,Math.min(1024,Math.round(h*r.width/r.height)))
- mask.width=w;mask.height=h
- const ctx=mask.getContext('2d')
- ctx.drawImage(source,0,0,w,h)
- const rgba=ctx.getImageData(0,0,w,h).data
- const pixels=[]
- for(let i=0;i<w*h;i++)if(rgba[4*i+3]>145)pixels.push(i)
- const {home,N}=initial
- if(!pixels.length)throw Error('Empty hxever projection')
- const ids=Array.from({length:N},(_,i)=>i)
- const picks=ids.map(i=>pixels[Math.floor((i+Math.random())*pixels.length/N)])
- const result=new Float32Array(Math.ceil(Math.sqrt(N))**2*4)
- const jitter=Float32Array.from(ids,()=>Math.random()*.04)
- ids.sort((i,j)=>(home[2*j+1]+jitter[j])-(home[2*i+1]+jitter[i]))
- for(let start=0;start<N;start+=124){
-   const ix=ids.slice(start,start+124).sort((a,b)=>home[2*a]-home[2*b])
-   const patch=picks.slice(start,start+124).sort((a,b)=>a%w-b%w)
-   ix.forEach((id,k)=>{
-     const p=patch[k],x=r.left+(p%w+.5)*r.width/w,y=r.top+(Math.floor(p/w)+.5)*r.height/h
-     const rgb=rgba[p*4]*65536+rgba[p*4+1]*256+rgba[p*4+2]
-     result.set([x*2/W-1,1-y*2/H,rgb,Math.random()],id*4)
-   })
- }
- return result
-}
-
 // Pass a dedicated, sized, position:relative (or absolute) decorative container.
 // Leave the host mounted only while the landing intro is visible.
-export function mountHXFluid(host, { onReady, onFallback, onComplete, onInteract, onTransition, getPose, isFading, pointerSurface = host, softness = 0.08, airflow = 0.50 } = {}) {
+export function mountHXFluid(host, { onReady, onFallback, onComplete, onInteract, isFading, pointerSurface = host, softness = 0.08, airflow = 0.50 } = {}) {
  const canvas=document.createElement('canvas'),still=new Image()
  const media=matchMedia('(prefers-reduced-motion: reduce)')
  const events=new AbortController(),signal=events.signal
  const listen=(el,type,fn)=>el.addEventListener(type,fn,{passive:true,signal})
  let gpu,frame=0,last=null,time=0,intro=0,W,H,D,U,mouse=null,prev=null,visible=true,broken=false,ready=false,decoded=false
  // The clock only advances on visible frames. Budget cold-start stalls
- // separately so HX reaches full density before the pose starts moving.
- let stallAllowance=.6,holdUntil=3.53,turnStart=null,initial,pose,lastNotice=-Infinity
+ // separately so HX reaches full density before handing off to the stage.
+ let stallAllowance=.6,holdUntil=3.55,completed=false,initial,lastNotice=-Infinity
  const clamp=v=>Math.min(1,Math.max(0,v))
  still.alt='';still.src=svgURL
  for(const node of [canvas,still]){
@@ -479,7 +428,6 @@ export function mountHXFluid(host, { onReady, onFallback, onComplete, onInteract
   if(signal.aborted||broken)return
   const elapsed=last===null?0:Math.max(0,(ms-last)*.001)
   const dt=elapsed?Math.max(.001,Math.min(.035,elapsed)):1/60
-  if(isFading())return
   if(intro<ASSEMBLY_SECONDS){
    const stall=Math.min(stallAllowance,Math.max(0,elapsed-1/15))
    stallAllowance-=stall
@@ -492,25 +440,11 @@ export function mountHXFluid(host, { onReady, onFallback, onComplete, onInteract
   const gain=distance>.65?0:Math.min(1,.11/Math.max(.00001,distance),4*dt/Math.max(.00001,distance))
   prev=mouse
   gpu.step(dt,time,x,y,dx*gain,dy*gain,Math.max(0,Math.min(2,airflow)))
-  if(intro>=holdUntil){
-   // Choose the first live pose once. A late model never changes a grain's
-   // destination halfway through a flight. Reproject after a viewport change.
-   if(!pose||pose.width!==W||pose.height!==H){
-    const next=getPose()
-    if(next){
-     gpu.retarget(mapPose(next,initial,W,H))
-     pose={width:W,height:H,still:next.still}
-    }
-   }
-   if(pose&&turnStart===null)turnStart=intro
-   if(!pose&&intro>holdUntil+.4)throw Error('No hxever pose available')
+  gpu.draw(W,H,U,D,intro)
+  if(!completed&&intro>=holdUntil){
+   completed=true
+   if(!isFading())onComplete()
   }
-  const age=turnStart===null?0:intro-turnStart
-  const turn=clamp(age/1.54),ramp=clamp((age-1.35)/.44)
-  const settle=ramp*ramp*(3-2*ramp)
-  if(age>=.59)onTransition(settle,pose.still)
-  gpu.draw(W,H,U,D,intro,turn,settle)
-  if(settle===1){onComplete();return}
   frame=requestAnimationFrame(tick)
   if(!ready){ready=true;onReady?.()}
  }
@@ -533,7 +467,7 @@ export function mountHXFluid(host, { onReady, onFallback, onComplete, onInteract
   }catch(e){fallback(e)}
  }
  function move(e){
-  if(!e.isPrimary||media.matches||!visible||broken||turnStart!==null)return
+  if(!e.isPrimary||media.matches||!visible||broken||completed||isFading())return
   if(e.target.closest?.('button,input,textarea,a,select,[role="button"],[contenteditable]'))return clearPointer()
   const rect=host.getBoundingClientRect()
   if(!rect.width||!rect.height||e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)return clearPointer()

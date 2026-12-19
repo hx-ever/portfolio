@@ -9,7 +9,6 @@ import { SIGNATURE_LIGHT } from "@/lib/palette";
 import { MASCOT_MODEL_URL } from "@/m7/config";
 import type { SceneRect } from "../guestbookLayout";
 import { createShoeContact } from "./shoeContact";
-import type { HXPose } from "./hx-fluid.mjs";
 import { fitHeroFrame } from "./heroFraming";
 
 const ACCENT = SIGNATURE_LIGHT;
@@ -31,7 +30,8 @@ export type CharacterSalute = { start: number; side: number; pitch: number };
 
 type HeroCharacterProps = {
   stageRef: RefObject<HTMLElement | null>;
-  poseRef?: RefObject<HXPose | null>;
+  entranceActive?: boolean;
+  wideNonPhone?: boolean;
   ctaVisible?: boolean;
   nonPhoneFocus?: boolean;
   saluteRef?: RefObject<CharacterSalute | null>;
@@ -47,7 +47,8 @@ let cachedFit: { scale: number; center: THREE.Vector3 } | null = null;
 
 export default function HeroCharacter({
   stageRef,
-  poseRef,
+  entranceActive = true,
+  wideNonPhone = false,
   ctaVisible = false,
   nonPhoneFocus = false,
   saluteRef,
@@ -62,12 +63,24 @@ export default function HeroCharacter({
   const ready = useRef(false);
   const hasPositioned = useRef(false);
   const currentScale = useRef(1);
+  const basePosition = useRef(new THREE.Vector3());
   const ctaVisibleRef = useRef(ctaVisible);
+  const entranceActiveRef = useRef(entranceActive);
+  const wideNonPhoneRef = useRef(wideNonPhone);
+  const isWideDesktopRef = useRef(false);
   const reducedMotionRef = useRef(false);
 
   useEffect(() => {
     ctaVisibleRef.current = ctaVisible;
   }, [ctaVisible]);
+
+  useEffect(() => {
+    entranceActiveRef.current = entranceActive;
+  }, [entranceActive]);
+
+  useEffect(() => {
+    wideNonPhoneRef.current = wideNonPhone;
+  }, [wideNonPhone]);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -177,16 +190,31 @@ export default function HeroCharacter({
   const tmpQ = useMemo(() => new THREE.Quaternion(), []);
   const sway = useMemo(() => new THREE.Quaternion(), []);
   const swayAxis = useMemo(() => new THREE.Vector3(0, 0, 1), []);
+  const liveStartRef = useRef<number | null>(null);
 
   useFrame((state, delta) => {
     const g = root.current;
     if (!g || !ready.current) return;
     const isReduced = reducedMotionRef.current;
+    const active = entranceActiveRef.current;
     const dt = Math.min(delta, 0.05); // guard against a large first-frame stall
-    if (poseRef || (nonPhoneFocus && isReduced)) {
-      if (!hasPositioned.current) mixer.setTime(0.36);
+    if (!active) {
+      liveStartRef.current = null;
+    } else if (liveStartRef.current === null) {
+      liveStartRef.current = state.clock.elapsedTime;
+    }
+    const t = !active || liveStartRef.current === null
+      ? 0
+      : Math.max(0, state.clock.elapsedTime - liveStartRef.current);
+    const wakeRamp = Math.min(1, t / 0.6);
+    const wakeSmooth = isReduced ? 0 : wakeRamp * wakeRamp * (3 - 2 * wakeRamp);
+    const entranceU = !active ? 0 : isReduced ? 1 : Math.min(1, t / 0.72);
+    const entranceRemaining = Math.pow(1 - entranceU, 4);
+    const firstFrame = !hasPositioned.current;
+    if (!active || isReduced) {
+      if (firstFrame) mixer.setTime(0.36);
     } else {
-      mixer.update(dt);
+      mixer.update(dt * wakeSmooth);
     }
 
     const stage = stageRef.current;
@@ -198,6 +226,8 @@ export default function HeroCharacter({
     if (resized) {
       needsMeasure.current = false;
       lastSize.current = state.size;
+      const stacked = getComputedStyle(stage).getPropertyValue("--hero-stacked").trim() === "1";
+      isWideDesktopRef.current = wideNonPhoneRef.current && state.size.width > 860 && !stacked;
       framing.current = fitHeroFrame(
         state.camera,
         stage,
@@ -221,55 +251,58 @@ export default function HeroCharacter({
       return;
     }
 
-    const t = poseRef ? 0 : state.clock.elapsedTime;
     const isCtaActive = ctaVisibleRef.current || stage.dataset.phase === "cta";
     const ctaLift = isCtaActive && !isReduced ? Math.min(0.04, frame.scale * 0.055) : 0;
-    const ctaBreath = isCtaActive && !isReduced ? Math.sin(t * 1.45) * 0.008 : 0;
+    const ctaBreath = isCtaActive && !isReduced ? Math.sin(t * 1.45) * 0.008 * wakeSmooth : 0;
     const targetY = frame.position.y + ctaLift + ctaBreath;
     const targetScale = frame.scale * (isCtaActive && !isReduced ? 1.012 : 1);
 
-    if (!hasPositioned.current || viewportChanged || isReduced || poseRef) {
+    if (firstFrame || viewportChanged || isReduced || !active) {
       currentScale.current = targetScale;
-      g.scale.setScalar(targetScale);
-      g.position.set(frame.position.x, targetY, frame.position.z);
+      basePosition.current.set(frame.position.x, targetY, frame.position.z);
       hasPositioned.current = true;
     } else {
       const dampRate = 6.2;
       currentScale.current = THREE.MathUtils.damp(currentScale.current, targetScale, dampRate, dt);
-      g.scale.setScalar(currentScale.current);
-      g.position.x = THREE.MathUtils.damp(g.position.x, frame.position.x, dampRate, dt);
-      g.position.y = THREE.MathUtils.damp(g.position.y, targetY, dampRate, dt);
-      g.position.z = THREE.MathUtils.damp(g.position.z, frame.position.z, dampRate, dt);
+      basePosition.current.x = THREE.MathUtils.damp(basePosition.current.x, frame.position.x, dampRate, dt);
+      basePosition.current.y = THREE.MathUtils.damp(basePosition.current.y, targetY, dampRate, dt);
+      basePosition.current.z = THREE.MathUtils.damp(basePosition.current.z, frame.position.z, dampRate, dt);
     }
+    const arrivalScale = 1 - 0.04 * entranceRemaining;
+    const arrivalY = -0.045 * entranceRemaining;
+    const arrivalRotY = isWideDesktopRef.current ? -0.04 * entranceRemaining : 0;
+    g.scale.setScalar(currentScale.current * arrivalScale);
+    g.position.set(basePosition.current.x, basePosition.current.y + arrivalY, basePosition.current.z);
+
     if (nonPhoneFocus) {
       const beat = saluteRef?.current ?? null;
       if (beat && !isReduced) {
         const elapsed = performance.now() - beat.start;
         const u = Math.min(1, Math.max(0, elapsed / 1220));
         const turn = Math.sin(Math.PI * u) ** 2;
-        g.rotation.y = turn * beat.side * 0.153;
+        g.rotation.y = turn * beat.side * 0.153 + arrivalRotY;
         g.rotation.x = turn * beat.pitch * 0.05;
         if (elapsed >= 1220 && saluteRef) {
           saluteRef.current = null;
         }
       } else {
-        g.rotation.y = 0;
+        g.rotation.y = arrivalRotY;
         g.rotation.x = 0;
         if (beat && isReduced && saluteRef) {
           saluteRef.current = null;
         }
       }
-    } else if (g.rotation.x !== 0 || g.rotation.y !== 0) {
-      g.rotation.set(0, 0, 0);
+    } else {
+      g.rotation.set(0, arrivalRotY, 0);
     }
     g.visible = true;
 
     // Ease the raised arms in the authored clip toward the relaxed A-pose.
-    if (!poseRef || !poseRef.current) armTargets.forEach(({ bone, target }, i) => {
-      const swayAngle = nonPhoneFocus && isReduced ? 0 : Math.sin(t * 0.8 + i) * 0.025;
+    armTargets.forEach(({ bone, target }, i) => {
+      const swayAngle = !active || isReduced ? 0 : Math.sin(t * 0.8 + i) * 0.025 * wakeSmooth;
       sway.setFromAxisAngle(swayAxis, swayAngle);
       tmpQ.copy(target).multiply(sway);
-      bone.quaternion.slerp(tmpQ, nonPhoneFocus && isReduced ? 1 : 0.2);
+      bone.quaternion.slerp(tmpQ, firstFrame || isReduced ? 1 : 0.2);
     });
 
     if (nonPhoneFocus) {
@@ -278,26 +311,6 @@ export default function HeroCharacter({
       contact.current?.(state.camera, state.size.width, state.size.height);
     } else {
       contact.current = null;
-    }
-
-    // Capture only the fitted figure, in the same task as the render. This
-    // avoids preserveDrawingBuffer and a second model or camera in the intro.
-    if (poseRef && (!poseRef.current || viewportChanged)) {
-      const { x, y, width, height } = frame.bounds;
-      const source = document.createElement("canvas");
-      const pad = height * 0.08;
-      const rect = { left: x - pad, top: y - pad, width: width + 2 * pad, height: height + 2 * pad };
-      source.height = 640;
-      source.width = Math.max(1, Math.round(640 * rect.width / rect.height));
-      const ctx = source.getContext("2d");
-      if (ctx) {
-        const canvas = state.gl.domElement;
-        const sx = canvas.width / state.size.width, sy = canvas.height / state.size.height;
-        state.gl.render(state.scene, state.camera);
-        ctx.drawImage(canvas, rect.left * sx, rect.top * sy, rect.width * sx, rect.height * sy,
-          0, 0, source.width, source.height);
-        poseRef.current = { source, rect, still: false };
-      }
     }
 
     if (!onPlacementChange || !resized) return;

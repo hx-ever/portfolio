@@ -112,14 +112,13 @@ function extractClientIp(request: Request): string | null {
 }
 
 /**
- * Keyed hash of the client's IP address for rate limiting and hw-ip binding.
+ * Keyed hash of the client's IP address for expiring rate limits.
  * On Vercel, only platform-vouched headers are trusted; unidentified clients
  * fall into a shared bucket.
  */
 export function getClientIpHash(request: Request): string {
   const ip = extractClientIp(request);
-  if (!ip) return "unidentified";
-  return hmacHex("client-ip", ip);
+  return hmacHex("client-ip", ip ?? "unidentified");
 }
 
 export type BoundedJsonResult =
@@ -275,7 +274,7 @@ export type SanitizeSignatureResult =
   | { ok: false; reason: "invalid" | "too_long" };
 
 /**
- * Sanitize an optional public signature (up to 40 Unicode code points).
+ * Sanitize an optional public signature (up to 40 UTF-16 units).
  * Preserves exact capitalization, diacritics, and internal spacing while
  * stripping dangerous control chars, bidi overrides, and invisible BOM/ZW spam.
  * Undefined/null or blank inputs resolve to `{ ok: true, value: null }`.
@@ -287,6 +286,9 @@ export function sanitizeSignature(raw: unknown): SanitizeSignatureResult {
   if (typeof raw !== "string") {
     return { ok: false, reason: "invalid" };
   }
+
+  // Match the signature input’s native maxLength (UTF-16 units).
+  if (raw.length > 40) return { ok: false, reason: "too_long" };
 
   const cleaned = raw
     // Strip ASCII control chars except \t (0x09), \n (0x0A), and \r (0x0D)
@@ -306,12 +308,5 @@ export function sanitizeSignature(raw: unknown): SanitizeSignatureResult {
     return { ok: true, value: null };
   }
 
-  if ([...cleaned].length > 40) {
-    return { ok: false, reason: "too_long" };
-  }
-
   return { ok: true, value: cleaned };
 }
-
-export const ANALYTICS_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
-export const ANALYTICS_PATH_RE = /^\/[a-zA-Z0-9/_-]{0,127}$/;

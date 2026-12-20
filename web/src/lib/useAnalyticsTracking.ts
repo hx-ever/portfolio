@@ -1,5 +1,6 @@
 "use client";
 
+import { isAnalyticsPath, isSessionId } from "./analyticsPaths";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 
@@ -21,7 +22,7 @@ function loadSession(): { session: StoredSession; created: boolean } {
     parsed = null;
   }
 
-  if (parsed?.sessionId) return { session: parsed, created: false };
+  if (parsed && isSessionId(parsed.sessionId)) return { session: parsed, created: false };
 
   const session: StoredSession = { sessionId: crypto.randomUUID(), firstVisit: Date.now() };
   try {
@@ -50,14 +51,14 @@ function post(url: string, body: unknown) {
 export function useAnalyticsTracking() {
   const path = usePathname();
   // Switching a gallery model is still the same portfolio visit.
-  const pathname = path.startsWith("/designs/") ? "/" : path;
+  const pathname = path.startsWith("/designs/") || path.startsWith("/n/") ? "/" : path;
   const firedPath = useRef<string | null>(null);
   const firstPageviewEver = useRef(true);
 
   // Pageview on route change (Strict-Mode safe: the ref only advances, so the
   // duplicated dev invoke for the same path is skipped).
   useEffect(() => {
-    if (firedPath.current === pathname) return;
+    if (!isAnalyticsPath(pathname) || firedPath.current === pathname) return;
     firedPath.current = pathname;
 
     const { session, created } = loadSession();
@@ -74,6 +75,7 @@ export function useAnalyticsTracking() {
   // Heartbeat loop, restarted on route change so the payload carries the
   // current path.
   useEffect(() => {
+    if (!isAnalyticsPath(pathname)) return;
     let interval: ReturnType<typeof setInterval> | null = null;
 
     const beat = () => {

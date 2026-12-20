@@ -9,7 +9,6 @@ import {
 } from "@/lib/apiSecurity";
 import {
   buildDeviceCookieHeader,
-  computeHwIpLock,
   issueChallenge,
   mintDeviceId,
   readDeviceIdFromRequest,
@@ -63,7 +62,7 @@ export async function GET(request: Request) {
 
   try {
     const ipHash = getClientIpHash(request);
-    const rate = await checkRateLimit("traces-get", ipHash, 120, 60);
+    const rate = await checkRateLimit("traces-get", ipHash, 600, 60);
     if (!rate.allowed) {
       return errorResponse("Too many requests. Try again shortly.", 429, undefined, {
         "Retry-After": String(rate.retryAfter),
@@ -87,7 +86,7 @@ export async function GET(request: Request) {
       sharedMarkId,
       includeSignatures,
     });
-    const challenge = issueChallenge();
+    const challenge = issueChallenge(ownMarkId);
 
     if (rawNote !== null) {
       return jsonNoStore(
@@ -108,6 +107,20 @@ export async function GET(request: Request) {
   } catch {
     return errorResponse("Trace storage is temporarily unavailable.", 503);
   }
+}
+
+// Per-network budgets cover many devices behind a campus NAT. Count attempts
+// before proof verification, including requests from newly generated keys.
+async function limitMutation(request: Request, action: "create" | "sign") {
+  const ip = getClientIpHash(request);
+  const rate = await checkRateLimit(`traces-${action}`, ip, action === "create" ? 60 : 120, 60);
+  if (rate.allowed) return null;
+  return errorResponse(
+    action === "create"
+      ? "Too many notes submitted. Try again shortly."
+      : "Too many signature attempts. Try again shortly.",
+    429, undefined, { "Retry-After": String(rate.retryAfter) },
+  );
 }
 
 export async function POST(request: Request) {
@@ -131,7 +144,7 @@ export async function POST(request: Request) {
   if (shape !== "round") {
     return errorResponse("Choose a valid note shape.", 400);
   }
-  if (typeof message !== "string") {
+  if (typeof message !== "string" || [...message].length > 180) {
     return errorResponse("Message must be 1–180 characters.", 400);
   }
 
@@ -140,6 +153,9 @@ export async function POST(request: Request) {
     return errorResponse("Message must be 1–180 characters.", 400);
   }
 
+  if (signature !== undefined && typeof signature !== "string") {
+    return errorResponse("Invalid signature.", 400);
+  }
   const sanitizedSig = sanitizeSignature(signature);
   if (!sanitizedSig.ok) {
     if (sanitizedSig.reason === "too_long") {
@@ -149,6 +165,9 @@ export async function POST(request: Request) {
   }
 
   try {
+    const limited = await limitMutation(request, "create");
+    if (limited) return limited;
+
     const proof = await verifyDeviceProof({
       action: "create",
       challenge,
@@ -157,14 +176,11 @@ export async function POST(request: Request) {
       device,
     });
     if (!proof.ok) {
-      return errorResponse(proof.error, 403, { challenge: issueChallenge() });
+      return errorResponse(proof.error, 403, { challenge: issueChallenge(null) });
     }
 
     const cookieDeviceId = readDeviceIdFromRequest(request);
     const newDeviceId = mintDeviceId();
-    const ipHash = getClientIpHash(request);
-    const hwIpLock = computeHwIpLock(proof.coreHardwareHash, ipHash);
-
     const result = await createTrace({
       message: sanitized.value,
       signature: sanitizedSig.value,
@@ -172,18 +188,7 @@ export async function POST(request: Request) {
       cookieDeviceId,
       newDeviceId,
       keyHash: proof.keyHash,
-      hwIpLock,
-      ipHash,
     });
-
-    if (result.status === "limited") {
-      return errorResponse(
-        "Too many notes submitted. Try again shortly.",
-        429,
-        { challenge: issueChallenge() },
-        { "Retry-After": String(result.seconds) },
-      );
-    }
 
     if (result.status === "already_commented") {
       const headers: Record<string, string> = {};
@@ -196,14 +201,14 @@ export async function POST(request: Request) {
             "This device has already left a comment. Comments cannot be edited once sent.",
           code: "DEVICE_ALREADY_COMMENTED",
           ownMarkId: result.ownMarkId,
-          challenge: issueChallenge(),
+          challenge: issueChallenge(result.ownMarkId),
         },
         409,
         headers,
       );
     }
 
-    const nextChallenge = issueChallenge();
+    const nextChallenge = issueChallenge(result.mark.id);
     return jsonNoStore(
       {
         mark: result.mark,
@@ -221,36 +226,27 @@ export async function POST(request: Request) {
 function formatTraceUpdateResponse(
   result: SignTraceOnceResult,
   cookieDeviceId: string | null,
-  forbiddenMessage: string,
+  targetId: string,
 ) {
-  if (result.status === "limited") {
-    return errorResponse(
-      "Too many signature attempts. Try again shortly.",
-      429,
-      { challenge: issueChallenge() },
-      { "Retry-After": String(result.seconds) },
-    );
-  }
-
   if (result.status === "already_signed") {
     return errorResponse("Published signatures are immutable.", 403, {
-      challenge: issueChallenge(),
+      challenge: issueChallenge(targetId),
     });
   }
 
   if (result.status === "forbidden") {
-    return errorResponse(forbiddenMessage, 403, {
-      challenge: issueChallenge(),
+    return errorResponse("You can only sign your own note.", 403, {
+      challenge: issueChallenge(targetId),
     });
   }
 
   if (result.status === "not_found") {
     return errorResponse("No note found for this device yet.", 404, {
-      challenge: issueChallenge(),
+      challenge: issueChallenge(targetId),
     });
   }
 
-  const nextChallenge = issueChallenge();
+  const nextChallenge = issueChallenge(result.mark.id);
   const headers: Record<string, string> = {};
   if (result.deviceId && !cookieDeviceId) {
     headers["Set-Cookie"] = buildDeviceCookieHeader(result.deviceId);
@@ -288,9 +284,10 @@ export async function PUT(request: Request) {
   if (message !== undefined || signature === undefined) {
     return errorResponse("Comments cannot be edited once sent.", 403, {
       code: "COMMENTS_IMMUTABLE",
-      challenge: issueChallenge(),
     });
   }
+
+  if (typeof signature !== "string") return errorResponse("Invalid signature.", 400);
 
   if (typeof id !== "string" || !MARK_ID_RE.test(id)) {
     return errorResponse("Invalid note identifier.", 400);
@@ -308,33 +305,33 @@ export async function PUT(request: Request) {
   }
 
   try {
+    const limited = await limitMutation(request, "sign");
+    if (limited) return limited;
+
     const proof = await verifyDeviceProof({
       action: "sign",
       challenge,
       message: "",
-      signature: signature as string,
+      signature,
       targetId: id,
       device,
     });
     if (!proof.ok) {
-      return errorResponse(proof.error, 403, { challenge: issueChallenge() });
+      return errorResponse(proof.error, 403, { challenge: issueChallenge(id) });
     }
 
     const cookieDeviceId = readDeviceIdFromRequest(request);
-    const ipHash = getClientIpHash(request);
-
     const result = await signTraceOnce({
       targetId: id,
       signature: sanitizedSig.value,
       cookieDeviceId,
       keyHash: proof.keyHash,
-      ipHash,
     });
 
     return formatTraceUpdateResponse(
       result,
       cookieDeviceId,
-      "You can only sign your own note.",
+      id,
     );
   } catch {
     return errorResponse("Trace storage is temporarily unavailable.", 503);

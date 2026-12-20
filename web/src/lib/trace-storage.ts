@@ -31,22 +31,14 @@ interface StoredTraceRecord {
   ownerKeyHash: string;
 }
 
-const V1_NAMESPACE = "leave-a-trace:v1";
-const V1_ORDER_KEY = `${V1_NAMESPACE}:order`;
-const V1_RECORDS_KEY = `${V1_NAMESPACE}:records`;
-
 const V2_NAMESPACE = "leave-a-trace:v2";
-const V2_PURGED_KEY = `${V2_NAMESPACE}:v1-purged`;
 const V2_ORDER_KEY = `${V2_NAMESPACE}:order`;
 const V2_RECORDS_KEY = `${V2_NAMESPACE}:records`;
 const V2_BY_DEVICE_KEY = `${V2_NAMESPACE}:by-device`;
 const V2_BY_KEY_KEY = `${V2_NAMESPACE}:by-key`;
-const V2_BY_HWIP_KEY = `${V2_NAMESPACE}:by-hwip`;
 const V2_BY_SLUG_KEY = `${V2_NAMESPACE}:by-slug`;
 const V2_SIGNED_ORDER_KEY = `${V2_NAMESPACE}:signed-order`;
 const V2_SIGNED_OFFSET_KEY = `${V2_NAMESPACE}:signed-offset`;
-
-let v1PurgedInProcess = false;
 
 function getTraceRedis() {
   const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
@@ -54,25 +46,6 @@ function getTraceRedis() {
     process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
   if (!url || !token) throw new Error("Trace storage is not configured");
   return getRedis();
-}
-
-const purgeV1Script = `
-if redis.call("GET", KEYS[1]) ~= "1" then
-  redis.call("DEL", KEYS[2], KEYS[3])
-  redis.call("SET", KEYS[1], "1")
-end
-return 1
-`;
-
-async function ensureV1Purged() {
-  if (v1PurgedInProcess) return;
-  const redis = getTraceRedis();
-  await redis.eval<string[], number>(
-    purgeV1Script,
-    [V2_PURGED_KEY, V1_ORDER_KEY, V1_RECORDS_KEY],
-    [],
-  );
-  v1PurgedInProcess = true;
 }
 
 function parseStoredRecord(raw: unknown): StoredTraceRecord {
@@ -278,7 +251,6 @@ export async function readTraces(params: {
   signatureSummary?: TraceSignatureSummary;
 }> {
   const limit = params.limit ?? 12;
-  await ensureV1Purged();
 
   const redis = getTraceRedis();
   const sharedRef = params.sharedMarkId ?? "";
@@ -364,22 +336,9 @@ local shape = ARGV[3]
 local cookieDeviceId = ARGV[4]
 local newDeviceId = ARGV[5]
 local keyHash = ARGV[6]
-local hwIpLock = ARGV[7]
-local createdAt = ARGV[8]
-local signature = ARGV[9]
-local slugCandidatesJson = ARGV[10]
-
-local count = tonumber(redis.call("GET", KEYS[6]) or "0")
-if count >= 10 then
-  local ttl = redis.call("TTL", KEYS[6])
-  if ttl < 1 then ttl = 60 end
-  return {"limited", ttl}
-end
-if count == 0 then
-  redis.call("SET", KEYS[6], 1, "EX", 60)
-else
-  redis.call("INCR", KEYS[6])
-end
+local createdAt = ARGV[7]
+local signature = ARGV[8]
+local slugCandidatesJson = ARGV[9]
 
 if cookieDeviceId ~= "" then
   local existingByDevice = redis.call("HGET", KEYS[3], cookieDeviceId)
@@ -407,11 +366,6 @@ if existingByKey and redis.call("HEXISTS", KEYS[2], existingByKey) == 1 then
   return {"already_commented", existingByKey, bindDev}
 end
 
-local existingByHwIp = redis.call("HGET", KEYS[5], hwIpLock)
-if existingByHwIp and redis.call("HEXISTS", KEYS[2], existingByHwIp) == 1 then
-  return {"already_commented", existingByHwIp, ""}
-end
-
 local deviceId = cookieDeviceId ~= "" and cookieDeviceId or newDeviceId
 local time = redis.call("TIME")
 local order = tonumber(time[1]) * 1000000 + tonumber(time[2])
@@ -425,7 +379,7 @@ local candidates = cjson.decode(slugCandidatesJson)
 local slug = candidates[1]
 for i = 1, #candidates do
   local cand = candidates[i]
-  if redis.call("HEXISTS", KEYS[7], cand) == 0 then
+  if redis.call("HEXISTS", KEYS[5], cand) == 0 then
     slug = cand
     break
   end
@@ -447,23 +401,20 @@ local record = cjson.encode(recordTable)
 redis.call("HSET", KEYS[2], markId, record)
 redis.call("ZADD", KEYS[1], score, markId)
 if signature ~= "" then
-  redis.call("ZADD", KEYS[8], score, markId)
+  redis.call("ZADD", KEYS[6], score, markId)
 end
 redis.call("HSET", KEYS[3], deviceId, markId)
 redis.call("HSET", KEYS[4], keyHash, markId)
-redis.call("HSET", KEYS[5], hwIpLock, markId)
-redis.call("HSET", KEYS[7], slug, markId)
+redis.call("HSET", KEYS[5], slug, markId)
 
 return {"created", markId, deviceId, createdAt, slug}
 `;
 
 type CreateScriptResult =
-  | ["limited", seconds: number]
   | ["already_commented", existingMarkId: string, deviceId: string]
   | ["created", markId: string, deviceId: string, createdAt: string, slug: string];
 
 export type CreateTraceResult =
-  | { status: "limited"; seconds: number }
   | { status: "already_commented"; ownMarkId: string; deviceId: string | null }
   | { status: "created"; mark: TraceMark; deviceId: string };
 
@@ -474,15 +425,10 @@ export async function createTrace(params: {
   cookieDeviceId: string | null;
   newDeviceId: string;
   keyHash: string;
-  hwIpLock: string;
-  ipHash: string;
 }): Promise<CreateTraceResult> {
-  await ensureV1Purged();
-
   const redis = getTraceRedis();
   const markId = randomBytes(16).toString("hex");
   const createdAt = new Date().toISOString();
-  const rateKey = `${V2_NAMESPACE}:rate:create:${params.ipHash}`;
   const slugCandidates = deriveNoteSlugCandidates(markId);
   const signature = params.signature ?? "";
 
@@ -493,8 +439,6 @@ export async function createTrace(params: {
       V2_RECORDS_KEY,
       V2_BY_DEVICE_KEY,
       V2_BY_KEY_KEY,
-      V2_BY_HWIP_KEY,
-      rateKey,
       V2_BY_SLUG_KEY,
       V2_SIGNED_ORDER_KEY,
     ],
@@ -505,16 +449,11 @@ export async function createTrace(params: {
       params.cookieDeviceId ?? "",
       params.newDeviceId,
       params.keyHash,
-      params.hwIpLock,
       createdAt,
       signature,
       JSON.stringify(slugCandidates),
     ],
   );
-
-  if (result[0] === "limited") {
-    return { status: "limited", seconds: Math.max(1, Number(result[1]) || 60) };
-  }
 
   if (result[0] === "already_commented") {
     return {
@@ -548,90 +487,33 @@ local cookieDeviceId = ARGV[3]
 local keyHash = ARGV[4]
 local updatedAt = ARGV[5]
 
-local count = tonumber(redis.call("GET", KEYS[4]) or "0")
-if count >= 20 then
-  local ttl = redis.call("TTL", KEYS[4])
-  if ttl < 1 then ttl = 60 end
-  return {"limited", ttl}
-end
-if count == 0 then
-  redis.call("SET", KEYS[4], 1, "EX", 60)
-else
-  redis.call("INCR", KEYS[4])
-end
-
-local ownedMarkId = false
-if cookieDeviceId ~= "" then
-  local byDev = redis.call("HGET", KEYS[2], cookieDeviceId)
-  if byDev and redis.call("HEXISTS", KEYS[1], byDev) == 1 then
-    ownedMarkId = byDev
-  end
-end
-if not ownedMarkId and keyHash ~= "" then
-  local byKey = redis.call("HGET", KEYS[3], keyHash)
-  if byKey and redis.call("HEXISTS", KEYS[1], byKey) == 1 then
-    ownedMarkId = byKey
-  end
-end
-
-if targetId ~= "" then
-  local targetRaw = redis.call("HGET", KEYS[1], targetId)
-  if targetRaw then
-    if not ownedMarkId or targetId ~= ownedMarkId then
-      local targetRec = cjson.decode(targetRaw)
-      local ownsTarget =
-        (cookieDeviceId ~= "" and targetRec.ownerDeviceId == cookieDeviceId) or
-        (keyHash ~= "" and targetRec.ownerKeyHash == keyHash)
-      if not ownsTarget then
-        return {"forbidden"}
-      end
-      ownedMarkId = targetId
-    end
-  else
-    if ownedMarkId then
-      return {"forbidden"}
-    end
-    return {"not_found"}
-  end
-end
-
-if not ownedMarkId then
-  return {"not_found"}
-end
-
-local raw = redis.call("HGET", KEYS[1], ownedMarkId)
-if not raw then
-  return {"not_found"}
-end
-
+-- Verify the proof's signing key against the actual record in the same
+-- operation that locks the signature. A cookie only locates the note.
+local raw = redis.call("HGET", KEYS[1], targetId)
+if not raw then return {"not_found"} end
 local rec = cjson.decode(raw)
-local ownsByDevice = (cookieDeviceId ~= "" and rec.ownerDeviceId == cookieDeviceId)
-local ownsByKey = (keyHash ~= "" and rec.ownerKeyHash == keyHash)
-if not (ownsByDevice or ownsByKey) then
-  return {"forbidden"}
-end
+if keyHash == "" or rec.ownerKeyHash ~= keyHash then return {"forbidden"} end
 
 if type(rec.signature) == "string" and rec.signature ~= "" then
   return {"already_signed"}
 end
 rec.signature = signature
-local score = redis.call("ZSCORE", KEYS[5], ownedMarkId)
-if score then redis.call("ZADD", KEYS[6], score, ownedMarkId) end
+local score = redis.call("ZSCORE", KEYS[3], targetId)
+if score then redis.call("ZADD", KEYS[4], score, targetId) end
 rec.updatedAt = updatedAt
-redis.call("HSET", KEYS[1], ownedMarkId, cjson.encode(rec))
+redis.call("HSET", KEYS[1], targetId, cjson.encode(rec))
 
 local effectiveDeviceId = rec.ownerDeviceId or ""
-if ownsByKey and cookieDeviceId == "" and effectiveDeviceId ~= "" then
-  redis.call("HSET", KEYS[2], effectiveDeviceId, ownedMarkId)
+if cookieDeviceId == "" and effectiveDeviceId ~= "" then
+  redis.call("HSET", KEYS[2], effectiveDeviceId, targetId)
 end
 
 local sig = type(rec.signature) == "string" and rec.signature or ""
 local slug = type(rec.slug) == "string" and rec.slug or ""
-return {"updated", ownedMarkId, effectiveDeviceId, rec.message or "", rec.createdAt or updatedAt, updatedAt, sig, slug}
+return {"updated", targetId, effectiveDeviceId, rec.message or "", rec.createdAt or updatedAt, updatedAt, sig, slug}
 `;
 
 type SignScriptResult =
-  | ["limited", seconds: number]
   | ["forbidden"]
   | ["not_found"]
   | ["already_signed"]
@@ -647,7 +529,6 @@ type SignScriptResult =
     ];
 
 export type SignTraceOnceResult =
-  | { status: "limited"; seconds: number }
   | { status: "forbidden" }
   | { status: "not_found" }
   | { status: "updated"; mark: TraceMark; deviceId: string | null }
@@ -658,17 +539,13 @@ export async function signTraceOnce(params: {
   signature: string;
   cookieDeviceId: string | null;
   keyHash: string;
-  ipHash: string;
 }): Promise<SignTraceOnceResult> {
-  await ensureV1Purged();
-
   const redis = getTraceRedis();
   const updatedAt = new Date().toISOString();
-  const rateKey = `${V2_NAMESPACE}:rate:edit:${params.ipHash}`;
 
   const result = await redis.eval<string[], SignScriptResult>(
     signScript,
-    [V2_RECORDS_KEY, V2_BY_DEVICE_KEY, V2_BY_KEY_KEY, rateKey, V2_ORDER_KEY, V2_SIGNED_ORDER_KEY],
+    [V2_RECORDS_KEY, V2_BY_DEVICE_KEY, V2_ORDER_KEY, V2_SIGNED_ORDER_KEY],
     [
       params.targetId,
       params.signature,
@@ -678,9 +555,6 @@ export async function signTraceOnce(params: {
     ],
   );
 
-  if (result[0] === "limited") {
-    return { status: "limited", seconds: Math.max(1, Number(result[1]) || 60) };
-  }
   if (result[0] === "forbidden") {
     return { status: "forbidden" };
   }

@@ -1,6 +1,6 @@
 import { getRedis } from "@/lib/redis";
+import { isAnalyticsPath } from "@/lib/analyticsPaths";
 import {
-  ANALYTICS_PATH_RE,
   allowsSameOrigin,
   checkRateLimit,
   getClientIpHash,
@@ -25,13 +25,13 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const path = searchParams.get("path") ?? "/";
-  if (!ANALYTICS_PATH_RE.test(path)) {
+  if (searchParams.getAll("path").length > 1 || !isAnalyticsPath(path)) {
     return jsonNoStore({ error: true }, 400);
   }
 
   try {
     const ipHash = getClientIpHash(request);
-    const rate = await checkRateLimit("analytics-stats", ipHash, 60, 60);
+    const rate = await checkRateLimit("analytics-stats", ipHash, 240, 60);
     if (!rate.allowed) {
       return jsonNoStore({ error: true }, 429, {
         "Retry-After": String(rate.retryAfter),

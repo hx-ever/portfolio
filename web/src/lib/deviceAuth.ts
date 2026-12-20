@@ -72,6 +72,9 @@ export function readDeviceIdFromRequest(request: Request): string | null {
     return null;
   }
 
+  const age = Date.now() - Number(issuedAt);
+  if (age < -CLOCK_SKEW_MS || age >= COOKIE_MAX_AGE_SECONDS * 1000) return null;
+
   const expectedSig = hmacHex("device-cookie", `${deviceId}.${issuedAt}`);
   if (!timingSafeEqualStrings(sig, expectedSig)) {
     return null;
@@ -94,17 +97,18 @@ export function computeKeyHash(keyFingerprint: string): string {
   return hmacHex("key", keyFingerprint);
 }
 
-export function computeHwIpLock(coreHardwareHash: string, ipHash: string): string {
-  return hmacHex("hw-ip", `${coreHardwareHash}:${ipHash}`);
+// The client treats the token as opaque. A create token has no target;
+// a sign token authorizes exactly one operation on the specified note.
+// Possession of a token alone never establishes ownership.
+function challengeMac(ts: string, nonce: string, target: string | null) {
+  const scope = target === null ? "create" : `sign:${target}`;
+  return hmacHex("trace-challenge", `${scope}|${ts}.${nonce}`);
 }
 
-/**
- * Mint an HMAC-signed, time-bound, one-time challenge (`ts.nonce.sig`).
- */
-export function issueChallenge(): string {
+export function issueChallenge(target: string | null): string {
   const ts = String(Date.now());
   const nonce = randomBytes(16).toString("base64url");
-  const sig = hmacHex("trace-challenge", `${ts}.${nonce}`);
+  const sig = challengeMac(ts, nonce, target);
   return `${ts}.${nonce}.${sig}`;
 }
 
@@ -112,7 +116,7 @@ type ChallengeValidation =
   | { ok: true; nonce: string }
   | { ok: false; error: string };
 
-function validateChallengeToken(challenge: unknown): ChallengeValidation {
+function validateChallengeToken(challenge: unknown, target: string | null): ChallengeValidation {
   if (typeof challenge !== "string") {
     return { ok: false, error: "Missing security challenge." };
   }
@@ -133,11 +137,11 @@ function validateChallengeToken(challenge: unknown): ChallengeValidation {
 
   const ts = Number(tsStr);
   const age = Date.now() - ts;
-  if (!Number.isFinite(ts) || age < -30_000 || age > CHALLENGE_TTL_MS) {
+  if (!Number.isFinite(ts) || age < -30_000 || age >= CHALLENGE_TTL_MS) {
     return { ok: false, error: "Security challenge expired. Please try again." };
   }
 
-  const expectedSig = hmacHex("trace-challenge", `${tsStr}.${nonce}`);
+  const expectedSig = challengeMac(tsStr, nonce, target);
   if (!timingSafeEqualStrings(sig, expectedSig)) {
     return { ok: false, error: "Invalid security challenge." };
   }
@@ -185,7 +189,10 @@ export async function verifyDeviceProof(params: {
     return { ok: false, error: "Invalid device proof action." };
   }
 
-  const chalCheck = validateChallengeToken(challenge);
+  if (action === "sign" ? !targetId : targetId !== undefined) {
+    return { ok: false, error: "Invalid security challenge." };
+  }
+  const chalCheck = validateChallengeToken(challenge, targetId ?? null);
   if (!chalCheck.ok) {
     return chalCheck;
   }
@@ -247,7 +254,8 @@ export async function verifyDeviceProof(params: {
 
   const xBuf = Buffer.from(jwk.x, "base64url");
   const yBuf = Buffer.from(jwk.y, "base64url");
-  if (xBuf.length !== 32 || yBuf.length !== 32) {
+  if (xBuf.length !== 32 || yBuf.length !== 32 ||
+      xBuf.toString("base64url") !== jwk.x || yBuf.toString("base64url") !== jwk.y) {
     return { ok: false, error: "Invalid P-256 public key coordinates." };
   }
 
@@ -305,7 +313,7 @@ export async function verifyDeviceProof(params: {
   const redis = getRedis();
   const consumed = await redis.set(`${namespace}:chal:${chalCheck.nonce}`, "1", {
     nx: true,
-    ex: CHALLENGE_TTL_SECONDS,
+    ex: CHALLENGE_TTL_SECONDS + 30, // also cover the accepted future clock skew
   });
   if (consumed !== "OK") {
     return { ok: false, error: "Security challenge already used. Please retry." };

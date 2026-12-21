@@ -38,6 +38,7 @@ const MODELS: Record<string, ModelLoader<ModelProps>> = {
   hxkeysair: () => import("./three/KeycapModel"),
   corelink: () => import("./three/PulseModel"),
   arx: () => import("./three/EchoModel"),
+  "dragon-claw": () => import("./three/DragonClawModel"),
 };
 
 const GLB_PATHS: Record<string, readonly string[]> = {

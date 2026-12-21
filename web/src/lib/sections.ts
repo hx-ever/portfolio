@@ -3,7 +3,7 @@ import { SIGNATURE, SECTION_COLORS } from "./palette";
 export type Layout = "model-left" | "model-right" | "model-center";
 
 export interface ShowcaseSection {
-  index: string; // "01".."05"
+  index: string; // "01".."06"
   id: string;
   name: string;
   tag: string;
@@ -26,10 +26,7 @@ export interface ShowcaseSection {
     width: number;
     height: number;
   };
-  /** the case-study link opens the in-site case study overlay instead of
-      navigating. AuraEyez, Land Rover, and Hxkeys Air have full studies (PCB
-      viewer + firmware); CoreLink and Arx have minimal studies (description +
-      repo link only — no PCB/firmware assets exist for them yet). */
+  /** Opens the in-site case study instead of navigating away. */
   caseStudy?: boolean;
   accent: string;
   layout: Layout;
@@ -91,13 +88,11 @@ export const SHOWCASES: ShowcaseSection[] = [
     index: "04",
     id: "corelink",
     name: "CoreLink",
-    tag: "FINAL YEAR PROJECT — EMBEDDED AI",
-    summary: "ESP32 smart-home mesh with on-device sensor fusion for air quality and lighting.",
+    tag: "FINAL YEAR PROJECT — EMBEDDED SYSTEMS",
+    summary: "Two wireless sensors and a desk display for checking the room without picking up a phone.",
     studioRenderAlt: "CoreLink hub with a round enclosure and two small sensor modules.",
     description:
-      "A lightweight AI framework for context-aware smart home networks — ESP32 edge devices running on-device sensor fusion and adaptive logic for air quality and lighting control, without a cloud round-trip.",
-    // minimal in-site case study (description + repo link); the repo lives in
-    // the study's footer rather than as a direct external card link
+      "I wanted to check the air and light in my room without opening another app. I built two battery-powered sensors that send their readings directly to a desk console. A turn of the dial brings up ventilation, light levels or a change in the weather.",
     caseStudy: true,
     accent: SECTION_COLORS.corelink.accent,
     layout: "model-left",
@@ -117,5 +112,19 @@ export const SHOWCASES: ShowcaseSection[] = [
     accent: SECTION_COLORS.arx.accent,
     layout: "model-right",
     motion: "flies in from above and wobble-corrects into a perpetual hover · props never stop",
+  },
+  {
+    index: "06",
+    id: "dragon-claw",
+    name: "Dragon Claw Challenge",
+    tag: "NUS EDI — INTERACTIVE WEARABLES",
+    summary: "A museum game where visitors match a dragon’s claws with their fingers and feel a storm build on their wrist.",
+    description:
+      "How many claws does the dragon have? It’s an easy detail to miss on a piece of porcelain. Our team at NUS EDI built a game around that question. I programmed the Raspberry Pi to read a visitor’s hand and keep the animation, sound and wristband in sync.",
+    studioRenderAlt: "A blue-and-white porcelain dragon plate beside a wristband with four vibration motors.",
+    caseStudy: true,
+    accent: SECTION_COLORS["dragon-claw"].accent,
+    layout: "model-left",
+    motion: "The porcelain and band settle together, with a small change of perspective.",
   },
 ];

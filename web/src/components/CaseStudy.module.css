@@ -502,3 +502,21 @@
   .panel { --panel-padding: clamp(14px, 3vw, 24px); }
   .viewerFrame { height: clamp(144px, 52dvh, 278px); }
 }
+
+.prototypePhoto {
+  display: block;
+  width: min(100%, 720px);
+  height: auto;
+  margin-inline: auto;
+  border-radius: 12px;
+}
+
+.traceChart { display: block; width: 100%; }
+.traceChart .diagramNote { font-size: 15px; }
+@container (width < 500px) {
+  .traceChart .diagramNote { font-size: 24px; }
+  .traceChart { margin: 6px 0; }
+  .traceChart text { letter-spacing: -.05em; }
+  .jumpBar { gap: 0; }
+  .jumpBar a { padding-inline: 5px; }
+}

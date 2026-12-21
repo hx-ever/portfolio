@@ -21,10 +21,8 @@ import { bracketPath, channel, sideHighlight, zoomProgress } from "./pcbMotion";
 // ---------------------------------------------------------------------------
 // Case-study registry. A section opts in with `caseStudy: true` in
 // sections.ts and gets its content from this table, keyed by section id.
-// Every study shares the same shell: header, PCB viewer (top/bottom layout
-// renders exported from the real KiCad board via kicad-cli), a firmware
-// diagram in the site's visual language, capability cards with 5–8 line
-// code peeks (never the full file), and a secondary repo link.
+// Studies share a header and can include a prototype photo or an interactive
+// board viewer, a system diagram, code excerpts, results and a repository.
 // ---------------------------------------------------------------------------
 
 interface Capability {
@@ -40,20 +38,25 @@ interface FlowStep {
   alternatives?: { label: string; detail: string }[];
 }
 
+interface BoardInspection {
+  sides: { id: string; label: string; src: string }[];
+  caption: string;
+  width: number;
+  height: number;
+}
+
 interface CaseStudyConfig {
   /** secondary footer link — omitted when there's no public repository */
   repo?: string;
-  // The lede is the section's `description` (single source of truth in
-  // sections.ts), so it isn't repeated here. The rest is optional: a minimal
-  // study (CoreLink, Arx) carries only a repo link, with no PCB export or
-  // firmware breakdown available yet.
-  pcb?: {
-    sides: { id: string; label: string; src: string }[];
-    caption: string;
-    /** intrinsic pixel size matching the export's aspect */
+  inspection?: BoardInspection | {
+    title: string;
+    src: string;
+    alt: string;
     width: number;
     height: number;
   };
+  systemLabel?: string;
+  results?: { label: string; Content: ComponentType };
   firmwareNote?: string;
   Diagram?: ComponentType<{ accent: string }>;
   mobileFlow?: FlowStep[];
@@ -368,12 +371,109 @@ function DiagramNode({
   );
 }
 
+// CoreLink pairs two input streams, Dragon Claw splits one gesture across two outputs.
+function NetworkDiagram({ accent, inputPair = false }: { accent: string; inputPair?: boolean }) {
+  const arrow = useId();
+  const a = inputPair ? 112 : 608;
+  const b = 720 - a;
+  const sign = inputPair ? 1 : -1;
+  const pair = inputPair ? ["AIR NODE", "LIGHT NODE"] : ["DISPLAY", "WRISTBAND"];
+  const routes = inputPair ? ["BME680", "TSL2591"] : ["Micro-HDMI", "Wi-Fi"];
+  return (
+    <svg className={styles.diagram} viewBox="0 0 720 274" role="img" aria-label={inputPair
+      ? "Two ESP32-C3 sensor nodes send air and light readings over ESP-NOW to an ESP32-S3, which drives the OLED."
+      : "A Raspberry Pi 5 reads hand gestures from a camera and synchronises the monitor and speaker with a four-motor wristband."}>
+      <defs>
+        <marker id={arrow} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 .8 7.2 4 0 7.2Z" fill="var(--diagram-stroke)" />
+        </marker>
+      </defs>
+      <rect x="12" y="34" width="696" height="225" rx="20" fill="none" stroke="var(--hairline)" strokeDasharray="5 7" />
+      <text x="30" y="22" className={styles.diagramNote}>{inputPair ? "ESP32-C3 × 2 · ESP-NOW" : "Raspberry Pi 5 · MediaPipe"}</text>
+      {pair.map((label, index) => {
+        const y = index === 0 ? 93 : 194;
+        const path = "M174 " + y + " C240 " + y + " 226 144 296 144";
+        const out = "M422 144 C490 144 476 " + y + " 544 " + y;
+        return (
+          <g key={label}>
+            <path d={inputPair ? path : out} fill="none" stroke="var(--diagram-stroke)" markerEnd={`url(#${arrow})`} />
+            <text x={a + sign * 127} y={index ? 211 : 86} className={styles.diagramNote} textAnchor="middle">{routes[index]}</text>
+            <DiagramNode x={a} y={y} label={label} />
+            <text x={a} y={y + 39} className={styles.diagramNote} textAnchor="middle">
+              {inputPair ? (index ? "visible + IR" : "air + pressure") : (index ? "four motors" : "video + audio")}
+            </text>
+          </g>
+        );
+      })}
+      <DiagramNode x={360} y={144} label={inputPair ? "ESP32-S3" : "SCENE DIRECTOR"} accent={accent} />
+      <text x="360" y="184" textAnchor="middle" className={styles.diagramNote}>{inputPair ? "desk console" : "gesture + timing"}</text>
+      <path d={inputPair ? "M422 144 H544" : "M174 144 H296"} fill="none" stroke="var(--diagram-stroke)" markerEnd={`url(#${arrow})`} />
+      <text x={b - sign * 124} y="131" textAnchor="middle" className={styles.diagramNote}>{inputPair ? "I²C" : "frames"}</text>
+      <DiagramNode x={b} y={144} label={inputPair ? "OLED" : "CAMERA"} />
+      <text x={b} y="184" textAnchor="middle" className={styles.diagramNote}>{inputPair ? "128 × 64" : "live hand"}</text>
+    </svg>
+  );
+}
+
+function CoreDiagram({ accent }: { accent: string }) {
+  return <NetworkDiagram accent={accent} inputPair />;
+}
+
+// First 24 hours, read from the 15-minute series in report figures 5 and 8.
+// The two runs started at different times. Both axes use elapsed time.
+function CoreTests() {
+  const [rain, setRain] = useState(true);
+  const start = rain ? 600 : 1050;
+  const end = rain ? 915 : 1365;
+  const x = (minute: number) => 128 + minute * 550 / 1440;
+  const y = rain ? 153 : 41;
+  const labels = ["Rising", "Stable", "Falling"];
+  return (
+    <>
+      <p className={styles.blockNote}>I put both sensors between the window and the curtain for two 24-hour runs. The air node logged a pressure trend every 15 minutes.</p>
+      <div className={styles.sideToggle} role="group" aria-label="Test conditions">
+        <button aria-pressed={rain} onClick={() => setRain(true)}>Rainy day</button>
+        <button aria-pressed={!rain} onClick={() => setRain(false)}>Dry day</button>
+      </div>
+      <div className={styles.diagramWell}>
+        <svg viewBox="0 0 720 210" role="img" className={styles.traceChart}
+          aria-label={rain ? "Pressure trend was falling from hour 10 until hour 15 and 15 minutes. Otherwise stable." : "Pressure trend was rising from hour 17 and 30 minutes until hour 22 and 45 minutes. Otherwise stable."}>
+          {labels.map((label, i) => (
+            <g key={label} transform={`translate(0 ${41 + i * 56})`}>
+              <text x="110" y="5" textAnchor="end" className={styles.diagramNote}>{label}</text>
+              <path d={`M${x(0)} 0H${x(1440)}`} stroke="var(--hairline)" strokeDasharray="5 5" />
+            </g>
+          ))}
+          {[0, 6, 12, 18, 24].map(hour => (
+            <text key={hour} x={x(hour * 60)} y="191" textAnchor="middle" className={styles.diagramNote}>{hour}h</text>
+          ))}
+          <rect x={x(start)} width={x(end) - x(start)} y={Math.min(y, 97)} height="56" fill="var(--accent)" opacity=".09" />
+          <path d={`M${x(0)} 97H${x(start)}V${y}H${x(end)}V97H${x(1440)}`} stroke="var(--accent)" strokeWidth="3" strokeLinejoin="round" fill="none" />
+          {[start, end].map(min => <circle key={min} cx={x(min)} cy={y} r="4" fill="var(--accent)" />)}
+        </svg>
+      </div>
+      <p aria-live="polite" className={styles.blockNote}>{rain
+        ? "Rain began 9 hours and 40 minutes into the run. At hour 10, the console showed falling pressure. It returned to stable at 15 hours and 15 minutes."
+        : "Pressure rose 17½ hours into the dry run. The window sensor picked up daylight clearly, but the curtain screened out my desk lamp. I’d move the light sensor to the work surface for the next test."}</p>
+    </>
+  );
+}
+
+function DragonTests() {
+  return (
+    <>
+      <p className={styles.blockNote}>In our six-person test, the weather gestures had a 100% success rate. Recall of the cultural details was just 50%. People watched their hands and the dragon while the captions went unread. We added spoken narration so they could keep looking at the porcelain.</p>
+      <p className={styles.blockNote}>Rain was harder to feel than thunder. We lengthened each rain pulse from 110 to 180 ms and raised the motor duty cycle from 40% to 45%.</p>
+    </>
+  );
+}
+
 // ---- the registry ----------------------------------------------------------
 
 const CASE_STUDIES: Record<string, CaseStudyConfig> = {
   auraeyez: {
     repo: "https://github.com/hx-ever/AuraEyez",
-    pcb: {
+    inspection: {
       sides: [
         { id: "top", label: "Top", src: "/auraeyez-pcb-top.svg" },
         { id: "bottom", label: "Bottom", src: "/auraeyez-pcb-bottom.svg" },
@@ -396,7 +496,7 @@ const CASE_STUDIES: Record<string, CaseStudyConfig> = {
   landrover: {
     // university group project — no public repository, so no footer link
     // and no code peeks on the cards
-    pcb: {
+    inspection: {
       sides: [
         { id: "top", label: "Top", src: "/buggy-pcb-top.svg" },
         { id: "bottom", label: "Bottom", src: "/buggy-pcb-bottom.svg" },
@@ -418,7 +518,7 @@ const CASE_STUDIES: Record<string, CaseStudyConfig> = {
   },
   hxkeysair: {
     repo: "https://github.com/hx-ever/KMK-macropad",
-    pcb: {
+    inspection: {
       sides: [
         { id: "top", label: "Top", src: "/hxkeysair-pcb-top.svg" },
         { id: "bottom", label: "Bottom", src: "/hxkeysair-pcb-bottom.svg" },
@@ -444,10 +544,125 @@ const CASE_STUDIES: Record<string, CaseStudyConfig> = {
     ],
     capabilities: KEYS_CAPABILITIES,
   },
-  // Minimal studies — the description (from sections.ts) plus a repo link.
-  // No PCB export or firmware breakdown built for these yet.
-  corelink: {
+corelink: {
     repo: "https://github.com/hx-ever/IndividualProject",
+    firmwareNote: "Each sensor does its own calculations. The console receives the results over ESP-NOW, so the room readings still arrive when the router is offline.",
+    Diagram: CoreDiagram,
+    mobileFlow: [
+      { label: "ESP32-C3 sensor nodes", detail: "Two modules measure different parts of the same room.",
+        alternatives: [
+          { label: "Air · BME680", detail: "Temperature, pressure, humidity and gas resistance." },
+          { label: "Light · TSL2591", detail: "Full-spectrum and infrared light." },
+        ] },
+      { label: "ESP-NOW", detail: "Each module sends its own packet directly to the desk console." },
+      { label: "ESP32-S3 · OLED", detail: "The console keeps the latest readings and refreshes the selected page." },
+    ],
+    capabilities: [
+      {
+        label: "Reading the room",
+        desc: "I weighted gas resistance at 75% and humidity at 25% to estimate ventilation. The baseline adapts as the room changes.",
+        snippet: `if (gas_resistance > baseline) {
+  baseline = gas_resistance;
+}
+
+// 3. Decay: Slowly decrease baseline to allow for recalibration
+baseline *= 0.999f;`,
+      },
+      {
+        label: "Daylight or desk lamp?",
+        desc: "Two rooms can be equally bright under different light sources. I compared infrared light with the full spectrum to estimate which source was dominant.",
+        snippet: `src.ratio = (float)ir_raw / (float)full_raw;
+
+// Classification logic
+if (src.ratio > 0.45f) {
+  src.label = "IR Source";
+  src.iconType = 4;
+} else if (src.ratio >= 0.22f && src.ratio <= 0.40f) {
+  src.label = "Natural";`,
+      },
+      {
+        label: "A trend at a glance",
+        desc: "The air node compares pressure readings over a rolling three-hour window. The display translates the hourly change into a direction.",
+        snippet: `if (tendency > 1.5f)
+  return 4; // Rising Rapidly
+if (tendency > 0.5f)
+  return 1; // Rising
+if (tendency < -1.5f)
+  return 3; // Falling Rapidly
+if (tendency < -0.5f)
+  return 2; // Falling`,
+      },
+      {
+        label: "Two controls, four views",
+        desc: "Turn the right dial to cycle through the clock, air, light and summary screens. Press the left dial to return to the clock from anywhere.",
+        snippet: `if (steps > 0) {
+  currentPage = (currentPage + 1) % PAGE_COUNT; // right
+} else {
+  currentPage = (currentPage + PAGE_COUNT - 1) % PAGE_COUNT; // left
+}`,
+      },
+    ],
+    results: { label: "Field tests", Content: CoreTests },
+  },
+  "dragon-claw": {
+    inspection: {
+      title: "Prototype",
+      src: "/dragon-claw/prototype.webp",
+      alt: "A hand wearing the haptic wristband in front of the Raspberry Pi camera.",
+      width: 2120,
+      height: 1416,
+    },
+    systemLabel: "Interaction",
+    firmwareNote: "A camera tracks the visitor’s hand. MediaPipe finds the finger positions, then the Pi decides which gestures count in the current scene.",
+    Diagram: NetworkDiagram,
+    mobileFlow: [
+      { label: "Camera", detail: "MediaPipe tracks the visitor’s hand on a Raspberry Pi 5." },
+      { label: "Scene director", detail: "The Pi checks finger count, motion and timing before advancing the game." },
+      { label: "Feedback", detail: "One gesture controls two outputs.",
+        alternatives: [
+          { label: "Screen and speaker", detail: "Animation, narration and sound via Micro-HDMI." },
+          { label: "Wristband", detail: "A Wi-Fi signal tells the XLOT Hermes board which pattern to play on four motors." },
+        ] },
+    ],
+    capabilities: [
+      {
+        label: "Count the claws",
+        desc: "Visitors hold up three, four or five fingers to match the dragon. Each count opens a story about what the claws could tell us about rank in different periods of Chinese history.",
+        snippet: `target = self.hold_target(count, scenes)
+if (target is not None and not self.hold_used and not moving
+        and now - self.hold_since >= s["hold_ms"] / 1000):
+    out += self.go(target, f"{count} {'finger' if count == 1 else 'fingers'}", count)`,
+      },
+      {
+        label: "Build a storm",
+        desc: "Why is the dragon surrounded by clouds? In Chinese tradition, dragons bring rain. A fist gathers clouds, a sweeping palm brings rain and a raised finger calls up thunder.",
+        snippet: `WEATHER = {
+    8: ("Clouds", "fist", 1000),     # 08 Gather Clouds
+    9: ("Rain", "sweep", 1000),      # 09 Make It Rain
+    10: ("Thunder", "point", 1000),  # 10 Rumble the Sky
+}`,
+      },
+      {
+        label: "Keep the rhythm",
+        desc: "The camera can briefly lose a hand when a sweep changes direction. A quarter-second grace period keeps the vibration from cutting out mid-gesture.",
+        snippet: `p = self.weather.get(self.scene, 0.0)
+recent = bool(w) and self.seen[0] == self.scene and now - self.seen[1] <= WEATHER_GRACE
+if p < 1 and doing:
+    self.weather[self.scene] = min(1.0, p + dt / s["weather_seconds"])`,
+      },
+      {
+        label: "Feel the weather",
+        desc: "The Pi sends a cue over Wi-Fi to an XLOT Hermes board. Four motors around the wrist give wind, rain and thunder distinct patterns.",
+        snippet: `XLOT_ACTIONS = {
+    "weather 8 on": "wind",
+    "weather 9 on": "rain",
+    "weather 10 on": "thunder",
+    **{f"weather {n} off": "stop" for n in (8, 9, 10)},
+    **{f"scene {n}": "stop" for n in range(1, 12)},
+}`,
+      },
+    ],
+    results: { label: "Testing", Content: DragonTests },
   },
   arx: {
     repo: "https://github.com/hx-ever/ESP32-Drone",
@@ -529,6 +744,11 @@ function CaseStudyModal({
   const firmwareId = `${titleId}-firmware`;
   const { Diagram, capabilities, mobileFlow } = study;
   const hasFirmware = Boolean(Diagram && capabilities);
+  const viewerLabel = study.inspection && "title" in study.inspection ? study.inspection.title : "Board";
+  const systemLabel = study.systemLabel ?? "Firmware";
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+  const resultId = titleId + "-results";
+  const Results = study.results?.Content;
   const pressedBackdrop = useRef(false);
 
   useEffect(() => {
@@ -552,11 +772,15 @@ function CaseStudyModal({
     >
       <div className={styles.panel}>
         <div className={styles.toolbar}>
-          {(study.pcb || hasFirmware) && (
+          {(study.inspection || hasFirmware) && (
             <nav className={styles.jumpBar} aria-label="Case study sections">
-              {study.pcb && <a href={`#${boardId}`} onClick={(event) => jumpToSection(event, boardHeading)}>Board</a>}
-              {study.pcb && hasFirmware && <span aria-hidden="true">·</span>}
-              {hasFirmware && <a href={`#${firmwareId}`} onClick={(event) => jumpToSection(event, firmwareHeading)}>Firmware</a>}
+              {study.inspection && <a href={`#${boardId}`} onClick={(event) => jumpToSection(event, boardHeading)}>{viewerLabel}</a>}
+              {study.inspection && hasFirmware && <span aria-hidden="true">·</span>}
+              {hasFirmware && <a href={`#${firmwareId}`} onClick={(event) => jumpToSection(event, firmwareHeading)}>{systemLabel}</a>}
+              {study.results && <>
+                <span aria-hidden="true">·</span>
+                <a href={`#${resultId}`} onClick={(event) => jumpToSection(event, resultHeading)}>{study.results.label}</a>
+              </>}
             </nav>
           )}
           <button
@@ -577,18 +801,29 @@ function CaseStudyModal({
           <p className={styles.lede}>{section.description}</p>
         </header>
 
-        {study.pcb && (
+        {study.inspection && (
           <section className={styles.block} aria-labelledby={boardId}>
-            <h3 ref={boardHeading} id={boardId} className={`${styles.blockTitle} ${styles.boardTitle}`} tabIndex={-1}>Board</h3>
-            <PcbViewer name={section.name} pcb={study.pcb} />
+            <h3 ref={boardHeading} id={boardId} className={`${styles.blockTitle} ${styles.boardTitle}`} tabIndex={-1}>{viewerLabel}</h3>
+            {"sides" in study.inspection ? (
+              <InspectionViewer name={section.name} inspection={study.inspection} />
+            ) : (
+              <Image
+                className={styles.prototypePhoto}
+                src={study.inspection.src}
+                alt={study.inspection.alt}
+                width={study.inspection.width}
+                height={study.inspection.height}
+                sizes="(max-width: 800px) 92vw, 720px"
+              />
+            )}
           </section>
         )}
 
         {Diagram && capabilities && (
           <section className={styles.block} aria-labelledby={firmwareId}>
-            <h3 ref={firmwareHeading} id={firmwareId} className={styles.blockTitle} tabIndex={-1}>Firmware</h3>
+            <h3 ref={firmwareHeading} id={firmwareId} className={styles.blockTitle} tabIndex={-1}>{systemLabel}</h3>
             {study.firmwareNote && <p className={styles.blockNote}>{study.firmwareNote}</p>}
-            <div className={styles.diagramWell} role="region" aria-label="Firmware diagram" data-mobile-flow={Boolean(mobileFlow)}>
+            <div className={styles.diagramWell} role="region" aria-label={systemLabel + " diagram"} data-mobile-flow={Boolean(mobileFlow)}>
               <Diagram accent={section.accent} />
               {mobileFlow && (
                 <ol className={styles.mobileFlow} role="list">
@@ -641,6 +876,13 @@ function CaseStudyModal({
           </section>
         )}
 
+        {Results && (
+          <section className={styles.block} aria-labelledby={resultId}>
+            <h3 ref={resultHeading} id={resultId} className={styles.blockTitle} tabIndex={-1}>{study.results?.label}</h3>
+            <Results />
+          </section>
+        )}
+
         {study.repo && (
           <footer className={styles.footer}>
             <a
@@ -673,14 +915,14 @@ const INITIAL_BRACKET_PATH = bracketPath(0);
  * if the board were flipped over). Explicit controls zoom from 1–6x.
  * Alt-wheel zooms around the pointer, and drag or arrow keys pan a zoomed view.
  */
-function PcbViewer({
+function InspectionViewer({
   name,
-  pcb,
+  inspection,
 }: {
   name: string;
-  pcb: NonNullable<CaseStudyConfig["pcb"]>;
+  inspection: BoardInspection;
 }) {
-  const [side, setSide] = useState(pcb.sides[0].id);
+  const [side, setSide] = useState(inspection.sides[0].id);
   const [scale, setScale] = useState(1);
   const [inspected, setInspected] = useState(false);
   const instructionsId = useId();
@@ -822,14 +1064,14 @@ function PcbViewer({
     apply();
   };
 
-  const active = pcb.sides.find((s) => s.id === side)!;
+  const active = inspection.sides.find((s) => s.id === side)!;
 
   return (
     <div>
       <div className={styles.viewerBar}>
         <div ref={sideGroupRef} className={styles.sideToggle} role="group" aria-label="Board side">
           <span ref={sideChipRef} className={styles.sideChip} hidden aria-hidden="true" />
-          {pcb.sides.map((s) => (
+          {inspection.sides.map((s) => (
             <button
               key={s.id}
               type="button"
@@ -884,8 +1126,8 @@ function PcbViewer({
           <Image
             src={active.src}
             alt={`${name} PCB layout, ${active.label.toLowerCase()} side — routing view exported from the KiCad board`}
-            width={pcb.width}
-            height={pcb.height}
+            width={inspection.width}
+            height={inspection.height}
             draggable={false}
             sizes="(max-width: 560px) 90vw, 520px"
             // inline so next/image's own sizing styles can't override the
@@ -902,7 +1144,7 @@ function PcbViewer({
         <span className={styles.viewerScale} aria-label={`Zoom: ${scale.toFixed(1)} times`}>{scale.toFixed(1)}×</span>
       </div>
 
-      <p className={styles.viewerCaption}>{pcb.caption}</p>
+      <p className={styles.viewerCaption}>{inspection.caption}</p>
     </div>
   );
 }

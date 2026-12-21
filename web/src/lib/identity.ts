@@ -64,7 +64,7 @@ const descriptions: Record<string, string> = {
   auraeyez: "A motion-activated desk assistant with expressive OLED eyes and two physical controls.",
   landrover: "A line-following rover with a custom sensor array and closed-loop steering.",
   hxkeysair: "A ten-key macropad with a custom circuit board, printed shell and programmable firmware.",
-  corelink: "A home sensor network that monitors air quality and adjusts lighting locally.",
+  corelink: "An ESP-NOW desk console that brings air and light readings together on one display.",
   arx: "A phone-controlled quadcopter with a custom 3D-printed frame.",
 };
 

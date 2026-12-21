@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   useEffect,
   useEffectEvent,
   useId,
@@ -9,7 +10,6 @@ import {
   useState,
   type ComponentType,
   type MouseEvent,
-  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
@@ -17,6 +17,15 @@ import type { ShowcaseSection } from "@/lib/sections";
 import ctaStyles from "./Showcase.module.css";
 import styles from "./CaseStudy.module.css";
 import { bracketPath, channel, sideHighlight, zoomProgress } from "./pcbMotion";
+import {
+  CapabilityCards,
+  DiagramNode,
+  DiagramWell,
+  type Capability,
+  type ExtraSection,
+  type FlowStep,
+} from "./CaseStudyParts";
+import { CORELINK_SECTIONS } from "./CoreLinkStudy";
 
 // ---------------------------------------------------------------------------
 // Case-study registry. A section opts in with `caseStudy: true` in
@@ -26,19 +35,6 @@ import { bracketPath, channel, sideHighlight, zoomProgress } from "./pcbMotion";
 // diagram in the site's visual language, capability cards with 5–8 line
 // code peeks (never the full file), and a secondary repo link.
 // ---------------------------------------------------------------------------
-
-interface Capability {
-  label: string;
-  desc: string;
-  /** short verbatim code peek — omitted when the project has no public source */
-  snippet?: string;
-}
-
-interface FlowStep {
-  label: string;
-  detail: string;
-  alternatives?: { label: string; detail: string }[];
-}
 
 interface CaseStudyConfig {
   /** secondary footer link — omitted when there's no public repository */
@@ -58,6 +54,8 @@ interface CaseStudyConfig {
   Diagram?: ComponentType<{ accent: string }>;
   mobileFlow?: FlowStep[];
   capabilities?: Capability[];
+  /** custom blocks, in order, each with its own jump-bar entry */
+  sections?: ExtraSection[];
 }
 
 // ---- AuraEyez (auraeyez) ------------------------------------------------------
@@ -336,38 +334,6 @@ function BuggyDiagram({ accent }: { accent: string }) {
   );
 }
 
-// ---- shared diagram node ---------------------------------------------------
-
-function DiagramNode({
-  x,
-  y,
-  label,
-  accent,
-}: {
-  x: number;
-  y: number;
-  label: string;
-  accent?: string;
-}) {
-  return (
-    <g>
-      <rect
-        x={x - 62}
-        y={y - 21}
-        width={124}
-        height={42}
-        rx={12}
-        fill="var(--reading)"
-        stroke={accent ?? "var(--diagram-stroke)"}
-        strokeWidth={accent ? 1.5 : 1}
-      />
-      <text x={x} y={y + 4} textAnchor="middle" className={styles.diagramLabel}>
-        {label}
-      </text>
-    </g>
-  );
-}
-
 // ---- the registry ----------------------------------------------------------
 
 const CASE_STUDIES: Record<string, CaseStudyConfig> = {
@@ -444,11 +410,14 @@ const CASE_STUDIES: Record<string, CaseStudyConfig> = {
     ],
     capabilities: KEYS_CAPABILITIES,
   },
-  // Minimal studies — the description (from sections.ts) plus a repo link.
-  // No PCB export or firmware breakdown built for these yet.
+  // CoreLink has no PCB export yet, so its study is built from custom blocks
+  // (system topology, OLED console, firmware indices, field-test data) taken
+  // from the final-year report and the final firmware. See CoreLinkStudy.tsx.
   corelink: {
     repo: "https://github.com/hx-ever/IndividualProject",
+    sections: CORELINK_SECTIONS,
   },
+  // Minimal study — the description (from sections.ts) plus a repo link.
   arx: {
     repo: "https://github.com/hx-ever/ESP32-Drone",
   },
@@ -504,11 +473,12 @@ export default function CaseStudyCta({ section }: { section: ShowcaseSection }) 
   );
 }
 
-function jumpToSection(event: MouseEvent<HTMLAnchorElement>, heading: RefObject<HTMLHeadingElement | null>) {
-  if (!heading.current) return;
+function jumpToSection(event: MouseEvent<HTMLAnchorElement>, headingId: string) {
+  const heading = document.getElementById(headingId);
+  if (!heading) return;
   event.preventDefault();
-  heading.current.focus({ preventScroll: true });
-  heading.current.scrollIntoView({ block: "start" });
+  heading.focus({ preventScroll: true });
+  heading.scrollIntoView({ block: "start" });
 }
 
 function CaseStudyModal({
@@ -523,12 +493,16 @@ function CaseStudyModal({
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
-  const boardHeading = useRef<HTMLHeadingElement>(null);
-  const firmwareHeading = useRef<HTMLHeadingElement>(null);
   const boardId = `${titleId}-board`;
   const firmwareId = `${titleId}-firmware`;
   const { Diagram, capabilities, mobileFlow } = study;
   const hasFirmware = Boolean(Diagram && capabilities);
+  const extras = (study.sections ?? []).map((extra) => ({ ...extra, id: `${titleId}-${extra.key}` }));
+  const jumps = [
+    ...(study.pcb ? [{ id: boardId, label: "Board" }] : []),
+    ...(hasFirmware ? [{ id: firmwareId, label: "Firmware" }] : []),
+    ...extras.map((extra) => ({ id: extra.id, label: extra.title })),
+  ];
   const pressedBackdrop = useRef(false);
 
   useEffect(() => {
@@ -552,11 +526,14 @@ function CaseStudyModal({
     >
       <div className={styles.panel}>
         <div className={styles.toolbar}>
-          {(study.pcb || hasFirmware) && (
+          {jumps.length > 0 && (
             <nav className={styles.jumpBar} aria-label="Case study sections">
-              {study.pcb && <a href={`#${boardId}`} onClick={(event) => jumpToSection(event, boardHeading)}>Board</a>}
-              {study.pcb && hasFirmware && <span aria-hidden="true">·</span>}
-              {hasFirmware && <a href={`#${firmwareId}`} onClick={(event) => jumpToSection(event, firmwareHeading)}>Firmware</a>}
+              {jumps.map((jump, i) => (
+                <Fragment key={jump.id}>
+                  {i > 0 && <span aria-hidden="true">·</span>}
+                  <a href={`#${jump.id}`} onClick={(event) => jumpToSection(event, jump.id)}>{jump.label}</a>
+                </Fragment>
+              ))}
             </nav>
           )}
           <button
@@ -579,67 +556,29 @@ function CaseStudyModal({
 
         {study.pcb && (
           <section className={styles.block} aria-labelledby={boardId}>
-            <h3 ref={boardHeading} id={boardId} className={`${styles.blockTitle} ${styles.boardTitle}`} tabIndex={-1}>Board</h3>
+            <h3 id={boardId} className={`${styles.blockTitle} ${styles.boardTitle}`} tabIndex={-1}>Board</h3>
             <PcbViewer name={section.name} pcb={study.pcb} />
           </section>
         )}
 
         {Diagram && capabilities && (
           <section className={styles.block} aria-labelledby={firmwareId}>
-            <h3 ref={firmwareHeading} id={firmwareId} className={styles.blockTitle} tabIndex={-1}>Firmware</h3>
+            <h3 id={firmwareId} className={styles.blockTitle} tabIndex={-1}>Firmware</h3>
             {study.firmwareNote && <p className={styles.blockNote}>{study.firmwareNote}</p>}
-            <div className={styles.diagramWell} role="region" aria-label="Firmware diagram" data-mobile-flow={Boolean(mobileFlow)}>
+            <DiagramWell label="Firmware diagram" mobileFlow={mobileFlow}>
               <Diagram accent={section.accent} />
-              {mobileFlow && (
-                <ol className={styles.mobileFlow} role="list">
-                  {mobileFlow.map((step) => (
-                    <li key={step.label} className={styles.flowStep}>
-                      <strong>{step.label}</strong>
-                      <p>{step.detail}</p>
-                      {step.alternatives && (
-                        <ul className={styles.flowAlternatives} role="list">
-                          {step.alternatives.map((alternative) => (
-                            <li key={alternative.label}>
-                              <strong>{alternative.label}</strong>
-                              <p>{alternative.detail}</p>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </div>
-            <div className={styles.cards}>
-              {capabilities.map((cap) => (
-                <article key={cap.label} className={styles.card}>
-                  <h4 className={styles.cardLabel}>{cap.label}</h4>
-                  <p className={styles.cardDesc}>{cap.desc}</p>
-                  {cap.snippet && (
-                    <details className={styles.peek}>
-                      <summary aria-label="Code snippet">
-                        <svg width="22" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                          strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 5l-4 14" />
-                        </svg>
-                        <svg className={styles.peekChevron} width="12" height="12" viewBox="0 0 12 12"
-                          fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
-                          strokeLinejoin="round" aria-hidden="true">
-                          <path d="M3 4.5L6 7.5" />
-                          <path d="M6 7.5L9 4.5" />
-                        </svg>
-                      </summary>
-                      <pre>
-                        <code>{cap.snippet}</code>
-                      </pre>
-                    </details>
-                  )}
-                </article>
-              ))}
-            </div>
+            </DiagramWell>
+            <CapabilityCards capabilities={capabilities} />
           </section>
         )}
+
+        {extras.map(({ key, id, title: heading, note, Body }) => (
+          <section key={key} className={styles.block} aria-labelledby={id}>
+            <h3 id={id} className={styles.blockTitle} tabIndex={-1}>{heading}</h3>
+            {note && <p className={styles.blockNote}>{note}</p>}
+            <Body accent={section.accent} />
+          </section>
+        ))}
 
         {study.repo && (
           <footer className={styles.footer}>

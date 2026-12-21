@@ -28,8 +28,8 @@ export interface ShowcaseSection {
   };
   /** the case-study link opens the in-site case study overlay instead of
       navigating. AuraEyez, Land Rover, and Hxkeys Air have full studies (PCB
-      viewer + firmware); CoreLink and Arx have minimal studies (description +
-      repo link only — no PCB/firmware assets exist for them yet). */
+      viewer + firmware); CoreLink has custom blocks (system, console,
+      firmware, field test); Arx has a minimal study (description + repo link). */
   caseStudy?: boolean;
   accent: string;
   layout: Layout;
@@ -95,9 +95,9 @@ export const SHOWCASES: ShowcaseSection[] = [
     summary: "ESP32 smart-home mesh with on-device sensor fusion for air quality and lighting.",
     studioRenderAlt: "CoreLink hub with a round enclosure and two small sensor modules.",
     description:
-      "A lightweight AI framework for context-aware smart home networks — ESP32 edge devices running on-device sensor fusion and adaptive logic for air quality and lighting control, without a cloud round-trip.",
-    // minimal in-site case study (description + repo link); the repo lives in
-    // the study's footer rather than as a direct external card link
+      "A three-node home sensor network that runs without a router. Two battery-powered ESP32-C3 nodes stream air and light readings over ESP-NOW to an ESP32-S3 desk console, which shows five plain-language indices on an OLED — no phone, no cloud.",
+    // in-site case study (system topology, OLED console, firmware indices,
+    // field-test data); the repo lives in the study's footer
     caseStudy: true,
     accent: SECTION_COLORS.corelink.accent,
     layout: "model-left",

@@ -26,6 +26,7 @@ import {
   type FlowStep,
 } from "./CaseStudyParts";
 import { CORELINK_SECTIONS } from "./CoreLinkStudy";
+import { DRAGON_CLAW_SECTIONS } from "./DragonClawStudy";
 
 // ---------------------------------------------------------------------------
 // Case-study registry. A section opts in with `caseStudy: true` in
@@ -41,7 +42,7 @@ interface CaseStudyConfig {
   repo?: string;
   // The lede is the section's `description` (single source of truth in
   // sections.ts), so it isn't repeated here. The rest is optional: a minimal
-  // study (CoreLink, Arx) carries only a repo link, with no PCB export or
+  // study (Arx) carries only a repo link, with no PCB export or
   // firmware breakdown available yet.
   pcb?: {
     sides: { id: string; label: string; src: string }[];
@@ -417,6 +418,7 @@ const CASE_STUDIES: Record<string, CaseStudyConfig> = {
     repo: "https://github.com/hx-ever/IndividualProject",
     sections: CORELINK_SECTIONS,
   },
+  "dragon-claw": { sections: DRAGON_CLAW_SECTIONS },
   // Minimal study — the description (from sections.ts) plus a repo link.
   arx: {
     repo: "https://github.com/hx-ever/ESP32-Drone",

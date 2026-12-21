@@ -308,7 +308,7 @@ function CoreLinkConsole() {
 
 // ---- Firmware ---------------------------------------------------------------
 
-// Snippets are verbatim-trimmed from air.c and light.c.
+// Snippets are verbatim-trimmed from air.c, light.c and all.c.
 const FIRMWARE_CAPABILITIES: Capability[] = [
   {
     label: "Mould risk",
@@ -322,8 +322,8 @@ const FIRMWARE_CAPABILITIES: Capability[] = [
 }`,
   },
   {
-    label: "Ventilation index",
-    desc: "75% from VOC gas resistance against the cleanest air seen so far, 25% from distance to 40% humidity. Below 60, open a window.",
+    label: "Reading the room",
+    desc: "I weighted gas resistance at 75% and humidity at 25% to estimate ventilation. The baseline adapts as the room changes. A score below 60 prompts me to open a window.",
     snippet: `// baseline = cleanest air seen, slowly recalibrating
 if (gas_resistance > baseline) baseline = gas_resistance;
 baseline *= 0.999f;
@@ -334,8 +334,8 @@ float gasScore = gasRatio * 75.0f;
 float humScore = 25.0f - abs(humidity - 40.0f);`,
   },
   {
-    label: "Weather trend",
-    desc: "Pressure is corrected to sea level and kept in a three-hour rolling history. The slope sorts the outlook into five states, from rising rapidly to falling rapidly.",
+    label: "A trend at a glance",
+    desc: "The air node compares sea-level pressure readings over a rolling three-hour window. The display translates the hourly change into five states, from rising rapidly to falling rapidly.",
     snippet: `float tendency = (slp_hpa - p_old) / dt_hours; // hPa/h
 
 if (tendency > 1.5f)  return 4; // rising rapidly
@@ -345,8 +345,8 @@ if (tendency < -0.5f) return 2; // falling
 return 0;                       // steady`,
   },
   {
-    label: "Light source",
-    desc: "The TSL2591 has separate infrared and full-spectrum diodes. Their ratio tells sunlight from LED or incandescent light, because each source puts out a different share of infrared.",
+    label: "Daylight or desk lamp?",
+    desc: "Two rooms can be equally bright under different light sources. I compared the TSL2591’s infrared reading with its full-spectrum reading to estimate which source was dominant.",
     snippet: `src.ratio = (float)ir_raw / (float)full_raw;
 
 if (src.ratio > 0.45f)       src.label = "IR Source";
@@ -365,6 +365,15 @@ status.score = (reduction >= 100) ? 0 : (100 - reduction);
 if (currentLux > 10.0f)
   status.message = "Light Pollution!";`,
   },
+  {
+    label: "Two controls, four views",
+    desc: "Turn the right dial to cycle through the clock, air, light and summary screens. Press the left dial to return to the clock from anywhere.",
+    snippet: `if (steps > 0) {
+  currentPage = (currentPage + 1) % PAGE_COUNT; // right
+} else {
+  currentPage = (currentPage + PAGE_COUNT - 1) % PAGE_COUNT; // left
+}`,
+  },
 ];
 
 function CoreLinkFirmware() {
@@ -377,19 +386,19 @@ const TREND_LABELS = ["Steady", "Rising", "Falling"] as const;
 
 const DAYS = {
   sunny: {
-    label: "Sunny day",
+    label: "Dry day",
     start: "Logged from 3:00 pm",
     markers: [[213, "sunset"], [880, "sunrise"]] as [number, string][],
     event: [1050, "rising · 8:30 am"] as [number, string],
-    note: "At 8:30 am, just after the sun was fully up, rising pressure moved the trend to Rising; it was back to Steady by early afternoon, and it never showed Falling on the dry day. Light fell away at sunset, and the later bump is the room lights.",
-    aria: "Sunny day, logged from 3 pm. Light falls at sunset and rises again at sunrise. The weather trend stays steady until 17.5 hours in, when it switches to rising, then returns to steady.",
+    note: "Pressure began rising at 8:30 am, 17½ hours into the dry run, and steadied at 1:45 pm. The window sensor picked up daylight clearly, but the curtain screened out my desk lamp. I’d move the light sensor to the work surface for the next test.",
+    aria: "Dry day, logged from 3 pm. Light falls at sunset and rises again at sunrise. The weather trend stays steady until 17.5 hours in, when it switches to rising, then returns to steady.",
   },
   rainy: {
     label: "Rainy day",
     start: "Logged from midnight",
     markers: [[297, "sunrise"], [1041, "sunset"]] as [number, string][],
     event: [580, "rain began · 9:40 am"] as [number, string],
-    note: "Rain started at 9:40 am. Within 20 minutes the falling pressure moved the trend to Falling, and it returned to Steady once the rain stopped. The flat 250 lux after sunset is the room light.",
+    note: "Rain began at 9:40 am. At 10 am the console showed falling pressure. It returned to steady at 3:15 pm. The flat 250 lux after sunset came from the room light.",
     aria: "Rainy day, logged from midnight. Light rises after sunrise and falls at sunset. Rain began at 9:40 am, and the weather trend switched to falling within 20 minutes, then returned to steady in the afternoon.",
   },
 };
@@ -530,14 +539,14 @@ function FieldChart({ day }: { day: DayId }) {
 }
 
 function CoreLinkFieldTest() {
-  const [day, setDay] = useState<DayId>("sunny");
+  const [day, setDay] = useState<DayId>("rainy");
   const { group, chip } = useToggleChip(day);
   return (
     <>
       <div className={styles.viewerBar}>
         <div ref={group} className={styles.sideToggle} role="group" aria-label="Test day">
           <span ref={chip} className={styles.sideChip} hidden aria-hidden="true" />
-          {(Object.keys(DAYS) as DayId[]).map((id) => (
+          {(["rainy", "sunny"] as const).map((id) => (
             <button key={id} type="button" aria-pressed={day === id} onClick={() => setDay(id)}>
               {DAYS[id].label}
             </button>
@@ -557,7 +566,7 @@ export const CORELINK_SECTIONS: ExtraSection[] = [
   {
     key: "system",
     title: "System",
-    note: "A star of three ESP32s. The sensor nodes sit at the window on batteries; the console sits on the desk on USB power. Each node talks only to the console, peer to peer.",
+    note: "Each battery-powered sensor does its own calculations. The USB-powered desk console receives the results over ESP-NOW, so the room readings still arrive when the router is offline.",
     Body: CoreLinkSystem,
   },
   {
@@ -574,8 +583,8 @@ export const CORELINK_SECTIONS: ExtraSection[] = [
   },
   {
     key: "field",
-    title: "Field test",
-    note: "Two 24-hour runs on consecutive days, one dry and one rainy. Both nodes sat between the window and the curtain and logged every 15 minutes to their own flash memory.",
+    title: "Field tests",
+    note: "I put both sensors between the window and the curtain for two 24-hour runs. Each saved a reading to flash memory every 15 minutes.",
     Body: CoreLinkFieldTest,
   },
 ];

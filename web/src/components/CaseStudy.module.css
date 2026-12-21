@@ -502,3 +502,137 @@
   .panel { --panel-padding: clamp(14px, 3vw, 24px); }
   .viewerFrame { height: clamp(144px, 52dvh, 278px); }
 }
+
+/* ---- CoreLink: OLED console ------------------------------------------- */
+
+.consoleFrame {
+  container-type: inline-size;
+  color-scheme: dark;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(100%, 480px);
+  margin: 0 auto;
+  padding: 34px 20px 30px;
+  border-radius: 12px;
+  background: var(--inspection);
+  color: var(--inspection-text);
+}
+
+.consoleFrame:focus-visible {
+  outline: 2px solid var(--focus-dark);
+  outline-offset: -4px;
+}
+
+.consoleGlass {
+  padding: 10px;
+  border-radius: 8px;
+  background: #02040b;
+  box-shadow: 0 0 0 1px #2a3a6b, 0 0 0 6px #0c1634;
+}
+
+.consoleGlass canvas {
+  display: block;
+  width: min(384px, calc(100cqi - 32px));
+  aspect-ratio: 2 / 1;
+  image-rendering: pixelated;
+}
+
+/* ---- CoreLink: field-test chart ---------------------------------------- */
+
+.chartWell { padding: 8px 8px 4px; }
+
+.chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: pan-y;
+}
+
+.chartTitle {
+  fill: var(--fg);
+  font: 500 11px var(--font-mono), monospace;
+  letter-spacing: 0.06em;
+}
+
+.chartAxis {
+  fill: var(--muted);
+  font: 400 11px var(--font-mono), monospace;
+}
+
+.chartGrid { stroke: var(--hairline); }
+
+.chartMark {
+  stroke: var(--control-line);
+  stroke-dasharray: 4 5;
+}
+
+.chartEvent {
+  stroke: var(--accent);
+  stroke-dasharray: 4 5;
+}
+
+.chartEventLabel {
+  fill: var(--accent);
+  font: 500 11px var(--font-mono), monospace;
+}
+
+.chartSeries {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  animation: chartDraw 700ms var(--ease-glide);
+}
+
+@keyframes chartDraw {
+  from { stroke-dashoffset: 1; }
+}
+
+.chartStep {
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 1.6;
+}
+
+.chartGuide {
+  stroke: var(--fg);
+  opacity: 0.5;
+}
+
+.chartDot {
+  fill: var(--accent);
+  stroke: var(--reading);
+  stroke-width: 1.5;
+}
+
+.chartReadout {
+  min-height: 18px;
+  margin-top: 10px;
+  text-align: center;
+  font: 400 12px/1.5 var(--font-mono), monospace;
+  color: var(--muted);
+}
+
+.chartReadout b {
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.dayNote { margin-top: 14px; }
+
+@media (min-width: 641px) {
+  .cards > .card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
+@container (max-width: 460px) {
+  .jumpBar { gap: 0; }
+  .jumpBar a { padding: 0 7px; font-size: 13.5px; }
+  .jumpBar a:first-child { margin-inline-start: -7px; }
+  .jumpBar span { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chartSeries { animation: none; }
+}

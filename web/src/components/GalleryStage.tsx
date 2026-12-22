@@ -38,6 +38,7 @@ const MODELS: Record<string, ModelLoader<ModelProps>> = {
   hxkeysair: () => import("./three/KeycapModel"),
   corelink: () => import("./three/PulseModel"),
   arx: () => import("./three/EchoModel"),
+  smarttag: () => import("./three/SmartTagModel"),
   "dragon-claw": () => import("./three/DragonClawModel"),
 };
 
@@ -47,6 +48,7 @@ const GLB_PATHS: Record<string, readonly string[]> = {
   hxkeysair: ["/hxkeysair.glb"],
   corelink: ["/corelink.glb", "/airmodule.glb", "/lightmodule.glb"],
   arx: ["/arx.glb"],
+  smarttag: ["/smarttag-strap.glb"],
 };
 
 const ENTRANCE_TRIGGER_MS = 180;
@@ -294,6 +296,7 @@ function StageSlot({
             alt={isOutgoing || isPending || isTouch ? "" : section.studioRenderAlt}
             width={1320}
             height={1040}
+            loading="eager"
             unoptimized
           />
         </div>

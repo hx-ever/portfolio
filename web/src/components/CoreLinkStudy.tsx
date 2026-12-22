@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import styles from "./CaseStudy.module.css";
-import { sideHighlight } from "./pcbMotion";
+import { useToggleChip } from "./useToggleChip";
 import {
   CapabilityCards,
   DiagramWell,
@@ -20,26 +20,6 @@ import { prefersReducedMotion } from "@/lib/reducedMotion";
 // hx-ever/IndividualProject). Where the two disagree, the firmware wins: the
 // nodes compute the indices before sending, and the console only displays.
 // ---------------------------------------------------------------------------
-
-/** Sliding accent chip under the pressed button of a segmented toggle. */
-function useToggleChip(dep: unknown) {
-  const group = useRef<HTMLDivElement | null>(null);
-  const chip = useRef<HTMLSpanElement | null>(null);
-  const highlight = useRef<ReturnType<typeof sideHighlight> | null>(null);
-  useLayoutEffect(() => {
-    if (!group.current || !chip.current) return;
-    const h = sideHighlight(group.current, chip.current);
-    highlight.current = h;
-    return () => {
-      h.dispose();
-      highlight.current = null;
-    };
-  }, []);
-  useLayoutEffect(() => {
-    highlight.current?.update();
-  }, [dep]);
-  return { group, chip };
-}
 
 // ---- System -----------------------------------------------------------------
 

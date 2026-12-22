@@ -1,0 +1,57 @@
+.profile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30%;
+  align-items: center;
+  column-gap: 6%;
+  width: min(100%, 1000px);
+  margin-inline: auto;
+  padding: clamp(132px, 18svh, 184px) var(--page-gutter) 0;
+}
+.intro {
+  font: 550 clamp(28px, 3.45vw, 39px)/1.13 var(--font-display), sans-serif;
+  letter-spacing: -.037em;
+  text-wrap: balance;
+}
+.note {
+  margin-top: 1.05em;
+  max-width: 30em;
+  font: 430 clamp(16px, 1.65vw, 18px)/1.55 var(--font-body), sans-serif;
+  letter-spacing: -.005em;
+  color: var(--muted);
+  text-wrap: balance;
+}
+.note + .note {margin-top: .8em}
+.byline {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font: 500 13px/1.4 var(--font-mono), monospace;
+  color: var(--muted);
+  margin-top: 1.45em;
+}
+.byline svg {width: 98px; color: var(--signature)}
+.stamp {
+  width: 100%;
+  grid-column: 2; grid-row: 1;
+  color: var(--signature);
+  overflow: visible;
+  transform: rotate(7deg);
+}
+.profile + :global(#experience) {padding-top: clamp(56px, 10svh, 118px)}
+@media (max-width: 720px) {
+  .profile {
+    grid-template-columns: minmax(0, 1fr) min(30%, 146px);
+    column-gap: 3%;
+    padding-top: 100px;
+  }
+  .letter {display: contents}
+  .note, .byline {grid-column: 1 / -1}
+  .note {margin-top: 14px}
+  .intro {font-size: clamp(18px, 6.15vw, 33px); line-height: 1.15}
+  .byline {gap: 15px; margin-top: 14px; font-size: 12px}
+  .byline svg {width: 83px}
+  .profile + :global(#experience) {padding-top: 44px}
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 550px) {
+  .profile { padding-top: calc(var(--touch-nav-clearance) + 12px); }
+}

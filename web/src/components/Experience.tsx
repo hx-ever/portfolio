@@ -80,7 +80,7 @@ export default function Experience() {
               transition={{ duration: reducedMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
             >
               <p className={styles.dates}>
-                {entry.startYear} — {entry.endYear}
+                {entry.startYear} — {entry.endYear ?? "Present"}
                 {entry.qualifier && ` · ${entry.qualifier}`}
               </p>
               <h2>{entry.title}</h2>

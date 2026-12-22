@@ -26,6 +26,7 @@ import {
   type FlowStep,
 } from "./CaseStudyParts";
 import { CORELINK_SECTIONS } from "./CoreLinkStudy";
+import { SMARTTAG_SECTIONS } from "./SmartTagStudy";
 import { DRAGON_CLAW_SECTIONS } from "./DragonClawStudy";
 
 // ---------------------------------------------------------------------------
@@ -418,6 +419,7 @@ const CASE_STUDIES: Record<string, CaseStudyConfig> = {
     repo: "https://github.com/hx-ever/IndividualProject",
     sections: CORELINK_SECTIONS,
   },
+  smarttag: { sections: SMARTTAG_SECTIONS },
   "dragon-claw": { sections: DRAGON_CLAW_SECTIONS },
   // Minimal study — the description (from sections.ts) plus a repo link.
   arx: {

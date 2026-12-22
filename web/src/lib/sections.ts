@@ -3,7 +3,7 @@ import { SIGNATURE, SECTION_COLORS } from "./palette";
 export type Layout = "model-left" | "model-right" | "model-center";
 
 export interface ShowcaseSection {
-  index: string; // "01".."06"
+  index: string; // "01".."07"
   id: string;
   name: string;
   tag: string;
@@ -126,5 +126,19 @@ export const SHOWCASES: ShowcaseSection[] = [
     accent: SECTION_COLORS["dragon-claw"].accent,
     layout: "model-left",
     motion: "The porcelain and band settle together, with a small change of perspective.",
+  },
+  {
+    index: "07",
+    id: "smarttag",
+    name: "SmartTag",
+    tag: "NUS EDI — MASTER’S PROJECT",
+    summary: "A luggage tag and wristband designed to wake you if someone carries your bag away on a train.",
+    description:
+      "Someone slides your suitcase along the rack to make room. Someone else picks it up and walks towards the doors. Which movement should wake you? As the electrical engineer on Team BUGIS at NUS, I’m working on how to tell those two moments apart.",
+    studioRenderAlt: "The SmartTag concept with a rounded case and a looped strap.",
+    caseStudy: true,
+    accent: SECTION_COLORS.smarttag.accent,
+    layout: "model-right",
+    motion: "The strap turns gently to show the shape of the loop and the tag.",
   },
 ];

@@ -20,6 +20,7 @@ const MODELS: Record<string, ModelLoader<ModelProps>> = {
   hxkeysair: () => import("./three/KeycapModel"),
   corelink: () => import("./three/PulseModel"),
   arx: () => import("./three/EchoModel"),
+  smarttag: () => import("./three/SmartTagModel"),
   "dragon-claw": () => import("./three/DragonClawModel"),
 };
 

@@ -21,6 +21,8 @@ const optics = {
   dark: { outlineColor: "#ffe5ba", outlineAlpha: 0.34 },
 };
 
+const staticOptics = { ...optics, cursorLight: false };
+
 // Search field optics, with the portfolio's cool rim. The field and the
 // action share one lens so the end can split off without scaling the input.
 const fieldOptics = {
@@ -41,6 +43,8 @@ const fieldOptics = {
 
 type Props = {
   tinted?: boolean;
+  compact?: boolean;
+  still?: boolean;
 };
 
 // First child of a data-glass-host. Keep the native control in charge of
@@ -68,7 +72,7 @@ export function ComposerGlass({ apart }: { apart: boolean }) {
   );
 }
 
-export default function ButtonGlass({ tinted }: Props) {
+function SurfaceGlass({ tinted, compact, still }: Props) {
   const enabled = useGlassEnabled();
   if (!enabled) return null;
 
@@ -78,9 +82,17 @@ export default function ButtonGlass({ tinted }: Props) {
       backdrop="dialog, [popover], nav"
       tint={0.48}
       blur={3}
-      optics={optics}
-      swell
-      pull
+      optics={still ? staticOptics : optics}
+      swell={!still}
+      pull={!still && !compact}
     />
   );
+}
+
+export function StaticGlass() {
+  return <SurfaceGlass still />;
+}
+
+export default function ButtonGlass(props: Omit<Props, "still">) {
+  return <SurfaceGlass {...props} />;
 }

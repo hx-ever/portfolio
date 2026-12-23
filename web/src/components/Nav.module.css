@@ -10,13 +10,18 @@
   align-items: center;
   justify-content: space-between;
   padding-inline: clamp(8px, 2vw, 24px);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--surface) 91%, transparent);
-  border: 1px solid color-mix(in srgb, var(--hairline) 82%, white);
-  -webkit-backdrop-filter: blur(16px) saturate(115%);
-  backdrop-filter: blur(16px) saturate(115%);
-  box-shadow: 0 3px 14px rgb(20 35 77 / 6%), inset 0 1px 0 white;
-  transition: opacity 320ms var(--ease-glide), transform 380ms var(--ease-glide);
+  border-radius: 12px;
+  overflow: hidden; /* clips the oversized specular layer and edge distortion */
+  background: var(--glass);
+  border: 1px solid var(--hairline);
+  -webkit-backdrop-filter: blur(12px) saturate(115%);
+  backdrop-filter: blur(12px) saturate(115%);
+  /* refraction: noise-displaced backdrop; browsers that can't do url()
+     in backdrop-filter keep the plain blur declaration above */
+  backdrop-filter: blur(12px) saturate(115%) url(#lg-distortion);
+  /* floating above the page */
+  box-shadow: var(--shadow-small);
+  transition: box-shadow 400ms ease, opacity 320ms var(--ease-glide), transform 380ms var(--ease-glide);
 }
 
 .nav.masked {
@@ -25,7 +30,41 @@
   transform: translate(-50%, -10px);
 }
 
+.nav.scrolled {
+  box-shadow: var(--shadow);
+}
+
+/* Specular highlight: an angled sheen plus a soft top-edge hotspot that
+   slides a few px toward the cursor via --spec-shift. */
+.nav::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -20px;
+  right: -20px;
+  pointer-events: none;
+  background:
+    radial-gradient(420px 64px at 26% -12%, rgba(255, 255, 255, 0.16), transparent 70%),
+    linear-gradient(
+      115deg,
+      rgba(255, 255, 255, 0.1),
+      rgba(255, 255, 255, 0.02) 32%,
+      transparent 55%
+    );
+  transform: translateX(var(--spec-shift, 0px));
+  opacity: 0.8;
+  transition: transform 250ms ease-out, opacity 300ms ease;
+}
+
+.defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
 .brand, .links a {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -37,31 +76,24 @@
 .brand img {transition: transform 250ms var(--ease-spring)}
 .links {
   display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   grid-template-columns: repeat(3, minmax(max-content, 1fr));
   font-size: clamp(13px, 2.6vw, 15px);
   font-weight: 550;
 }
 
 .links a {
-  position: relative;
+  border-radius: 999px;
   padding-inline: clamp(10px, 1.5vw, 18px);
   color: var(--muted);
   transition: color 160ms ease;
 }
 
-/* Light catches the edge on hover, without rendering a canvas per link. */
-.links a::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 4px 1px;
-  border-radius: 12px;
-  background: linear-gradient(170deg, white, var(--raised));
-  box-shadow: 0 1px 3px rgb(20 35 77 / 9%), inset 0 0 0 1px rgb(195 206 239 / 52%);
-  opacity: 0;
-  transform: scale(.94);
-  transition: opacity 160ms ease, transform 240ms var(--ease-spring);
-}
+/* Keep the glass ready when moving directly between navigation links. */
+.links a > canvas {opacity: 0}
+.links a:is(:focus-visible, :active) > canvas {opacity: 1}
 
 .links a[aria-current] { color: var(--signature-deep) }
 .links a::after {
@@ -77,11 +109,11 @@
 }
 .links a[aria-current]::after {transform: scaleX(1)}
 @media (hover: hover) and (pointer: fine) {
-  .links a:hover {color: var(--signature-deep)}
-  .links a:not([aria-current]):hover::before {opacity: 1; transform: scale(1)}
+  .links a:hover {color: var(--signature-deep); background: var(--signature-tint)}
+  .links a:hover > canvas {opacity: 1}
   .brand:hover img {transform: translateY(-1px) scale(1.06)}
 }
-.brand:active img, .links a:active::before {transform: scale(.94)}
+.brand:active img {transform: scale(.94)}
 @media (max-width: 540px) {
   .links {display: flex; gap: clamp(0px, 1vw, 6px)}
   .links a {padding-inline: clamp(4px, 5.5vw - 13px, 12px)}
@@ -93,7 +125,8 @@
     width: min(var(--content-width), calc(100% - max(var(--page-gutter), env(safe-area-inset-left)) - max(var(--page-gutter), env(safe-area-inset-right))));
   }
 }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .nav::before {display: none}
   .nav {
     background: var(--reading);
     -webkit-backdrop-filter: none;

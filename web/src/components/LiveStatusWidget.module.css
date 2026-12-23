@@ -1,7 +1,7 @@
 .section {
-  padding-top: 22px;
-  border-top: 1px solid var(--hairline);
-  min-height: 56px;
+  display: flex;
+  justify-content: center;
+  min-width: 0;
 }
 
 .card, .online, .onlineText, .stat {
@@ -11,7 +11,12 @@
 }
 .card {
   justify-content: center;
-  gap: clamp(18px, 4vw, 64px);
+  gap: clamp(16px, 3vw, 28px);
+  padding: 16px clamp(20px, 3vw, 30px);
+  border-radius: 20px;
+  background: var(--reading);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-small);
 }
 
 .num {
@@ -54,8 +59,13 @@
   75%, 100% {transform: scale(2.6); opacity: 0}
 }
 
-@media (max-width: 620px) {
-  .card {justify-content: space-around; gap: 4px}
+@media (max-width: 720px) {
+  .card {
+    width: min(100%, 432px);
+    justify-content: space-around;
+    gap: 4px;
+    padding: 11px clamp(8px, 3vw, 16px);
+  }
   .online {align-items: baseline; position: relative; gap: 0}
   .onlineText, .stat {flex-direction: column; gap: 5px}
   .onlineText .num {padding-left: 15px; position: relative}

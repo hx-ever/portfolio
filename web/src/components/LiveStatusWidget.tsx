@@ -1,5 +1,6 @@
 "use client";
 
+import { StaticGlass } from "./ButtonGlass";
 import GlassCounter from "./liquid-glass/glass-counter";
 import { HERO_ACCENT } from "@/lib/sections";
 import { useLiveStats } from "@/lib/useLiveStats";
@@ -19,7 +20,8 @@ export default function LiveStatusWidget() {
       style={{ "--accent": HERO_ACCENT } as React.CSSProperties}
       aria-label="Live site activity"
     >
-      <div className={styles.card}>
+      <div className={styles.card} data-glass-host="">
+        <StaticGlass />
         {isError ? (
           <p className={styles.unavailable}>Analytics unavailable</p>
         ) : (

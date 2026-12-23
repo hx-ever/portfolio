@@ -24,9 +24,9 @@ const SIG = { r: 40, g: 63, b: 244 };
 const SIG_DEEP = { r: 25, g: 44, b: 194 };
 
 const LOCATIONS = [
-  { label: "SINGAPORE", lon: 103.82, lat: 1.35, dx: 16, dy: 16 },
-  { label: "TAIWAN", lon: 121.0, lat: 23.7, dx: 20, dy: 14 },
-  { label: "SHANGHAI", lon: 121.47, lat: 31.23, dx: 14, dy: -18 },
+  { label: "SINGAPORE", lon: 103.82, lat: 1.35, dx: 18, dy: 19 },
+  { label: "TAIWAN", lon: 121.0, lat: 23.7, dx: 20, dy: 2 },
+  { label: "SHANGHAI", lon: 121.47, lat: 31.23, dx: 18, dy: -20 },
 ];
 
 const STEPS = 24; // intensity quantization for the sprite atlas
@@ -54,9 +54,7 @@ interface LabelPos {
   y: number;
   dx: number;
   dy: number;
-  /** anchor the text's right edge instead, so it grows leftward — used when
-      the default leftward-growing box would overflow the map's right edge */
-  flip: boolean;
+
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -86,7 +84,8 @@ const dotRadius = (t: number) => 1.05 + 0.55 * t;
 
 // Cosine-squared falloff for the static location clusters.
 const clusterFalloff = (dist: number, radius: number) => {
-  const u = Math.min(dist / radius, 1);
+  if (dist >= radius) return 0;
+  const u = dist / radius;
   const c = Math.cos((u * Math.PI) / 2);
   return c * c;
 };
@@ -103,14 +102,17 @@ export default function WorldMap() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const topo = worldData as unknown as Topology;
     const land = feature(topo, topo.objects.land as GeometryCollection).features[0]
       .geometry as MultiPolygon | Polygon;
     const polygons = land.type === "MultiPolygon" ? land.coordinates : [land.coordinates];
 
     let dots: Dot[] = [];
+    let clusters: Dot[] = [];
+    let hasPointerGlow = false;
     let locPoints: { x: number; y: number; r: number }[] = [];
+    let leaders: LabelPos[] = [];
     let sprites: HTMLCanvasElement[][] = [];
     let base: HTMLCanvasElement | null = null; // every dot at rest, prerendered
     let punch: HTMLCanvasElement | null = null; // destination-out hole for redrawn dots
@@ -246,6 +248,7 @@ export default function WorldMap() {
         }
       }
 
+      clusters = dots.filter((dot) => dot.locG > 0);
       // Prerender every dot at rest into the base layer: per-frame work then
       // reduces to one blit plus only the dots that currently differ from
       // rest (cluster pulse + cursor glow) instead of ~10k drawImage calls.
@@ -258,16 +261,12 @@ export default function WorldMap() {
         bctx.drawImage(sprites[dot.locG > 0.12 ? 1 : 0][0], dot.x - HALF, dot.y - HALF, SPRITE, SPRITE);
       }
 
-      setLabels(
-        LOCATIONS.map((l) => {
-          const p = project(l.lon, l.lat);
-          // Allow 8px per character for the 12px mono label; flip labels
-          // that would run past the map's right edge (they'd be clipped at
-          // narrow viewports since the sites are all in east Asia)
-          const flip = p.x + l.dx + l.label.length * 8 + 8 > W;
-          return { label: l.label, x: p.x, y: p.y, dx: l.dx, dy: l.dy, flip };
-        })
-      );
+      // Keep all three labels on the same side of the cluster. When the
+      // map is narrow, the leader lines and the labels both turn west.
+      leaders = LOCATIONS.map(({ label, lon, lat, dx, dy }) => ({
+        label, ...project(lon, lat), dx: W < 590 ? -dx : dx, dy,
+      }));
+      setLabels(leaders);
       needsFrame = true;
     };
 
@@ -276,6 +275,7 @@ export default function WorldMap() {
       ctx.clearRect(0, 0, W, H);
       if (base) ctx.drawImage(base, 0, 0, W, H);
 
+      const reduced = motion.matches;
       const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin((now / PULSE_MS) * Math.PI * 2);
       const ease = reduced ? 1 : 0.16;
       let settled = true;
@@ -286,7 +286,10 @@ export default function WorldMap() {
       // queued for redraw. This reduces per-frame draw calls from every land
       // dot (~10k) to just the animated ones.
       actives.length = 0;
-      for (const dot of dots) {
+      // Without pointer input, only the three city clusters can change.
+      const candidates = hasPointerGlow ? dots : clusters;
+      hasPointerGlow = cursor.x !== -1e6;
+      for (const dot of candidates) {
         const dx = dot.x - cursor.x;
         const dy = dot.y - cursor.y;
         // Gaussian falloff of the cursor glow, with a hard cutoff box where
@@ -302,6 +305,7 @@ export default function WorldMap() {
         dot.cur += (target - dot.cur) * ease;
         if (Math.abs(target - dot.cur) > 0.004) settled = false;
         else dot.cur = target;
+        if (dot.locG === 0 && dot.cur > 0) hasPointerGlow = true;
 
         dot.idx = Math.round(dot.cur * STEPS);
         if (dot.idx > 0) actives.push(dot); // idx 0 renders identically to base
@@ -321,12 +325,10 @@ export default function WorldMap() {
       // Tick lines from each highlighted cluster toward its label.
       ctx.strokeStyle = "rgba(75, 94, 139, 0.62)";
       ctx.lineWidth = 1;
-      for (let i = 0; i < locPoints.length; i++) {
-        const { x, y } = locPoints[i];
-        const { dx, dy } = LOCATIONS[i];
+      for (const { x, y, dx, dy } of leaders) {
         ctx.beginPath();
-        ctx.moveTo(x + Math.sign(dx) * 5, y + Math.sign(dy) * 5);
-        ctx.lineTo(x + dx - 3, y + dy - Math.sign(dy) * 2);
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + dx - Math.sign(dx) * 3, y + dy);
         ctx.stroke();
       }
 
@@ -353,6 +355,7 @@ export default function WorldMap() {
       const rect = canvas.getBoundingClientRect();
       cursor.x = event.clientX - rect.left;
       cursor.y = event.clientY - rect.top;
+      hasPointerGlow = true;
       needsFrame = true;
       start();
     };
@@ -391,11 +394,13 @@ export default function WorldMap() {
     });
     ro.observe(wrap);
     io.observe(wrap);
+    motion.addEventListener("change", start);
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerleave", onPointerLeave);
     return () => {
       ro.disconnect();
       io.disconnect();
+      motion.removeEventListener("change", start);
       window.clearTimeout(resizeTimer);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerleave", onPointerLeave);
@@ -407,6 +412,18 @@ export default function WorldMap() {
     <section className={styles.section}>
       <div ref={wrapRef} className={styles.wrap}>
         <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
+        <svg className={styles.flight} viewBox="0 0 680 270" fill="none" aria-hidden="true">
+          <path d="M24 205C104 230 185 190 202 138C222 78 159 94 181 133C201 168 254 118 292 69"
+            stroke="currentColor" strokeWidth="2.1" strokeDasharray="5 8" strokeLinecap="round" />
+          <g transform="translate(287 57) rotate(-16)" strokeLinejoin="round">
+            <path d="M-24 -23L69 -32L6 24L1 0Z" fill="var(--bg)" stroke="var(--bg)" strokeWidth="9"/>
+            <path d="M-24 -23L69 -32L2 -3Z" fill="currentColor"/>
+            <path d="M2 -3L69 -32L6 24Z" fill="var(--signature-deep)"/>
+            <path d="M6 24L15 2L27 10Z" fill="var(--lemon)"/>
+            <path d="M11 3L69 -32L39 29Z" fill="currentColor"/>
+            <path d="M-24 -23L69 -32L11 3L39 29L69 -32" stroke="var(--bg)" strokeWidth="2.4"/>
+          </g>
+        </svg>
         {labels.map((l) => (
           <span
             key={l.label}
@@ -414,7 +431,7 @@ export default function WorldMap() {
             style={{
               left: l.x + l.dx,
               top: l.y + l.dy,
-              transform: l.flip ? "translate(-100%, -50%)" : undefined,
+              transform: l.dx < 0 ? "translate(-100%, -50%)" : undefined,
             }}
             aria-hidden="true"
           >

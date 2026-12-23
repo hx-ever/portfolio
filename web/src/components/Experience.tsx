@@ -50,15 +50,18 @@ export default function Experience() {
           max={LAST_YEAR}
           color="#283ff4"
         />
-        <div className={styles.ticks} aria-hidden="true">
+        <div className={styles.ticks} role="group" aria-label="Choose a year">
           {YEARS.map((value, index) => (
-            <span
+            <button
+              type="button"
               key={value}
+              onClick={() => setYear(value)}
+              aria-pressed={value === year}
               data-selected={value === year}
               style={{ left: `clamp(24px, ${100 * index / Math.max(YEARS.length - 1, 1)}%, 100% - 24px)` }}
             >
               {value}
-            </span>
+            </button>
           ))}
         </div>
       </div>
@@ -79,10 +82,10 @@ export default function Experience() {
               exit={reducedMotion ? undefined : { opacity: 0, y: -5 }}
               transition={{ duration: reducedMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
             >
-              <p className={styles.dates}>
+              <div className={styles.dates}>
                 {entry.startYear} — {entry.endYear ?? "Present"}
-                {entry.qualifier && ` · ${entry.qualifier}`}
-              </p>
+                {entry.qualifier && <span>{entry.qualifier}</span>}
+              </div>
               <h2>{entry.title}</h2>
               <p className={styles.org}>{entry.org}</p>
               <p className={styles.description}>{entry.description}</p>

@@ -353,7 +353,7 @@ export default function DesignGallery({
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    return bindGalleryInput(root, canNavigate, stepBy, jumpEdge);
+    return bindGalleryInput(root, canNavigate, stepBy, jumpEdge, () => landingVisibleRef.current);
   }, [canNavigate, jumpEdge, stepBy]);
 
   // Replace the address only after the model commits. A Next navigation here
@@ -556,6 +556,9 @@ export default function DesignGallery({
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
+    const viewport = window.visualViewport;
+    const zoomed = () => (viewport?.scale ?? 1) > 1;
+    const syncZoom = () => root.toggleAttribute("data-zoomed", zoomed());
 
     const launchSpring = (
       fromU: number,
@@ -691,7 +694,11 @@ export default function DesignGallery({
     };
 
     const onTouchStart = (e: TouchEvent) => {
-      if (!canNavigate() || hasOpenOverlay() || e.touches.length !== 1) {
+      if (zoomed() || e.touches.length !== 1) {
+        finishTouch(e, true);
+        return;
+      }
+      if (!canNavigate() || hasOpenOverlay()) {
         return;
       }
       const target = e.target instanceof Element ? e.target : null;
@@ -743,11 +750,8 @@ export default function DesignGallery({
       const gesture = touchGestureRef.current;
       if (!gesture) return;
 
-      if (e.touches.length !== 1 || !canNavigate() || hasOpenOverlay()) {
-        touchGestureRef.current = null;
-        if (gesture.axis === "y") {
-          settleGesture(gesture, 0);
-        }
+      if (zoomed() || e.touches.length !== 1 || !canNavigate() || hasOpenOverlay()) {
+        finishTouch(e, true);
         return;
       }
 
@@ -840,15 +844,18 @@ export default function DesignGallery({
       settleGesture(gesture, velocityY);
     };
 
-    const onTouchEnd = (e: TouchEvent) => finishTouch(e, false);
+    const onTouchEnd = (e: TouchEvent) => finishTouch(e, zoomed());
     const onTouchCancel = (e: TouchEvent) => finishTouch(e, true);
 
+    syncZoom();
+    viewport?.addEventListener("resize", syncZoom);
     root.addEventListener("touchstart", onTouchStart, { passive: true });
     root.addEventListener("touchmove", onTouchMove, { passive: false });
     root.addEventListener("touchend", onTouchEnd, { passive: true });
     root.addEventListener("touchcancel", onTouchCancel, { passive: true });
 
     return () => {
+      viewport?.removeEventListener("resize", syncZoom);
       root.removeEventListener("touchstart", onTouchStart);
       root.removeEventListener("touchmove", onTouchMove);
       root.removeEventListener("touchend", onTouchEnd);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, type RefObject } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import SceneLights from "./SceneLights";
@@ -55,6 +55,7 @@ export default function HeroCharacter({
   onUnavailable,
 }: HeroCharacterProps) {
   const root = useRef<THREE.Group>(null);
+  const invalidate = useThree((state) => state.invalidate);
   const { scene, animations } = useGLTF(MASCOT_MODEL_URL, false, false);
 
   const contact = useRef<ReturnType<typeof createShoeContact>>(null);
@@ -108,7 +109,12 @@ export default function HeroCharacter({
     const feedback = stage.querySelector('#guestbook-feedback, [role="status"]');
     obstacles.current = { copy, dock, nav, controls, cta, feedback };
     needsMeasure.current = true;
-    const markDirty = () => { needsMeasure.current = true; };
+    // Reduced motion renders on demand. A changed composer or viewport
+    // still needs one frame to refit the figure and its contact shadows.
+    const markDirty = () => {
+      needsMeasure.current = true;
+      invalidate();
+    };
     const observer = new ResizeObserver(markDirty);
     for (const element of [stage, copy, dock, nav, controls, cta, feedback]) {
       if (element) observer.observe(element);
@@ -135,7 +141,7 @@ export default function HeroCharacter({
       viewport?.removeEventListener("resize", markDirty);
       viewport?.removeEventListener("scroll", markDirty);
     };
-  }, [stageRef]);
+  }, [invalidate, stageRef]);
 
   const fit = useMemo(() => {
     if (cachedFit) return cachedFit;

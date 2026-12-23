@@ -241,7 +241,7 @@ function CoreLinkConsole() {
   const alt = current.id === "time" ? `Clock page showing ${clock}` : current.alt;
 
   return (
-    <div>
+    <div className={styles.instrument}>
       <div className={styles.viewerBar}>
         <div ref={group} className={styles.sideToggle} role="group" aria-label="Console page">
           <span ref={chip} className={styles.sideChip} hidden aria-hidden="true" />
@@ -430,6 +430,9 @@ function FieldChart({ day }: { day: DayId }) {
   const AX = TB + 26;
   const H = AX + 38;
   const n = data.lux.length;
+  const sample = hover ?? 0;
+  const reading = (i: number) =>
+    `${hoursLabel(i * 15)} · ${Math.round(data.lux[i]).toLocaleString("en-GB")} lux · ${TREND_LABELS[data.trend[i]]}`;
   const maxMin = (n - 1) * 15;
   const X = (m: number) => L + (m / maxMin) * (R - L);
   const luxY = (v: number) => LB - (Math.log10(Math.max(v, 1)) / 5) * (LB - LT);
@@ -457,11 +460,35 @@ function FieldChart({ day }: { day: DayId }) {
         <svg
           className={styles.chart}
           viewBox={`0 0 ${width} ${H}`}
-          role="img"
+          role="slider"
+          tabIndex={0}
           aria-label={meta.aria}
+          aria-valuemin={0}
+          aria-valuemax={n - 1}
+          aria-valuenow={sample}
+          aria-valuetext={reading(sample)}
+          onFocus={(e) => {
+            if (e.currentTarget.matches(":focus-visible")) setHover({ day, i: sample });
+          }}
+          onBlur={() => setHover(null)}
+          onKeyDown={(e) => {
+            let i = sample;
+            switch (e.key) {
+              case "ArrowLeft": case "ArrowDown": i--; break;
+              case "ArrowRight": case "ArrowUp": i++; break;
+              case "Home": i = 0; break;
+              case "End": i = n - 1; break;
+              default: return;
+            }
+            e.preventDefault();
+            setHover({ day, i: Math.max(0, Math.min(n - 1, i)) });
+          }}
           onPointerMove={pick}
           onPointerDown={pick}
-          onPointerLeave={() => setHover(null)}
+          onPointerCancel={() => setHover(null)}
+          onPointerLeave={(e) => {
+            if (e.pointerType === "mouse" && !e.currentTarget.matches(":focus-visible")) setHover(null);
+          }}
         >
           <text x={L} y={18} className={styles.chartTitle}>LIGHT · LUX, LOG SCALE</text>
           {[1, 10, 100, 1000, 10000, 100000].map((v) => (

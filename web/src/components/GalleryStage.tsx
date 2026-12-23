@@ -189,6 +189,20 @@ function ReadyNotifier({
   return null;
 }
 
+// Suspense resolves before Three has painted the canvas. Keep the studio
+// poster through the first actual draw, even on a slow shader compilation.
+function FirstFrame({ onPaint }: { onPaint: () => void }) {
+  const frame = useRef<number | null>(null);
+  useFrame(() => {
+    if (frame.current === null) frame.current = requestAnimationFrame(onPaint);
+  });
+  useEffect(() => () => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+  }, []);
+  return null;
+}
+
 function PoseGroup({
   id,
   animRef,
@@ -252,6 +266,26 @@ function StageSlot({
   const isTouch = role === "touch";
   const isArx = section.id === "arx";
   const slotRef = useRef<HTMLDivElement>(null);
+  const [painted, setPainted] = useState(false);
+  const markPainted = useCallback(() => setPainted(true), []);
+  // A pending model has its own entrance and waits behind the active model.
+  const [needsPoster] = useState(!isPending);
+  const showStill = webgl === false || failed;
+
+  // Let the requested project render before downloading up to two other
+  // multi-megabyte models. A deliberate navigation still loads immediately.
+  useEffect(() => {
+    if (paused || role !== "active" || !(painted || showStill)) return;
+    const network = (navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }).connection;
+    if (network?.saveData || network?.effectiveType?.includes("2g")) return;
+    const timer = window.setTimeout(() => {
+      warmNeighbor(slot.index - 1, webgl);
+      warmNeighbor(slot.index + 1, webgl);
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [painted, paused, role, showStill, slot.index, webgl]);
 
   useEffect(() => {
     const el = slotRef.current;
@@ -270,7 +304,6 @@ function StageSlot({
     }
   }, [failed, isPending, onReady, section.id, webgl]);
 
-  const showStill = webgl === false || failed;
   const canRenderCanvas = webgl === true && !failed && Renderer && Model;
   const canvasActive = !paused && !isPending;
 
@@ -279,6 +312,10 @@ function StageSlot({
       ref={slotRef}
       className={`${styles.slot} ${isArx ? styles.bleedTop : ""}`}
       data-role={role}
+      data-poster={(needsPoster && !showStill && !painted) || undefined}
+      data-project={section.id}
+      role="img"
+      aria-label={section.studioRenderAlt}
       aria-hidden={isOutgoing || isPending || isTouch || undefined}
       style={{
         zIndex: isPending ? 0 : isOutgoing || isTouch ? 1 : 2,
@@ -286,10 +323,11 @@ function StageSlot({
         pointerEvents: isOutgoing || isPending || isTouch ? "none" : "auto",
       }}
     >
-      {showStill ? (
+      {(showStill || needsPoster) && (
         <div
-          ref={(el) => onStillRef(section.id, el)}
-          className={styles.studioStill}
+          ref={showStill || !painted ? (el) => onStillRef(section.id, el) : undefined}
+          className={`${styles.studioStill} ${!showStill && painted ? styles.posterOut : ""}`}
+          aria-hidden={(!showStill && painted) || undefined}
         >
           <Image
             src={`/showcase-stills/${section.id}.webp`}
@@ -297,10 +335,12 @@ function StageSlot({
             width={1320}
             height={1040}
             loading="eager"
+            fetchPriority={role === "active" ? "high" : "auto"}
             unoptimized
           />
         </div>
-      ) : canRenderCanvas ? (
+      )}
+      {canRenderCanvas && (
         <SlotErrorBoundary onFailure={() => onFailure(section.id)}>
           <Renderer
             active={canvasActive}
@@ -313,10 +353,11 @@ function StageSlot({
                 pointer={section.id === "auraeyez" && !paused ? pointer : undefined}
               />
               <ReadyNotifier id={section.id} onReady={onReady} />
+              {!painted && <FirstFrame onPaint={markPainted} />}
             </PoseGroup>
           </Renderer>
         </SlotErrorBoundary>
-      ) : null}
+      )}
     </div>
   );
 }
@@ -394,13 +435,6 @@ const GalleryStage = forwardRef<GalleryStageHandle, GalleryStageProps>(
     return () => cancelAnimationFrame(frame);
   }, [enabled]);
 
-  // Opportunistically warm adjacent exhibits whenever the committed index settles.
-  useEffect(() => {
-    if (!enabled || webgl === null) return;
-    warmNeighbor(committedIndex - 1, webgl);
-    warmNeighbor(committedIndex + 1, webgl);
-  }, [committedIndex, enabled, webgl]);
-
   const stopLoop = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
@@ -415,6 +449,7 @@ const GalleryStage = forwardRef<GalleryStageHandle, GalleryStageProps>(
   const applyFallbackStillPoses = useCallback((now: number) => {
     const anim = animRef.current;
     const touch = touchPoseRef.current;
+    if (!Object.values(stillRefs.current).some(Boolean)) return;
     const stageEl = stageRef.current;
     const width = stageEl?.clientWidth || 640;
     const height = stageEl?.clientHeight || 480;
@@ -1044,6 +1079,11 @@ const GalleryStage = forwardRef<GalleryStageHandle, GalleryStageProps>(
   );
 
   const activeSection = SHOWCASES[committedIndex];
+  // Server-render the actual project artwork. Using the same keyed slot
+  // preserves the image while WebGL detection and dynamic imports resolve.
+  const visibleSlots: StageSlotState[] = enabled && !slots.length && activeSection
+    ? [{ section: activeSection, index: committedIndex, role: "active", progress: 0.5, failed: false }]
+    : slots;
 
   return (
     <div
@@ -1051,7 +1091,7 @@ const GalleryStage = forwardRef<GalleryStageHandle, GalleryStageProps>(
       className={styles.stage}
       id={activeSection ? `${activeSection.id}-media` : undefined}
     >
-      {slots.map((slot) => (
+      {visibleSlots.map((slot) => (
         <StageSlot
           key={slot.section.id}
           slot={slot}

@@ -12,6 +12,7 @@ import {
 import Image from "next/image";
 import { preload } from "react-dom";
 import { getDeviceSummary } from "@/lib/deviceIdentity";
+import { createWheelGate } from "@/lib/gallery";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { MASCOT_MODEL_URL } from "@/m7/config";
 import Guestbook from "./Guestbook";
@@ -42,6 +43,13 @@ function subscribeToPhoneCover(onChange: () => void) {
   query.addEventListener("change", onChange);
   return () => query.removeEventListener("change", onChange);
 }
+
+function subscribeToMotion(onChange: () => void) {
+  const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+const getServerMotion = () => false;
 
 type LayoutMode = "pending" | "phone" | "desktop";
 
@@ -82,7 +90,7 @@ function LandingMaskStage({
   startDrop: () => void;
   finishDrop: () => void;
 }) {
-  const { finishIntro } = useLandingMask();
+  const { finishIntro, introComplete } = useLandingMask();
   const stageRef = useRef<HTMLElement>(null);
   const introOverlayRef = useRef<HTMLDivElement>(null);
   const workButtonRef = useRef<HTMLButtonElement>(null);
@@ -98,7 +106,8 @@ function LandingMaskStage({
   const phoneCover = layoutMode === "phone";
   const nonPhoneWall = layoutMode === "desktop";
   const layoutReady = layoutMode !== "pending";
-  const skipIntro = Boolean(sharedNoteId);
+  const reducedMotion = useSyncExternalStore(subscribeToMotion, prefersReducedMotion, getServerMotion);
+  const skipIntro = Boolean(sharedNoteId) || introComplete;
   const [phase, setPhase] = useState<LandingPhase>(() => (skipIntro ? "cta" : "intro"));
   const [canMountModel, setCanMountModel] = useState<boolean | null>(null);
   const [placement, setPlacement] = useState<CharacterPlacement | null>(null);
@@ -168,11 +177,6 @@ function LandingMaskStage({
     clearPlacement();
   }, [clearPlacement]);
 
-  // Preload mascot GLB during the particle intro so it is warm when the stage reveals.
-  useEffect(() => {
-    preload(MASCOT_MODEL_URL, { as: "fetch", crossOrigin: "anonymous", fetchPriority: "low" });
-  }, []);
-
   // Prepare the actual opening pose behind the particles before their handoff.
   useEffect(() => {
     if (!layoutReady) return;
@@ -181,6 +185,8 @@ function LandingMaskStage({
         setCanMountModel(false);
         return;
       }
+      // Avoid downloading the 3D asset on devices using the static fallback.
+      preload(MASCOT_MODEL_URL, { as: "fetch", crossOrigin: "anonymous", fetchPriority: "low" });
       setCanMountModel(true);
     });
     return () => cancelAnimationFrame(frame);
@@ -216,7 +222,7 @@ function LandingMaskStage({
   useEffect(() => {
     if (skipIntro) return;
 
-    if (hasClientSharedNote() || prefersReducedMotion()) {
+    if (hasClientSharedNote() || reducedMotion) {
       scheduleTimer(() => {
         enterPhase("cta");
       }, 0);
@@ -234,7 +240,7 @@ function LandingMaskStage({
     return () => {
       clearScheduledTimers();
     };
-  }, [clearScheduledTimers, enterPhase, scheduleTimer, skipIntro, triggerReveal]);
+  }, [clearScheduledTimers, enterPhase, reducedMotion, scheduleTimer, skipIntro, triggerReveal]);
 
   const handleIntroReady = useCallback(() => {
     if (readySafetyTimerRef.current !== null) {
@@ -291,16 +297,17 @@ function LandingMaskStage({
   }, [triggerReveal]);
 
   const mascotReady = placement !== null;
+  // Use the sized still while waiting on the 3D model. Slow networks should
+  // never leave an empty wall or hold up access to the work.
+  const showStill = !mascotReady && (canMountModel === false || phase === "stage" || phase === "cta");
   useEffect(() => {
     if (!layoutReady || phase !== "stage") return;
-    // Give the figure and notes a beat before the CTA. A slow or unavailable
-    // renderer must still leave visitors a way into the portfolio.
-    const delay = usesPhoneCover(stageRef.current) ? 240 : canMountModel !== false && !mascotReady ? 1800 : 520;
+    const delay = usesPhoneCover(stageRef.current) ? 240 : 520;
     const timer = window.setTimeout(() => {
       enterPhase("cta");
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [layoutReady, phase, canMountModel, mascotReady, enterPhase]);
+  }, [layoutReady, phase, enterPhase]);
 
   // Ensure mask drop always resolves cleanly even if transitionend is skipped.
   const completeDrop = useCallback(() => {
@@ -350,6 +357,62 @@ function LandingMaskStage({
     window.scrollTo({ top: 0, behavior: "instant" });
     startDrop();
   }, [status, startDrop]);
+
+  // The cover is a fixed viewport. Give the downward cue the same controls
+  // as the gallery, but leave reading, typing, zoom and particle play alone.
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || status !== "active") return;
+    const wheel = createWheelGate();
+    let origin: { x: number; y: number } | null = null;
+
+    const canAdvance = (event: Event) => {
+      if (event.defaultPrevented || phaseRef.current !== "cta") return false;
+      if ((window.visualViewport?.scale ?? 1) > 1) return false;
+      const target = event.target;
+      if (target instanceof Element && target.closest(
+        "input, textarea, select, a, [contenteditable], [data-landing-dock], [data-scroll-note-id], [data-guestbook-bubble], [data-shared-detail-card]",
+      )) return false;
+      if (stage.querySelector('[data-typing="true"], [aria-busy="true"], form input:not([readonly]):not(:placeholder-shown)')) return false;
+      return !document.querySelector('dialog[open], [aria-modal="true"]') && !window.getSelection()?.toString();
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (wheel.read(event, performance.now()) === 1 && canAdvance(event)) handleViewWork();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing ||
+          event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (event.key === "Escape" && phaseRef.current === "intro") {
+        focusWorkOnReveal.current = true;
+        triggerReveal();
+      } else if ((event.key === "PageDown" || event.key === "ArrowDown") && canAdvance(event)) {
+        event.preventDefault();
+        handleViewWork();
+      }
+    };
+    const onTouchStart = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      origin = event.touches.length === 1 && canAdvance(event)
+        ? { x: touch.clientX, y: touch.clientY } : null;
+    };
+    const reset = () => { origin = null; };
+    const onTouchEnd = (event: TouchEvent) => {
+      const start = origin;
+      reset();
+      const touch = event.changedTouches[0];
+      if (!start || !touch || event.touches.length || !canAdvance(event)) return;
+      const distance = start.y - touch.clientY;
+      if (distance > 60 && distance > 1.4 * Math.abs(touch.clientX - start.x)) handleViewWork();
+    };
+    const controller = new AbortController();
+    const options = { signal: controller.signal, passive: true };
+    stage.addEventListener("wheel", onWheel, options);
+    stage.addEventListener("touchstart", onTouchStart, options);
+    stage.addEventListener("touchend", onTouchEnd, options);
+    stage.addEventListener("touchcancel", reset, options);
+    document.addEventListener("keydown", onKey, { signal: controller.signal });
+    return () => controller.abort();
+  }, [status, handleViewWork, triggerReveal]);
 
   const characterBounds = placement?.bounds ?? null;
   const characterSettled = placement?.settled ?? true;
@@ -426,7 +489,7 @@ function LandingMaskStage({
         <Guestbook
           stageRef={stageRef}
           characterBounds={characterBounds}
-          characterUnavailable={canMountModel === false}
+          characterUnavailable={showStill}
           characterSettled={characterSettled}
           revealed={layoutReady && (phase === "stage" || phase === "cta")}
           sharedNoteId={sharedNoteId}
@@ -436,7 +499,7 @@ function LandingMaskStage({
         />
         <div
           className={styles.characterLayer}
-          data-revealed={stageVisible && (mascotReady || canMountModel === false)}
+          data-revealed={stageVisible && (mascotReady || showStill)}
           data-ready={mascotReady}
           aria-hidden="true"
         >
@@ -461,7 +524,7 @@ function LandingMaskStage({
           {canMountModel && (
             <ModelCanvas
               loadModel={loadHeroCharacter}
-              paused={showIntro && mascotReady}
+              paused={isDropping || (mascotReady && (showIntro || reducedMotion))}
               modelProps={{
                 stageRef,
                 entranceActive: stageVisible,

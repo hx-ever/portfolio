@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { hasHover, prefersReducedMotion } from "@/lib/reducedMotion";
-import { HERO_ACCENT } from "@/lib/sections";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import styles from "./Contact.module.css";
 
 const MAX_SCALE = 0.35; // icon under cursor reaches 1 + 0.35 = 1.35x
@@ -11,11 +11,12 @@ const RADIUS = 130; // falloff radius; neighbors shrink proportionally
 // The 14px tooltip-to-icon gap lives in the CSS rest position (.tooltip
 // bottom); topRise() keeps it constant while the icon lifts.
 
+const EMAIL = "intern@hankhsu.com";
 const ICONS = [
   {
     key: "email",
     label: "Email",
-    href: "mailto:intern@hankhsu.com",
+    href: "mailto:" + EMAIL,
     external: false,
   },
   {
@@ -31,6 +32,38 @@ const ICONS = [
     external: true,
   },
 ] as const;
+
+function EmailAddress() {
+  const [result, setResult] = useState<"copied" | "failed" | null>(null);
+  const reset = useRef(0);
+  useEffect(() => () => window.clearTimeout(reset.current), []);
+
+  async function copy() {
+    const copied = await copyTextToClipboard(EMAIL);
+    setResult(copied ? "copied" : "failed");
+    window.clearTimeout(reset.current);
+    reset.current = window.setTimeout(() => setResult(null), 2400);
+  }
+
+  return (
+    <div className={styles.address}>
+      <a href={"mailto:" + EMAIL}>{EMAIL}</a>
+      <button type="button" onClick={copy} aria-label="Copy email address" title="Copy email address">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+          {result === "copied" ? <path d="m4 12 5 5L20 6" /> : (
+            <>
+              <rect x="9" y="9" width="12" height="12" rx="3" />
+              <path d="M15 6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3" />
+            </>
+          )}
+        </svg>
+      </button>
+      <span role="status" className={styles.copyStatus}>
+        {result === "copied" ? "Email copied" : result === "failed" ? "Select the address to copy it." : ""}
+      </span>
+    </div>
+  );
+}
 
 export default function Contact() {
   const dockRef = useRef<HTMLDivElement | null>(null);
@@ -49,9 +82,25 @@ export default function Contact() {
   const [activeIndex, setActiveIndex] = useState(-1);
 
   useEffect(() => {
-    reducedMotion.current = prefersReducedMotion();
-    hoverCapable.current = hasHover();
-    return () => cancelAnimationFrame(moveFrame.current);
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const hover = window.matchMedia("(hover: hover)");
+    function update() {
+      reducedMotion.current = prefersReducedMotion();
+      hoverCapable.current = hasHover();
+      cancelAnimationFrame(moveFrame.current);
+      moveFrame.current = 0;
+      for (const el of iconRefs.current) el?.removeAttribute("style");
+      setActiveIndex(-1);
+    }
+    reducedMotion.current = motion.matches;
+    hoverCapable.current = hover.matches;
+    motion.addEventListener("change", update);
+    hover.addEventListener("change", update);
+    return () => {
+      cancelAnimationFrame(moveFrame.current);
+      motion.removeEventListener("change", update);
+      hover.removeEventListener("change", update);
+    };
   }, []);
 
   const iconCenter = (i: number) => {
@@ -179,13 +228,12 @@ export default function Contact() {
     <section
       id="contact"
       className={styles.section}
-      style={{ "--accent": HERO_ACCENT } as React.CSSProperties}
     >
-      <div className={styles.glow} aria-hidden="true" />
-
       <span className={styles.eyebrow}>CONTACT</span>
       <h1 className={styles.headline}>Let&rsquo;s Build</h1>
       <p className={styles.support}>Interested in design engineering roles.</p>
+
+      <EmailAddress />
 
       <div className={styles.dockWrap}>
         <div
@@ -213,7 +261,7 @@ export default function Contact() {
               href={icon.href}
               aria-label={icon.label}
               {...(icon.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-              onFocus={() => onIconFocus(i)}
+              onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) onIconFocus(i); }}
               onBlur={onIconBlur}
               onClick={onIconClick}
             >

@@ -132,12 +132,15 @@ export function LandingMaskProvider({ children }: { children: React.ReactNode })
     pathname === "/" || pathSharedNoteId !== null ? "active" : "dismissed",
   );
 
-  // Keep the cover active when arriving on /n/<slug> or /?note=, and dismiss an active
-  // introduction if a history navigation moves off the entry route without a shared note.
+  // A return via the brand or browser history should lead to the wall, not
+  // immediately replace the home URL with the first exhibit again.
   if (pathname !== prevRoute.pathname || search !== prevRoute.search) {
     setPrevRoute({ pathname, search });
     if (isSharedRoute) {
       if (status !== "active") setStatus("active");
+    } else if (pathname === "/" && (prevRoute.pathname !== "/" || parseSharedNoteId(prevRoute.search))) {
+      setIntroComplete(true);
+      setStatus("active");
     } else if (pathname !== prevRoute.pathname && status !== "dismissed") {
       setStatus("dismissed");
     }

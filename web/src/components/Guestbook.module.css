@@ -901,6 +901,7 @@
   unicode-bidi: plaintext;
   max-height: min(32svh, 180px);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 @media (max-width: 860px) {

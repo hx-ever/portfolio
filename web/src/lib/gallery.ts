@@ -165,6 +165,7 @@ export function bindGalleryInput(
   enabled: () => boolean,
   step: (direction: -1 | 1) => void,
   jump: (edge: "first" | "last") => void,
+  covered: () => boolean,
 ): () => void {
   const gate = createWheelGate();
 
@@ -185,7 +186,13 @@ export function bindGalleryInput(
     );
   }
 
+  // Its momentum belongs to the cover, even while the cover slides away.
+  function trackOpeningGesture(e: WheelEvent) {
+    if (covered()) gate.read(e, performance.now());
+  }
+
   function wheel(e: WheelEvent) {
+    if (covered() || (window.visualViewport?.scale ?? 1) > 1) return;
     if (blocked(e)) {
       gate.reset();
       return;
@@ -223,9 +230,11 @@ export function bindGalleryInput(
     else jump(e.key === "Home" ? "first" : "last");
   }
 
+  document.addEventListener("wheel", trackOpeningGesture, { passive: true });
   root.addEventListener("wheel", wheel, { passive: false });
   document.addEventListener("keydown", key);
   return () => {
+    document.removeEventListener("wheel", trackOpeningGesture);
     root.removeEventListener("wheel", wheel);
     document.removeEventListener("keydown", key);
   };

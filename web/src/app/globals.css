@@ -59,7 +59,7 @@ html {
   color-scheme: light;
   scrollbar-color: var(--control-line) var(--raised);
   scrollbar-gutter: stable;
-  scroll-snap-type: y proximity;
+  scroll-padding-top: calc(80px + env(safe-area-inset-top));
   /* Project anchors glide between showcases. */
   scroll-behavior: smooth;
 }
@@ -193,12 +193,12 @@ summary:focus-visible,
 
 /* Route transition: template.tsx remounts this wrapper on navigation. */
 .route-fade {
-  animation: route-fade 340ms ease;
+  animation: route-fade 220ms var(--ease-settle);
 }
 
 @keyframes route-fade {
   from {
-    opacity: 0;
+    opacity: .38;
   }
 }
 
@@ -207,8 +207,11 @@ summary:focus-visible,
     scroll-snap-type: none;
     scroll-behavior: auto;
   }
-  * {
+  *, *::before, *::after {
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
     animation-duration: 0.01ms !important;
+    transition-delay: 0s !important;
     transition-duration: 0.01ms !important;
   }
 }

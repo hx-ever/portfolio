@@ -6,20 +6,14 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import { usePathname } from "next/navigation";
 import DesignGallery, { resolveProjectIndexFromHash } from "./DesignGallery";
 import LandingMask from "./LandingMask";
 import { useLandingMask } from "./LandingMaskContext";
 
 const subscribeNoop = () => () => {};
 const getServerHashIndex = () => -1;
-const getClientHashIndex = () => {
-  const { hash, pathname } = window.location;
-  const legacyIndex = resolveProjectIndexFromHash(hash);
-  if (legacyIndex >= 0) return legacyIndex;
-  return pathname.startsWith("/designs/")
-    ? resolveProjectIndexFromHash(pathname.slice("/designs/".length))
-    : -1;
-};
+const getClientHashIndex = () => resolveProjectIndexFromHash(window.location.hash);
 
 export default function DesignsView({ projectIndex = 0 }: { projectIndex?: number }) {
   const { status, isVisible, canLoadDesigns, sharedNoteId, finishDrop } =
@@ -33,7 +27,13 @@ export default function DesignsView({ projectIndex = 0 }: { projectIndex?: numbe
     getClientHashIndex,
     getServerHashIndex,
   );
-  const initialIndex = hashIndex >= 0 ? hashIndex : projectIndex;
+  // Next exposes the destination before window.location changes. Only a
+  // legacy fragment can bypass the wall; the previous URL cannot.
+  const pathname = usePathname();
+  const pathIndex = pathname.startsWith("/designs/")
+    ? resolveProjectIndexFromHash(pathname.slice("/designs/".length))
+    : -1;
+  const initialIndex = hashIndex >= 0 ? hashIndex : pathIndex >= 0 ? pathIndex : projectIndex;
 
   useLayoutEffect(() => {
     if (status === "dismissed") {

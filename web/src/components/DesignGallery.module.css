@@ -22,11 +22,13 @@
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   overflow-x: clip;
-  touch-action: pan-x;
+  touch-action: pan-x pinch-zoom;
   color: var(--fg);
   background: var(--bg);
   transition: --project-accent 360ms ease;
 }
+
+.galleryRoot[data-zoomed] .gallery {touch-action: manipulation}
 
 .layout {
   position: relative;
@@ -60,9 +62,22 @@
   position: absolute;
   inset: 0;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   container-type: size;
-  will-change: transform, opacity;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* Only the poster fades. The canvas stays interactive during the handover. */
+.slot[data-poster] > :not(.studioStill) {
+  opacity: 0 !important;
+}
+
+.posterOut {
+  opacity: 0 !important;
+  visibility: hidden;
+  transition: opacity 320ms var(--ease-settle) 80ms, visibility 0s 400ms;
 }
 
 .studioStill img {
@@ -72,6 +87,12 @@
   max-width: none;
   height: auto;
   filter: drop-shadow(0 8px 8px rgb(20 35 77 / 9%));
+}
+
+/* AuraEyez's square front face sits inside a wide transparent plate. Match
+   its projected width on portrait screens before the GPU takes over. */
+.slot[data-project="auraeyez"] .studioStill img {
+  width: min(142%, 127cqh);
 }
 
 /* Arx enters from above its stage. Keep the canvas headroom in sync with EchoModel. */
@@ -173,6 +194,7 @@
   font-size: clamp(42px, 5.5vw, 76px);
   line-height: 1;
   letter-spacing: -0.035em;
+  text-wrap: balance;
   color: var(--project-accent, var(--accent));
   transition: color 360ms ease;
 }
@@ -192,7 +214,7 @@
   font-size: clamp(16px, 1.5vw, 18px);
   line-height: 1.6;
   color: var(--muted);
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 .detailIn {
@@ -259,6 +281,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .slot > div,
+  .posterOut,
   .gallery,
   .tagIndex,
   .title,
@@ -361,5 +385,20 @@
     font-size: 16px;
     line-height: 1.4;
     min-height: auto;
+  }
+}
+
+/* Reserve the last line for navigation on short landscape phones. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 355px) {
+  .layout {
+    grid-template-columns: minmax(0, 43fr) minmax(0, 57fr);
+    padding-block-end: max(12px, env(safe-area-inset-bottom));
+  }
+  .title {
+    font-size: clamp(23px, 4vw, 28px);
+  }
+  .description {
+    font-size: 15px;
+    line-height: 1.35;
   }
 }

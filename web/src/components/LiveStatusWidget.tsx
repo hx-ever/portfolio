@@ -1,13 +1,13 @@
 "use client";
 
-import { StaticGlass } from "./ButtonGlass";
 import GlassCounter from "./liquid-glass/glass-counter";
 import { HERO_ACCENT } from "@/lib/sections";
 import { useLiveStats } from "@/lib/useLiveStats";
 import styles from "./LiveStatusWidget.module.css";
 
 function StatCounter({ value }: { value: number | null }) {
-  return <GlassCounter value={value ?? 0} follow locales="en-US" className={styles.num} />;
+  if (value == null) return <span className={styles.num}>—</span>;
+  return <GlassCounter value={value} follow locales="en-US" className={styles.num} />;
 }
 
 export default function LiveStatusWidget() {
@@ -19,8 +19,7 @@ export default function LiveStatusWidget() {
       style={{ "--accent": HERO_ACCENT } as React.CSSProperties}
       aria-label="Live site activity"
     >
-      <div className={styles.card} data-glass-host="">
-        <StaticGlass />
+      <div className={styles.card}>
         {isError ? (
           <p className={styles.unavailable}>Analytics unavailable</p>
         ) : (

@@ -104,7 +104,7 @@ export function CapabilityCards({ capabilities }: { capabilities: Capability[] }
           <p className={styles.cardDesc}>{cap.desc}</p>
           {cap.snippet && (
             <details className={styles.peek}>
-              <summary aria-label="Code snippet">
+              <summary aria-label={`Code snippet for ${cap.label}`}>
                 <svg width="22" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                   strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 5l-4 14" />

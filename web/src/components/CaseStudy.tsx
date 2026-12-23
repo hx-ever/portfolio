@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Fragment,
   useEffect,
   useEffectEvent,
   useId,
@@ -10,6 +9,7 @@ import {
   useState,
   type ComponentType,
   type MouseEvent,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
@@ -482,7 +482,60 @@ function jumpToSection(event: MouseEvent<HTMLAnchorElement>, headingId: string) 
   if (!heading) return;
   event.preventDefault();
   heading.focus({ preventScroll: true });
-  heading.scrollIntoView({ block: "start" });
+  (heading.closest("section") ?? heading).scrollIntoView({ block: "start" });
+}
+
+function StudyNavigation({
+  panel,
+  jumps,
+}: {
+  panel: RefObject<HTMLDivElement | null>;
+  jumps: { id: string; label: string }[];
+}) {
+  const [current, setCurrent] = useState(0);
+
+  useEffect(() => {
+    const scroller = panel.current;
+    if (!scroller) return;
+    const sections = Array.from(scroller.querySelectorAll<HTMLElement>(":scope > section"));
+    // Cache section positions. Revealing code, resizing charts and rotating
+    // the device all change them, but ordinary scrolling doesn't.
+    let stops: number[] = [];
+    let end = 0;
+    const readPosition = () => {
+      const y = scroller.scrollTop;
+      const index = y >= end && end > 0
+        ? sections.length - 1
+        : stops.findLastIndex((stop) => stop <= y);
+      setCurrent(Math.max(0, index));
+    };
+    const measure = () => {
+      const line = Math.max(88, scroller.clientHeight * .3);
+      stops = sections.map((section) => section.offsetTop - line);
+      end = scroller.scrollHeight - scroller.clientHeight - 1;
+      readPosition();
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
+    sections.forEach((section) => observer.observe(section));
+    scroller.addEventListener("scroll", readPosition, { passive: true });
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener("scroll", readPosition);
+    };
+  }, [panel]);
+
+  return (
+    <nav className={styles.jumpBar} aria-label="Case study sections">
+      {jumps.map((jump, index) => (
+        <a key={jump.id} href={`#${jump.id}`}
+          aria-current={current === index ? "location" : undefined}
+          onClick={(event) => jumpToSection(event, jump.id)}>
+          {jump.label}
+        </a>
+      ))}
+    </nav>
+  );
 }
 
 function CaseStudyModal({
@@ -495,6 +548,7 @@ function CaseStudyModal({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
   const boardId = `${titleId}-board`;
@@ -528,25 +582,19 @@ function CaseStudyModal({
         if (pressedBackdrop.current && event.target === event.currentTarget) dialog.current?.close();
       }}
     >
-      <div className={styles.panel}>
+      <div ref={panel} className={styles.panel}>
         <div className={styles.toolbar}>
-          {jumps.length > 0 && (
-            <nav className={styles.jumpBar} aria-label="Case study sections">
-              {jumps.map((jump, i) => (
-                <Fragment key={jump.id}>
-                  {i > 0 && <span aria-hidden="true">·</span>}
-                  <a href={`#${jump.id}`} onClick={(event) => jumpToSection(event, jump.id)}>{jump.label}</a>
-                </Fragment>
-              ))}
-            </nav>
-          )}
+          {jumps.length > 0 && <StudyNavigation jumps={jumps} panel={panel} />}
           <button
             className={styles.close}
             type="button"
             onClick={() => dialog.current?.close()}
             aria-label="Close case study"
           >
-            ✕
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <path d="m5 5 14 14M5 19 19 5" />
+            </svg>
           </button>
         </div>
 
@@ -768,7 +816,7 @@ function PcbViewer({
   const active = pcb.sides.find((s) => s.id === side)!;
 
   return (
-    <div>
+    <div className={styles.instrument}>
       <div className={styles.viewerBar}>
         <div ref={sideGroupRef} className={styles.sideToggle} role="group" aria-label="Board side">
           <span ref={sideChipRef} className={styles.sideChip} hidden aria-hidden="true" />

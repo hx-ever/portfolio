@@ -1,140 +1,78 @@
 .section {
-  display: flex;
-  justify-content: center;
-  padding: clamp(8px, 3vh, 32px) 24px clamp(48px, 8vh, 88px);
-  background: var(--bg);
+  padding-top: 22px;
+  border-top: 1px solid var(--hairline);
+  min-height: 56px;
 }
 
-.card {
-  display: flex;
-  align-items: center;
-  gap: clamp(16px, 3vw, 28px);
-  padding: 16px clamp(20px, 3vw, 30px);
-  border-radius: 20px;
-  background: var(--reading);
-  border: 1px solid var(--hairline);
-  box-shadow: var(--shadow-small);
-  overflow: visible;
-}
-
-.online {
+.card, .online, .onlineText, .stat {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-
-.onlineText,
-.stat {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  overflow: visible;
+.card {
+  justify-content: center;
+  gap: clamp(18px, 4vw, 64px);
 }
 
 .num {
   display: inline-flex;
   align-items: center;
-  overflow: visible;
-  font-family: var(--font-mono), monospace;
-  font-size: 18px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
+  font: 550 17px/1.25 var(--font-mono), monospace;
   color: var(--fg);
   transition: opacity 220ms ease;
 }
 
-[data-loading] .num {
-  opacity: 0.45;
-}
+[data-loading] .num {opacity: .45}
 
-.label {
-  font-family: var(--font-mono), monospace;
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
+.label, .unavailable {
+  font: 500 12px/1.35 var(--font-mono), monospace;
+  letter-spacing: .07em;
   text-transform: uppercase;
   color: var(--dim);
-  white-space: nowrap;
 }
 
 .divider {
   width: 1px;
-  height: 26px;
+  height: 18px;
   background: var(--hairline);
-  flex-shrink: 0;
 }
 
-/* ============ online pulse ============ */
-
-.dotWrap {
-  position: relative;
-  width: 10px;
-  height: 10px;
-  flex-shrink: 0;
+.dotWrap, .dot, .halo {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
 }
-
-.dot {
+.dotWrap {position: relative}
+.dot, .halo {
   position: absolute;
   inset: 0;
-  border-radius: 50%;
   background: var(--accent);
 }
-
-/* Blurred duplicate behind the dot, breathing slowly — "alive", not "alert". */
-.halo {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--accent);
-  filter: blur(2px);
-  transform: translate(-50%, -50%);
-  animation: haloPulse 3s ease-in-out infinite;
-}
-
+.halo {animation: haloPulse 3s ease-out infinite}
 @keyframes haloPulse {
-  0%,
-  100% {
-    transform: translate(-50%, -50%) scale(1);
-    opacity: 0.55;
-  }
-  50% {
-    transform: translate(-50%, -50%) scale(2.6);
-    opacity: 0;
-  }
+  from {opacity: .45}
+  75%, 100% {transform: scale(2.6); opacity: 0}
 }
 
-.unavailable {
-  font-family: var(--font-mono), monospace;
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
-
-@media (max-width: 560px) {
-  .card {
-    flex-direction: column;
-    gap: 12px;
-    border-radius: 24px;
-    padding: 20px 28px;
+@media (max-width: 620px) {
+  .card {justify-content: space-around; gap: 4px}
+  .online {align-items: baseline; position: relative; gap: 0}
+  .onlineText, .stat {flex-direction: column; gap: 5px}
+  .onlineText .num {padding-left: 15px; position: relative}
+  .dotWrap {display: none}
+  .onlineText .num::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
   }
-  .divider {
-    width: 40px;
-    height: 1px;
-  }
+  .num {font-size: 15px}
+  .label {font-size: clamp(10px, 2.7vw, 12px); letter-spacing: .025em}
+  .divider {height: 30px}
 }
-
 @media (prefers-reduced-motion: reduce) {
-  .num {
-    transition: none;
-  }
-  .halo {
-    animation: none;
-    opacity: 0.4;
-  }
+  .halo {animation: none}
 }

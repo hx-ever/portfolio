@@ -4,7 +4,7 @@
   --cover-art-y: 44%;
   --cover-gutter: max(6%, calc((100% - var(--content-width)) / 2 + 34px));
   --landing-bottom: clamp(12px, 2.5svh, 32px);
-  --landing-cta-height: 54px;
+  --landing-cta-height: 50px;
   --landing-stack-gap: 16px;
   --guestbook-dock-offset: calc(var(--landing-cta-height) + var(--landing-stack-gap));
   position: fixed;
@@ -199,10 +199,8 @@
   height: 100% !important;
 }
 
-.characterStill,
-.viewWorkLabel {
-  display: none;
-}
+.characterStill { display: none; }
+.viewWorkLabel { font-weight: 650; font-size: 15px; }
 
 @media (pointer: coarse), (max-width: 860px) {
   .characterStill {
@@ -292,7 +290,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 68px;
+  min-width: 124px;
+  padding-inline: 15px 19px;
+  gap: 6px;
   height: var(--landing-cta-height);
   border-radius: 9999px;
   color: var(--reading);
@@ -313,45 +313,11 @@
     color 220ms var(--ease-settle);
 }
 
-.viewWork::after {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  pointer-events: none;
-  background: linear-gradient(
-    108deg,
-    transparent 24%,
-    color-mix(in srgb, var(--lemon) 45%, transparent) 50%,
-    transparent 76%
-  );
-  transform: translateX(-140%);
-  opacity: 0;
-}
-
 .viewWork[data-visible="true"] {
   opacity: 1;
   transform: translateY(0) scale(1);
   filter: blur(0px);
   pointer-events: auto;
-}
-
-.viewWork[data-visible="true"]::after {
-  animation: ctaSheen 820ms var(--ease-glide) 220ms 1 forwards;
-}
-
-@keyframes ctaSheen {
-  0% {
-    opacity: 0;
-    transform: translateX(-140%);
-  }
-  20% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(140%);
-  }
 }
 
 .viewWork[data-visible="true"]:is(:hover, :focus-visible) {
@@ -615,7 +581,6 @@
     transition: none;
   }
 
-  .viewWork[data-visible="true"]::after,
   .viewWork[data-visible="true"] svg {
     animation: none;
     filter: none;
@@ -692,4 +657,40 @@
     top: 49%;
     height: 32dvh;
   }
+}
+
+/* A phone visitor should see whose work they are about to open. Reserve
+   the same upper boundary for the poster and the live character camera. */
+@media (max-width: 599px) and (orientation: portrait) {
+  .mask {
+    --cover-scene-start: max(clamp(110px, 18svh, 176px), calc(env(safe-area-inset-top) + 98px));
+  }
+  .stageTitle {
+    display: block;
+    inset: max(5svh, calc(env(safe-area-inset-top) + 14px)) 0 auto;
+    max-width: none;
+    text-align: center;
+    transform: none;
+  }
+  .stageIntro { display: none; }
+  .stageName {
+    font-size: clamp(30px, 9.3vw, 46px);
+    line-height: 1.05;
+    margin-bottom: 6px;
+  }
+  .stageRole {
+    font-size: 16px;
+    color: var(--muted);
+    font-weight: 550;
+    background: none;
+    padding: 0;
+  }
+  .mask:has([data-typing="true"], [data-phone-own-note]) .stageTitle {visibility: hidden; opacity: 0}
+  .mask:has([data-typing="true"], [data-phone-own-note]) {--cover-scene-start: 32px}
+}
+@media (max-width: 599px) and (orientation: portrait) and (max-height: 560px) {
+  .stageTitle {top: 12px}
+  .stageName {font-size: 25px}
+  .stageRole {font-size: 14px}
+  .mask {--cover-scene-start: 76px}
 }
